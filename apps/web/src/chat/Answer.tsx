@@ -1,3 +1,4 @@
+import { useOrderTitle } from "../bankb/orderTitle";
 import { useState } from "react";
 import type { AgentResponse, Check, Fact, Option, StepRecord } from "../contracts/agent_response";
 import { nameAndUnp } from "./asked";
@@ -83,7 +84,8 @@ export function Assumptions({ answer }: { answer: AgentResponse }) {
       <ul className="assumptions__list">
         {items.map((a, i) => (
           <li key={i}>
-            <BankText value={a.text} />
+            {/* между допущениями стоит «·»: точка перед ним — лишняя, у последнего она остаётся */}
+            <BankText value={i < items.length - 1 ? a.text.replace(/\.\s*$/u, "") : a.text} />
           </li>
         ))}
       </ul>
@@ -122,6 +124,7 @@ const SEARCH_FROM = 5;
  */
 export function Clarification({ answer, disabled, onChoose }: { answer: AgentResponse; disabled: boolean; onChoose: (o: Option) => void }) {
   const [find, setFind] = useState("");
+  const order = useOrderTitle();
   const options = answer.options ?? [];
   if (!options.length) return null;
   const isOwn = (o: Option) => OWN_WORDS.has(String((o.payload as { action?: unknown } | undefined)?.action ?? ""));
@@ -160,7 +163,7 @@ export function Clarification({ answer, disabled, onChoose }: { answer: AgentRes
   };
   return (
     <section className="clarification p7" data-state={blank ? "draft" : "ready"} aria-label={t("chat.clarify_choose")}>
-      {blank ? <PaperHead as="p" title={t("v7.home.order")} note={t("v7.feed.blank")} /> : null}
+      {blank ? <PaperHead as="p" title={order} note={t("v7.feed.blank")} /> : null}
       {said.length && !disabled ? (
         <dl className="p7-cells clarification__said">
           {said.map((f) => (

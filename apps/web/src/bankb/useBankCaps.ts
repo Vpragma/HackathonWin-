@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Api } from "../api";
 import type { BankCapabilities } from "../bankCaps";
 import { useSession } from "../session/SessionProvider";
+import { rememberDocumentNames } from "./orderTitle";
 
 /** Банк не ответил — раздел меню не должен пропасть до перезагрузки страницы: спросим ещё, всё реже. */
 export const PAUSES_MS = [2_000, 5_000, 15_000];
@@ -12,10 +13,16 @@ const cache = new WeakMap<Api, { token: string; caps: Promise<BankCapabilities |
 function load(api: Api, token: string): Promise<BankCapabilities | null> {
   const known = cache.get(api);
   if (known?.token === token) return known.caps;
-  const caps = api.bank.capabilities(token).catch(() => {
-    cache.delete(api); // банк не ответил — в следующий раз спросим снова
-    return null;
-  });
+  const caps = api.bank
+    .capabilities(token)
+    .then((value) => {
+      rememberDocumentNames(value?.documents);
+      return value;
+    })
+    .catch(() => {
+      cache.delete(api); // банк не ответил — в следующий раз спросим снова
+      return null;
+    });
   cache.set(api, { token, caps });
   return caps;
 }

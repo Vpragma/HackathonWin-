@@ -557,6 +557,15 @@
   .app4 > .phone .phone__code { color: var(--p7-accent-text); }
 }
 
+/* пока ждут код: окно SMS — во всю ширину правых полей и невысокое, слова ответа мельче — ссылки под ними окно не закрывает */
+@media (min-width: 1024px) {
+  .app4:has(.code-entry) > .phone[data-open="true"] { box-sizing: border-box; width: var(--d7-b); padding: 2px 4px; }
+  .app4:has(.code-entry) > .phone[data-open="true"] .phone__body { gap: 4px; padding: 0 16px 12px; background: none; }
+  .app4:has(.code-entry) > .phone[data-open="true"] .phone__message { gap: 0; padding: 10px 0 0; }
+  .app4:has(.code-entry) > .phone[data-open="true"] .phone__sender { display: none; } /* текст SMS начинается с имени банка */
+  .app4 .turn:has(.code-entry) .answer[data-hand] > .answer__summary > p { font-size: 24px; line-height: 1.2; }
+}
+
 /* клавиатура: SMS — одной строкой с кодом, документ и место кода под ней целиком */
 @media (max-width: 1023px) {
   :root[data-keyboard="true"] .app4:has(.code-entry) > .phone { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 16px 0 0; }
@@ -763,6 +772,9 @@
 /* на красном столе: ни тёмных пятен тени, ни синей башни */
 :root[data-theme]:has(.conv > .turn:last-of-type .sign-card[data-stop-first]) .p7-paperlink__leaf { box-shadow: none; filter: none; }
 :root[data-theme]:has(.conv > .turn:last-of-type .sign-card[data-stop-first]) .bank-switch__button :is(img, svg:first-child, .art4, .art, .bank-mark) { filter: brightness(0) invert(1); }
+.bank-switch__plain { display: none; flex: none; }
+:root[data-theme]:has(.conv > .turn:last-of-type .sign-card[data-stop-first]) .bank-switch__button .brama-mark { display: none; }
+:root[data-theme]:has(.conv > .turn:last-of-type .sign-card[data-stop-first]) .bank-switch__button .bank-switch__plain { display: block; color: var(--p7-on); }
 
 @media (max-width: 1023px) {
   .leaf .sign-card__actions .sign-card__secondary .button { flex: 1 1 auto; white-space: nowrap; gap: 8px; }

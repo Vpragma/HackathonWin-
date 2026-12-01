@@ -39,6 +39,8 @@ function FactButton({ fact, label, active, onFact, controls, big = false }: { fa
   );
 }
 
+/** Знак сразу за числом («800,00 BYN.»): число — кнопка, и без обёртки точка уезжала на новую строку. */
+const AFTER_NUMBER = /^[.,;:!?…)»”]+/;
 /** Строка-пункт: со знаком списка или с номером документа. */
 const ITEM = /^\s*(?:[-–—•*]\s|\d+[.)]\s|№)/;
 const LIST_MARK = /^\s*(?:[-–—•*]|\d+[.)])\s+/;
@@ -105,13 +107,29 @@ export function SummaryText({
     }
   }
 
-  const render = (line: Part[], key: number) =>
-    line.map((p, i) => {
+  const render = (line: Part[], key: number) => {
+    let held = ""; // знак, который уже стоит рядом с числом перед этим куском
+    return line.map((p, i) => {
       const fact = p.fact_id ? facts.get(p.fact_id) : undefined;
-      if (!fact) return <BankText key={`${key}-${i}`} value={p.text} />;
+      if (!fact) {
+        const text = held ? (p.text ?? "").slice(held.length) : p.text;
+        held = "";
+        return <BankText key={`${key}-${i}`} value={text} />;
+      }
       const label = p.text || `${fact.value}${fact.unit ? ` ${fact.unit}` : ""}`;
-      return <FactButton key={`${key}-${i}`} fact={fact} label={label} active={activeFact === fact.id} onFact={onFact} controls={controls} />;
+      const number = <FactButton key={`${key}-${i}`} fact={fact} label={label} active={activeFact === fact.id} onFact={onFact} controls={controls} />;
+      const next = line[i + 1];
+      held = next && !(next.fact_id && facts.has(next.fact_id)) ? (AFTER_NUMBER.exec(next.text ?? "")?.[0] ?? "") : "";
+      return held ? (
+        <span key={`${key}-${i}`} className="fact-hold">
+          {number}
+          {held}
+        </span>
+      ) : (
+        number
+      );
     });
+  };
 
   const whole = lines.filter((l) => l.length);
   if (phrase) {

@@ -55,6 +55,9 @@ export function sectionName(path: string, common: string): string {
   return own ? t(own.label) : common;
 }
 
+/** Банк называет документы сам (названия — в его данных и возможностях), а не берёт общие. */
+export const namesItself = (bank: BankId = currentBank()): boolean => LOOKS[bank].documentNames === "bank";
+
 /** Название документа из данных банка, если этот банк называет документы сам; иначе — null, название из texts/. */
 export function ownDocumentName(doc: { title?: string | null }, bank: BankId = currentBank()): string | null {
   return LOOKS[bank].documentNames === "bank" && doc.title ? doc.title : null;
