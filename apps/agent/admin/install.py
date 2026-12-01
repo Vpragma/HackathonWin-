@@ -65,6 +65,19 @@ class Admin:
                 continue
         return out
 
+    async def signatures(self) -> dict[str, int] | None:
+        """«Денег ушло без подписи» — по данным банков, сколько бы их ни было. Ни один не ответил — числа нет: «0» с потолка
+        здесь хуже, чем ничего; промолчал один — об этом сказано рядом с числом (пробное жюри 01.12)."""
+        total, silent = {"executed": 0, "unsigned_out": 0}, 0
+        for bank in self.banks:
+            try:
+                got = await bank.signatures()
+            except BankServiceError:
+                silent += 1
+            else:
+                total = {k: n + int(got[k]) for k, n in total.items()}
+        return {**total, "silent": silent} if silent < len(self.banks) else None
+
     # --- имена для пульта: в журнале только метки ----------------------------------------------------------------
     def names(self) -> dict[str, dict[str, str]]:
         out = {i.user_label: {"client_id": i.client_id, "name": i.client_name} for i in self.agent.identities.values()}

@@ -214,6 +214,10 @@ async def drop_replaced(run: Run, ctx: OpContext, result: OpResult) -> None:
         run.dropped.append(doc.id)
     except BankError:
         key = "again.not_replaced"
+    if doc.id in run.dropped and doc.amount is not None:
+        # строка повтора «такой же черновик уже ждёт: № 161» — о нём же, а его больше нет
+        gone = texts.t("repeat_short.pending", doc_number=doc.number, amount=format_money(doc.amount))
+        result.summary_lines = [x for x in result.summary_lines if x != gone]
     ev = ctx.gw.last_event_id
     ctx.facts.text(texts.label("doc_number"), doc.number, step=ctx.step_id, event=ev)
     amount = ""

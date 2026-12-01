@@ -117,6 +117,29 @@ def all_time(today: date, phrase: str = "за всё время") -> Period:
     return Period(date(today.year - ALL_TIME_YEARS, 1, 1), today, phrase, True)
 
 
+# «за осень», «этим летом», «прошлой зимой» — три месяца времени года; начатое — до сегодня
+SEASON_RE = re.compile(
+    r"(?<![а-я])(?:(?:за|на|в)\s+(?:(?P<prev>прошл\w+|минул\w+|предыдущ\w+)\s+|эт\w+\s+|гэт\w+\s+|всю\s+|все\s+|весь\s+)?(?P<a>осень|восень|лето|лета|зиму|весну|вясну)|"
+    r"(?:(?P<prev2>прошл\w+|минул\w+)\s+|эт\w+\s+|гэт\w+\s+)?(?P<b>осенью|восенню|летом|летам|зимой|весной|вясной))(?![а-я])"
+)
+SEASONS = {"осен": 9, "восе": 9, "лет": 6, "зим": 12, "весн": 3, "вясн": 3}
+
+
+def season(text: str, today: date) -> Period | None:
+    m = SEASON_RE.search(text)
+    if m is None:
+        return None
+    word = m.group("a") or m.group("b")
+    first = next(month for stem, month in SEASONS.items() if word.startswith(stem))
+    year = today.year if date(today.year, first, 1) <= today else today.year - 1
+    if m.group("prev") or m.group("prev2"):
+        year -= 1
+    start = date(year, first, 1)
+    last = first + 2
+    end = _month(year, last)[1] if last <= 12 else _month(year + 1, last - 12)[1]
+    return Period(start, min(end, today), m.group(0).strip(), True)
+
+
 def resolve_period(text: str | None, today: date, default_days: int = 30, *, future: bool = False) -> Period:
     """Период словами человека. По умолчанию — прошедший (выписка, траты). `future` — для того, что впереди
     (календарь обязательных платежей, сроки счетов): месяц без года — ближайший предстоящий, кроме двух
@@ -138,6 +161,8 @@ def resolve_period(text: str | None, today: date, default_days: int = 30, *, fut
         return Period(d, d, "вчера", True)
     if "сегодня" in low:
         return Period(today, today, "сегодня", True)
+    if not future and (found := season(low, today)) is not None:
+        return found
     monday = today - timedelta(days=today.weekday())
     if re.search(r"(?<![а-я])(прошлой\s+неделе|прошлую\s+неделю|той\s+неделе|ту\s+неделю)", low):
         # «на той неделе» в разговоре — прошлая неделя («этой неделе» сюда не попадает: граница слова)

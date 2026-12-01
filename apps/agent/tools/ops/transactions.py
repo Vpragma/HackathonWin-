@@ -174,6 +174,8 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
     # Спрашиваем период, только если двусмысленно сказал человек. Слово модели («последний месяц» там, где человек
     # периода не называл) — не повод для вопроса: берётся его обычное прочтение, даты видны в ответе
     # (haiku-3, D-73: «почему у меня списали 84 рубля два раза» → лишний вопрос «За какой период посчитать?»).
+    if chosen.get("paid_to") and args.date_from and args.date_to:
+        return await _paid_to(ctx, result, str(chosen["paid_to"]).split(","), args.date_from, args.date_to)
     ambiguous = ambiguous_phrase(ctx.session.message)
     if ambiguous and (is_all_time(args.period) or NAMED_PERIOD_RE.search(S(args.period)) or NAMED_PERIOD_RE.search(S(ctx.session.message))):
         # «в последнее время у нас много закупок… сколько отправили за октябрь»: период назван точно — не спрашиваем
@@ -426,6 +428,36 @@ NOT_SPENDING = frozenset({"own_transfer", "deposit", "fx", "currency_exchange", 
 OWN_PURPOSE_RE = re.compile(
     r"депозит|вклад|личн\w+\s+доход|собственн\w+\s+средств|покупка\s+валюты|обмен", re.IGNORECASE
 )
+
+
+async def _paid_to(ctx: OpContext, result: OpResult, ids: list[str], date_from: date, date_to: date) -> OpResult:
+    """«Сколько я им обоим заплатил за осень» — каждому и вместе: итог считает код по выписке (apps/agent/core/meanwhile.py)."""
+    dates = {"date_from": format_date(date_from), "date_to": format_date(date_to)}
+    ctx.facts.date(texts.label("period_from"), date_from, step=ctx.step_id, event=None, source="calc")
+    ctx.facts.date(texts.label("period_to"), date_to, step=ctx.step_id, event=None, source="calc")
+    accounts, _ = await ctx.gw.tracked("list_accounts")
+    parts, total, names = [], Decimal("0"), []
+    for cp_id in ids:
+        cp = await ctx.gw.get_counterparty(cp_id)
+        ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+        spent, ev = Decimal("0"), None
+        for acc in accounts:
+            if acc.kind == "deposit" or acc.currency.value != "BYN":
+                continue
+            found, ev_acc = await ctx.gw.tracked("list_transactions", acc.id, date_from, date_to, direction="debit",
+                                                 counterparty_id=cp.id, limit=1000)  # fmt: skip
+            spent, ev = spent + sum((t.amount for t in found), Decimal("0")), ev or ev_acc
+        result.fact_ids.append(ctx.facts.money(texts.label("spent_total"), spent, step=ctx.step_id, event=ev, source="calc").id)
+        parts.append(texts.t("paid_to.part" if spent else "paid_to.part_none", payee=cp.name, amount=format_money(spent)))
+        names.append(cp.name)
+        total += spent
+    if len(ids) > 1:
+        ctx.facts.money(texts.label("spent_total"), total, step=ctx.step_id, event=None, source="calc")
+    key = "nothing" if not total else "one" if len(ids) == 1 else "many"
+    line = texts.t(f"paid_to.{key}", total=format_money(total), parts=", ".join(parts), payee=" и ".join(names), **dates)
+    result.brief, result.summary_lines, result.keep_template = line, [line], True
+    result.data_for_model = {**dates, "total_text": format_money(total)}
+    return result
 
 
 LATEST_DAYS = 400  # последний платёж ищем за год с небольшим; нет — за всё время

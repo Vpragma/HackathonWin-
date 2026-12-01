@@ -50,9 +50,9 @@ def sign(stand: Stand, bank: str, doc: dict) -> None:
     if doc["confirmation"] == "code":
         started = stand.agent.post(f"/v1/confirm/{doc['id']}/code", json=body, headers=head)
         assert started.status_code == 200, started.text
-        core = stand.apps[bank].state.core
-        body |= {"challenge_id": started.json()["challenge_id"], "code": core.last_code(doc["id"]) if hasattr(core, "last_code")
-                 else core.inbox[-1]["code"]}  # fmt: skip
+        phone = stand.banks[bank].get("/v1/phone/messages", headers=stand.headers(bank, "phone")).json()["items"]
+        code = [m["code"] for m in phone if m.get("document_id") == doc["id"]][-1]
+        body |= {"challenge_id": started.json()["challenge_id"], "code": code}
     done = stand.agent.post(f"/v1/confirm/{doc['id']}/sign", json=body, headers={**head, "Idempotency-Key": f"d-{doc['id']}"})
     assert done.status_code == 200, done.text
 
@@ -254,6 +254,21 @@ def test_ordinary_sums_are_read_as_before(text: str, amounts: list[str]) -> None
 def test_number_of_an_english_invoice_is_not_an_amount(text: str, amounts: list[str]) -> None:
     """«Pay invoice 420» готовило платёж на 420,00 BYN «частично по счёту № 420» вместо суммы счёта; «minus 500» — на 500."""
     assert intent.user_amounts(text) == [D(x) for x in amounts]
+
+
+# --- пробное жюри: число платежей получателю --------------------------------------------------------------------
+@pytest.mark.parametrize(("bank", "text"), [("a", "Заплати Ковалёву 800 за аренду"), ("b", "Заплати 800 за аренду")])
+def test_payments_count_is_one_number(stand: Stand, bank: str, text: str) -> None:
+    """В ответе «Платежей: 14», а в документе того же платежа у получателя 0: число одно — из банка. Исполнили — стало больше."""
+    core = stand.apps[bank].state.core
+    reply = stand.say(bank, text)
+    assert reply.doc is not None, reply.text
+    count = reply.doc["payee"]["payments_count"]
+    said = next(x["brief"] for x in reply.body["steps"] if "Платежей: " in (x["brief"] or "")).split("Платежей: ")[1].split(",")[0]
+    assert count == int(said) == core.stats_of(reply.doc["payee"]["id"])["payments_count"] > 0
+    sign(stand, bank, reply.doc)
+    stand.banks[bank].post("/_service/process", headers={"X-Service-Key": "k"})
+    assert core.stats_of(reply.doc["payee"]["id"])["payments_count"] == count + 1  # указатель не устаревает
 
 
 # --- пробное жюри: пакет с условием ---------------------------------------------------------------------------------
