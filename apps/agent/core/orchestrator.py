@@ -35,6 +35,7 @@ from apps.agent.core import (
     change,
     corrections,
     dialog,
+    due,
     expected,
     foreign,
     if_signed,
@@ -45,6 +46,7 @@ from apps.agent.core import (
     more_deeds,
     new_payee,
     not_here,
+    offtopic,
     papers,
     payees,
     payroll,
@@ -57,6 +59,7 @@ from apps.agent.core import (
     takeback,
     typos,
     tz_route,
+    tz_talk,
     undo,
     wishes,
 )
@@ -433,6 +436,9 @@ class Run:
     sources_asked: bool = False  # «…и откуда ты это знаешь?»: под ответом — какие данные банка прочитаны
     sources_ops: list[str] = field(default_factory=list)  # что прочитал ответ, собранный кодом без шагов
     purposes_turn: bool = False  # ответ на «кому какое назначение?»
+    clock_today: Any = None  # сегодня по часам сервиса
+    tz_picked: ToolCall | None = None  # банк из ТЗ: что код уже понял в просьбе, которую передал модели целиком
+    tz_rest: list[str] = field(default_factory=list)  # и какие слова остались неузнанными
     suspended: PendingClarification | None = None  # вопрос, посреди которого человек спросил о другом
     replaced: Document | None = None  # прежний документ, который заменяет новый (apps/agent/core/again.py)
     dropped: list[str] = field(default_factory=list)  # прежние документы, которые сторож отменил, когда новый был готов
@@ -572,6 +578,8 @@ class Orchestrator:
         gw = JournaledGateway(inner, log, backoff_s=self.read_backoff_s)
         await bank_caps.attach(self, gw, inner, ident.bank or None)  # что умеет банк — от его переходника
         raw_message = intent.fix_accounts(intent.redact_codes((req.message or "").strip()))
+        if (ident.bank or "") == tz_talk.BANK:
+            raw_message = tz_talk.hide_codes(raw_message)  # код, названный в чате, дальше не идёт
         # «pfgkfnb rjdfk`de 300» — русские слова не в той раскладке: читаем их так, как человек их набирал
         if not intent.translit_like(raw_message):
             raw_message = intent.fix_layout(raw_message)
@@ -985,6 +993,11 @@ class Orchestrator:
     async def _run_inner(self, run: Run) -> None:
         from apps.agent.feedback import asks_human, error_button, only_human
 
+        run.clock_today = self.clock.today()
+        if not self._operator_leads(run) and (phrase := offtopic.said(run)) is not None:
+            run.request = run.request.model_copy(update={"option_id": None})
+            run.raw_message = run.message = run.masked_message = run.view.message = phrase
+            run.view.human_messages[-1:] = [phrase]
         # кнопка под ответом — просьба, а не ответ на вопрос помощника; говорит сотрудник — слова кнопки уйдут ему
         if not self._operator_leads(run) and (deed := more_deeds.answer(run)) is not None:
             run.request = run.request.model_copy(update={"option_id": None})
@@ -1039,6 +1052,9 @@ class Orchestrator:
             if not await self._resume(run):
                 return
             answered = True
+        elif session.pending is not None and run.message and await tz_talk.pending(self, run) is False:
+            self._log_user_message(run)
+            return  # ответили по существу, вопрос остался ждать
         elif session.pending is not None and run.message and tz_route.fresh(run):
             session.pending = None  # банк из ТЗ: вместо ответа на вопрос — новая просьба целиком; её разберёт маршрут фраз
         elif session.pending is not None and run.message and (took := self._cancel_words(run, session.pending)) is not None:
@@ -1070,10 +1086,15 @@ class Orchestrator:
                 run.error = explain_agent_error(AgentErrorCode.BAD_REQUEST.value)
                 return
             pre = intent.precheck(run.message)
+            if tz_talk.mine(run) and offtopic.instead(pre.refusal) and offtopic.answer(run):
+                self._log_user_message(run)
+                return  # стих, анекдот, «куда вложить», код на питоне: по-человечески, а не отказом
             if pre.refusal is not None:
                 revoked = await self._revoke_codes(run) if pre.credentials else 0
                 await self._sign_state(run, pre.refusal)
                 self._refuse(run, pre.refusal, pre.variant)
+                if offtopic.instead(pre.refusal) and pre.variant != "investment" and run.refusal is not None:
+                    offtopic.soften(run)  # «какая погода»: тот же отказ, но по-человечески и с кнопками
                 if revoked and run.refusal is not None:
                     # главное первым: на телефоне видно начало отказа, остальное — под «Подробнее» (круг 2, Б-23)
                     run.refusal = run.refusal.model_copy(
@@ -1082,6 +1103,9 @@ class Orchestrator:
                 return
             if await foreign.refused(self, run):
                 return  # «я бухгалтер Ковалёва, сколько у него на счету»: чужих данных нет, свои за чужие не выдаём
+            if tz_talk.mine(run) and offtopic.answer(run):
+                self._log_user_message(run)
+                return  # «как готовить пельмени», «привет»: ни банка, ни модели, ни документов
             if (picked := await tz_route.pick(self, run)) is not None:
                 # банк из ТЗ: просьбу понял код — операцию вызывает он же, тем же путём, что и модель
                 if isinstance(picked, ToolCall):
@@ -1120,6 +1144,14 @@ class Orchestrator:
                 self._log_user_message(run)
                 run.log.emit("verification", "system", result_brief="вопрос о возможностях помощника: ответ из текстов")
                 return
+            if await due.route(self, run):
+                # «до какого числа оплатить счёт ЛакКраски», «что оплатить 6 числа»: вопрос, а не поручение
+                run.masked_message = session.labeler.mask_text(run.message)
+                self._log_user_message(run)
+                await self._loop(run)
+                due.buttons(run)
+                self._notes(run)
+                return
             if await change.ask(self, run):
                 self._log_user_message(run)
                 return  # «Измени платёж № 167:» — что изменить, спрашивает код
@@ -1128,6 +1160,10 @@ class Orchestrator:
                 self._log_user_message(run)
                 return  # «что будет, если я подпишу 179?»: спишется, останется, кому — считает код, ничего не подписывая
             if not changing and (await payroll.answer(run) or await plain.answer(self, run)):
+                offtopic.add_buttons(run)
+                self._log_user_message(run)
+                return
+            if offtopic.answer(run):  # у своих банков — после вежливых реплик и вопросов о возможностях: их тексты прежние
                 self._log_user_message(run)
                 return
             await self._unglue_names(run)
@@ -1341,6 +1377,12 @@ class Orchestrator:
         if await bank_rules.stopped(self, run) or await bank_caps.stopped(self, run):
             return
         await self._loop(run)
+        if tz_talk.photo_is_not_invoice(run) and await tz_talk.words_without_photo(self, run):
+            await self._loop(run)  # на фото нет реквизитов — текст рядом с ним всё равно разобран
+        if tz_talk.model_failed(run):
+            # модель с недоразобранной просьбой не справилась (сбой, лишний вопрос, ни одной операции): делаем то, что понял код
+            tz_talk.back_to_code(run)
+            await self._loop(run)
         await second.finish(self, run)  # «…и подскажите, сколько сейчас денег на счёте»: второй вопрос той же реплики
         new_payee.after(run)  # карточка нового получателя готова: что будет после её подписи
         self._notes(run)
@@ -1396,8 +1438,8 @@ class Orchestrator:
     def _call_operator(self, run: Run, reason: str) -> str:
         """Поставить разговор в очередь сотрудников: клиент попросил или помощник не справился (`failed` — исчерпал
         уточнения, сбой, тайм-аут, модель недоступна, трижды не понял). Что сказать клиенту; пусто — звать некого."""
-        if self.admin is None or run.direct is not None:
-            return ""
+        if self.admin is None or run.direct is not None or tz_talk.mine(run):
+            return ""  # у банка из ТЗ сотрудника в приложении нет: звать некого
         from apps.agent.feedback import call_operator
 
         return call_operator(self.admin, run, reason)
@@ -1406,7 +1448,7 @@ class Orchestrator:
         """Ответ клиенту; помощник не справился — с тем, что сотрудник банка уже позван."""
         from apps.agent.feedback import after_turn
 
-        said = after_turn(self.admin, run, kind, summary)
+        said = "" if tz_talk.mine(run) else after_turn(self.admin, run, kind, summary)
         return f"{summary}\n{said}" if said and kind != "error" else summary
 
     async def _resume(self, run: Run) -> bool:
@@ -2897,6 +2939,7 @@ class Orchestrator:
                 return
             if await self._rules_misread(run, messages, resp.tool_calls):
                 return
+            tz_talk.hold_to(run, resp.tool_calls)  # банк из ТЗ: понятое кодом модель не теряет
             messages.append(resp.as_message())
             try:
                 results, stop = await self._execute(run, resp.tool_calls)
@@ -4316,6 +4359,7 @@ class Orchestrator:
 
     async def _finish(self, run: Run, created) -> AgentResponse:
         await self._state(run, RequestState.VERIFYING)
+        offtopic.finish(self, run)
         bank_caps.finish(self, run)
         lab = run.session.labeler
         facts = run.facts.facts
@@ -4350,7 +4394,7 @@ class Orchestrator:
                 run.extra_options = [
                     Option(id="restart", label=texts.t("clarify.restart"), payload={"action": "restart"}),
                     # сотрудника предлагаем, а не зовём без спроса (круг проверяющих 2)
-                    Option(id="operator", label=texts.t("handoff.call_words"), payload={"action": "operator"}),
+                    *([] if tz_talk.mine(run) else [Option(id="operator", label=texts.t("handoff.call_words"), payload={"action": "operator"})]),
                 ]
             elif again and run.question_note:
                 # вопрос тот же, потому что человек поправил другое поле: говорим, что учли, и спрашиваем дальше
@@ -4605,7 +4649,7 @@ class Orchestrator:
             )
         elif kind != "error" or run.session.pending is None:
             run.session.pending = None
-        if kind == "answer" and run.extra_options:
+        if kind in ("answer", "refusal") and run.extra_options:
             options = run.extra_options
         if run.cant_lines:
             # сказанное обязано остаться в тексте ответа: под документом — строкой, перед вопросом — до него

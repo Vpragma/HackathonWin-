@@ -32,7 +32,7 @@ from apps.agent.tools.tz.common import (
     shown_of,
     tail,
 )
-from apps.common.agent_response import ResponseView
+from apps.common.agent_response import Assumption, ResponseView
 from apps.common.money import format_date, format_money, parse_amount, q
 from apps.common.operations import RiskClass
 
@@ -108,10 +108,10 @@ async def income_lines(ctx: OpContext, result: OpResult) -> list[str]:
 
 # --- остатки ---------------------------------------------------------------------------------------------------------
 class MoneyInput(OpInput):
-    pass
+    by_currency: bool = Field(default=False, description="Спросили остатки по валютам")
 
 
-async def tz_money(ctx: OpContext, args: MoneyInput) -> OpResult:  # noqa: ARG001
+async def tz_money(ctx: OpContext, args: MoneyInput) -> OpResult:
     found = await purses(ctx)
     result = OpResult(summary_key="answer", keep_template=True)
     step = ctx.step_id
@@ -149,6 +149,8 @@ async def tz_money(ctx: OpContext, args: MoneyInput) -> OpResult:  # noqa: ARG00
         result.fact_ids.append(fact.id)
         lines.append(T("money.foreign", acc=p.name, amount=format_money(p.balance, p.acc.currency)))
         gap(result, "foreign_account", acc=p.name)
+    if args.by_currency and all(p.acc.currency.value == "BYN" for p in found):
+        lines.append(T("plan.currency_one"))
     count = ctx.facts.count(T("label.balance_requests"), asked, step=step, event=None, source="calc")
     lines.append(T("money.source", count=count.value))
     result.summary_lines = lines
@@ -411,12 +413,18 @@ PAYMENTS = Operation(
 
 # --- прогноз ---------------------------------------------------------------------------------------------------------
 class ForecastInput(OpInput):
-    mode: Literal["repeat_period", "regular", "amount"] = Field(
+    mode: Literal["repeat_period", "regular", "amount", "plan", "upcoming"] = Field(
         default="regular",
-        description="repeat_period — повторить все платежи периода; regular — регулярные платежи; amount — один платёж",
+        description="repeat_period — повторить все платежи периода; regular — регулярные платежи; amount — один платёж; "
+        "upcoming — сколько и кому предстоит регулярных; plan — траты по столько-то за раз столько-то раз",
     )
     period: str | None = Field(default=None, max_length=60, description="Период словами: «в ноябре»")
     amount: str | None = Field(default=None, max_length=20, description="Сумма платежа, о котором спрашивают")
+    per_low: str | None = Field(default=None, max_length=20, description="Для plan: наименьшая трата за раз")
+    per_high: str | None = Field(default=None, max_length=20, description="Для plan: наибольшая трата за раз")
+    times: int | None = Field(default=None, ge=1, le=5000, description="Для plan: сколько раз или дней")
+    extra: str | None = Field(default=None, max_length=20, description="Для plan: прочие названные суммы вместе")
+    extra_name: str | None = Field(default=None, max_length=30, description="Для plan: на что прочая сумма")
 
 
 async def tz_forecast(ctx: OpContext, args: ForecastInput) -> OpResult:
@@ -440,6 +448,10 @@ async def tz_forecast(ctx: OpContext, args: ForecastInput) -> OpResult:
     asked = parse_amount(args.amount) if args.amount else None
     if args.mode == "amount" and asked is not None and asked > 0:
         return await _one_payment(ctx, result, [p for p in found if p.balance is not None], asked)
+    if args.mode == "upcoming":
+        return await _upcoming(ctx, result)
+    if args.mode == "plan" and args.per_low and args.times:
+        return await _plan(ctx, result, args, balance, balance_ids)
     due_dates: dict[str, date] = {}
     if args.mode == "repeat_period":
         period = resolve_period(args.period or "в прошлом месяце", ctx.today)
@@ -514,6 +526,93 @@ async def tz_forecast(ctx: OpContext, args: ForecastInput) -> OpResult:
     result.keep_lines = len(lines)
     result.brief = lines[0]
     result.view = ResponseView(headline_fact_id=f_rest.id, headline_label=T("label.rest"))
+    return result
+
+
+async def regular_due(ctx: OpContext) -> list[tuple[Any, Any, date | None]]:
+    """Регулярные платежи, которым ещё предстоит уйти: ежемесячные — со сроком, иначе повторявшиеся — без срока."""
+    rows = await all_payments(ctx, HISTORY_FROM, ctx.today)
+    monthly = monthly_due(rows, ctx.today)
+    if monthly:
+        return [(t, ev, due) for t, _acc, ev, due in monthly]
+    by_payee: dict[str, list] = {}
+    for t, _acc, ev in rows:
+        by_payee.setdefault(t.counterparty_id or t.counterparty_name, []).append((t, ev))
+    return [(items[0][0], items[0][1], None) for items in by_payee.values() if len(items) > 1]
+
+
+async def _upcoming(ctx: OpContext, result: OpResult) -> OpResult:
+    """«Сколько регулярных платежей в декабре?» — кому, сколько, когда и итог."""
+    step = ctx.step_id
+    due = await regular_due(ctx)
+    if not due:
+        result.summary_lines = [T("plan.upcoming_none")]
+        result.brief = result.summary_lines[0]
+        return result
+    ids = [ctx.facts.money(T("label.payment", number=t.document_id or "", date=format_date(t.booked_at.date())), t.amount, t.currency,
+                           step=step, event=ev).id for t, ev, _ in due]  # fmt: skip
+    total = ctx.facts.money(T("label.planned"), q(sum((t.amount for t, _, _ in due), Z)), step=step, event=None, source="calc",
+                            derived_from=ids, formula=" + ".join(ids))  # fmt: skip
+    count = ctx.facts.count(T("label.payments_count"), len(due), step=step, event=None, source="calc")
+    result.fact_ids += [*ids, total.id, count.id]
+    dated = all(d is not None for _, _, d in due)
+    amount = format_money(q(sum((t.amount for t, _, _ in due), Z)))
+    head = (T("plan.upcoming", month=MONTH_NAMES[ctx.today.month - 1], count=count.value, total=amount) if dated
+            else T("plan.upcoming_guess", count=count.value, total=amount))  # fmt: skip
+    body = [T("plan.upcoming_item", date=format_date(d)[:5], counterparty=t.counterparty_name, amount=format_money(t.amount)) if d is not None
+            else T("plan.upcoming_item_nodate", counterparty=t.counterparty_name, amount=format_money(t.amount)) for t, _, d in due[:MAX_ROWS]]  # fmt: skip
+    assume(result, "monthly" if dated else "regular")
+    result.summary_lines, result.brief, result.keep_lines = [head, *body], head, len(body) + 1
+    return result
+
+
+async def _plan(ctx: OpContext, result: OpResult, args: ForecastInput, balance: Decimal, balance_ids: list[str]) -> OpResult:
+    """«Трачу 100–500 в день, 98 раз, аренда 1000 — хватит?»: каждое число человека в расчёте. Лучший и худший случай, точка
+    безубыточности; арифметика — в Decimal, у каждого итога формула."""
+    step = ctx.step_id
+    times = args.times or 1
+    low, high = parse_amount(args.per_low or "0") or Z, parse_amount(args.per_high or args.per_low or "0") or Z
+    extra = (parse_amount(args.extra) or Z) if args.extra else Z
+    due = await regular_due(ctx)
+    ids = [ctx.facts.money(T("label.payment", number=t.document_id or "", date=format_date(t.booked_at.date())), t.amount, t.currency,
+                           step=step, event=ev).id for t, ev, _ in due]  # fmt: skip
+    regular = q(sum((t.amount for t, _, _ in due), Z))
+    f_bal = ctx.facts.money(T("label.total"), balance, step=step, event=None, source="calc", derived_from=balance_ids, formula=" + ".join(balance_ids))
+    f_reg = ctx.facts.money(T("label.planned"), regular, step=step, event=None, source="calc", derived_from=ids, formula=" + ".join(ids) or "0")
+    f_extra = ctx.facts.money(T("label.payment_amount"), extra, step=step, event=None, source="user")
+    f_times = ctx.facts.count(T("plan.label_plan"), times, step=step, event=None, source="user")
+    result.fact_ids += [f_bal.id, f_reg.id, f_extra.id, f_times.id]
+    free = balance - regular - extra
+    lines: list[str] = []
+    rests: list[Decimal] = []
+    for per in (low, high) if high != low else (low,):
+        rest = q(free - per * times)
+        rests.append(rest)
+        f_per = ctx.facts.money(T("plan.label_plan"), per, step=step, event=None, source="user")
+        ctx.facts.money(T("label.rest" if rest >= 0 else "label.lack"), abs(rest), step=step, event=None, source="calc",
+                        derived_from=[f_bal.id, f_reg.id, f_extra.id, f_per.id, f_times.id],
+                        formula=f"{f_bal.id} − {f_reg.id} − {f_extra.id} − {f_per.id} × {f_times.id}")  # fmt: skip
+        lines.append(T("plan.best" if rest >= 0 else "plan.best_short", per=format_money(per), balance=format_money(balance), regular=format_money(regular),
+                       extra=format_money(extra), times=f_times.value, rest=format_money(rest), lack=format_money(-rest)))  # fmt: skip
+    if free > 0:
+        even = q(free / times)
+        ctx.facts.money(T("plan.label_plan"), even, step=step, event=None, source="calc", derived_from=[f_bal.id, f_reg.id, f_extra.id, f_times.id],
+                        formula=f"({f_bal.id} − {f_reg.id} − {f_extra.id}) / {f_times.id}")  # fmt: skip
+        lines.append(T("plan.even", even=format_money(even)))
+    else:
+        lines.append(T("plan.never"))
+    best, worst = rests[0], rests[-1]
+    if worst >= 0:
+        head = T("plan.head_ok", rest=format_money(worst))
+    elif best >= 0:
+        head = T("plan.head_mixed", rest=format_money(best), lack=format_money(-worst))
+    else:
+        head = T("plan.head_bad", lack=format_money(-best))
+    per_text = format_money(low) if high == low else f"{format_money(low)}–{format_money(high)}"
+    result.assumptions.append(Assumption(kind="other", text=T("plan.assume", times=f_times.value, per=per_text, extra=format_money(extra),
+                                                              name=args.extra_name or T("plan.extra_name"), regular=format_money(regular))))  # fmt: skip
+    gap(result, "no_fees")
+    result.summary_lines, result.brief, result.keep_lines = [head, *lines], head, len(lines) + 1
     return result
 
 

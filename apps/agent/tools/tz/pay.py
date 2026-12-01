@@ -151,7 +151,8 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
     # сначала деньги: если на счёте не хватает, спрашивать про счёт получателя незачем
     await ctx.begin_phase("tz_account")
     found = await purses(ctx)
-    purse = _source(found, args.from_account_id, last.account_id if last is not None else None, args.repeat, amount)
+    named_account = args.from_account_id or str(ctx.session.resolved.get("tz_account") or "") or None
+    purse = _source(found, named_account, last.account_id if last is not None else None, args.repeat, amount)
     if purse is None:
         line = T("money.no_accounts")
         await ctx.end_phase(line, "error")

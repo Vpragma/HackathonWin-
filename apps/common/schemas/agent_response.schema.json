@@ -428,6 +428,24 @@
           "title": "Message",
           "type": "string"
         },
+        "model": {
+          "anyOf": [
+            {
+              "enum": [
+                "claude",
+                "gigachat",
+                "rules"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Модель, которую выбрал этот посетитель (чип помощника банка из ТЗ). Нет — общая, как в пульте",
+          "title": "Model"
+        },
         "option_id": {
           "anyOf": [
             {

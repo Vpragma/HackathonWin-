@@ -160,7 +160,7 @@ def available(caps: BankCapabilities, name: str) -> bool:
 # Операции одного банка: сделаны под его устройство (несколько счетов, варианты счёта получателя) и вызываются кодом
 # для него. Остальным банкам модель их не видит: там работают общие операции, и поведение там не меняется.
 BANK_ONLY: dict[str, str] = {
-    "tz_money": "tz", "tz_payments": "tz", "tz_forecast": "tz", "tz_payment": "tz", "tz_favorite": "tz",
+    "tz_money": "tz", "tz_payments": "tz", "tz_forecast": "tz", "tz_payment": "tz", "tz_favorite": "tz", "tz_spending": "tz",
 }  # fmt: skip
 
 
@@ -348,7 +348,7 @@ def finish(orch: Orchestrator, run: Run) -> None:
         return
     absent = absent_ops(run)
     asked = [absent[n] for n in sorted(run.allowed_drafts) if n in absent]
-    if not asked:
+    if not asked and not (run.code_only and (run.ident.bank or "") == "tz"):
         low = intent.spoken(run.message)
         by_key = {f.key: f for f in absent.values()}
         asked = [by_key[k] for k, rx in TOPICS.items() if k in by_key and re.search(rx, low)]
@@ -369,9 +369,11 @@ def prompt_note(run: Run) -> str:
     low = intent.spoken(run.message)
     by_key = {f.key: f for f in absent_ops(run).values()}
     missing = [by_key[k].genitive or by_key[k].title for k, rx in TOPICS.items() if k in by_key and re.search(rx, low)]
+    from apps.agent.core import tz_talk
+
     if not missing:
-        return ""
-    return (
+        return tz_talk.note(run)
+    return tz_talk.note(run) + (
         f"\n\nВ этом банке нет: {'; '.join(missing)}. Операций для этого нет — не обещай и не советуй другой банк; "
         "об этом человеку скажет код. Остальное из просьбы выполняй как обычно."
     )

@@ -68,7 +68,7 @@ test("остаток: шаги видны сразу, строка о модел
   await page.getByRole("button", { name: "Сколько у меня денег?" }).click();
   await expect(lastBot(page)).toContainText("44 780,00");
   await expect(lastBot(page).locator(".tz-did")).toContainText("Остатки");
-  await expect(lastBot(page).locator(".tz-msg__by")).toHaveText("Просьбу разобрал код помощника, модель не вызывалась");
+  await expect(lastBot(page)).not.toContainText("Просьбу разобрал"); // кто разобрал — в «Почему», а не под каждым ответом
   await noOverflow(page, "ответ про остаток");
   await shot(page, "12-assistant-money.png");
   await page.getByRole("button", { name: "Почему ты так решил?" }).click();

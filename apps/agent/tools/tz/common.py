@@ -14,7 +14,7 @@ from apps.agent.gateway.bank_tz import FOREIGN_ACCOUNT_TITLE
 from apps.agent.tools.context import Clarification, OpContext, OpResult, Shown
 from apps.common.agent_response import Assumption, Option
 from apps.common.bank import Account, BankError, BankErrorCode, Counterparty, Transaction
-from apps.common.money import format_date, format_money
+from apps.common.money import format_date, format_money, parse_amount
 
 HISTORY_FROM = date(2000, 1, 1)  # «за всё время»: у банка из ТЗ история короткая, читаем её целиком
 Z = Decimal("0.00")
@@ -126,7 +126,11 @@ async def resolve_payee(ctx: OpContext, operation: str, counterparty_id: str | N
         if not book:
             return OpResult(summary_lines=[T("payee.none_at_all")], summary_key="answer", keep_template=True,
                             brief=T("payee.none_at_all"))  # fmt: skip
-        return choose(operation, "payee", options())
+        asked = choose(operation, "payee", options())
+        amount = parse_amount(str(args["amount"])) if args.get("amount") else None
+        if amount is not None and asked.clarification is not None:
+            asked.clarification.question = asked.brief = T("plan.payee_amount", amount=format_money(amount))
+        return asked
     matches, _ = await ctx.gw.tracked("search_counterparties", said, 5)
     if len(matches) == 1:
         return matches[0].counterparty
@@ -139,6 +143,8 @@ async def resolve_payee(ctx: OpContext, operation: str, counterparty_id: str | N
         line = T("payee.unknown_alone", name=said)
         return OpResult(summary_lines=[line], summary_key="answer", keep_template=True, brief=line)
     asked = choose(operation, "payee_unknown", options(), name=said, names=", ".join(cp.name for cp in book))
+    if asked.clarification is not None:
+        asked.clarification.question = asked.brief = T("plan.unknown", name=said)
     return asked
 
 

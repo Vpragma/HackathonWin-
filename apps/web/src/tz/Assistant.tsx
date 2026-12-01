@@ -70,6 +70,23 @@ export function modelTitle(name: string | null | undefined): string {
   return /^gigachat/i.test(name) ? "GigaChat" : name;
 }
 
+/** Фото .webp и .heic — в JPEG прямо в браузере: их читает не всякая модель. null — браузер такое фото не открывает. */
+export async function asPhoto(file: File): Promise<File | null> {
+  if (!/image\/(webp|heic|heif)/i.test(file.type) && !/\.(webp|heic|heif)$/i.test(file.name)) return file;
+  try {
+    const picture = await createImageBitmap(file);
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(1, 2400 / Math.max(picture.width, picture.height));
+    canvas.width = Math.round(picture.width * scale);
+    canvas.height = Math.round(picture.height * scale);
+    canvas.getContext("2d")?.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.9));
+    return blob ? new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : null;
+  } catch {
+    return null;
+  }
+}
+
 function plain(text: string): Bot {
   return { who: "bot", text, kind: "note", steps: [], checks: [], notes: [], options: [], found: [], more: [] };
 }
@@ -188,7 +205,8 @@ export function Assistant({ hidden, onClose, say }: Props) {
         who: "bot",
         text: body,
         kind: r.kind,
-        steps: r.steps ?? [],
+        // одна и та же фраза в шаге и в ответе — шум: остаётся в ответе
+        steps: (r.steps ?? []).map((s) => (s.brief && body.includes(s.brief.replace(/[.!]$/, "")) ? { ...s, brief: null } : s)),
         checks: doc ? checks : [],
         notes: (r.assumptions ?? []).map((a) => a.text).filter(Boolean),
         options: r.kind === "error" ? (r.error?.next ?? []) : (r.options ?? []),
@@ -215,8 +233,14 @@ export function Assistant({ hidden, onClose, say }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [say, busy]);
 
-  const offer = (next: File | null | undefined) => {
-    if (!next) return;
+  const offer = async (raw: File | null | undefined) => {
+    if (!raw) return;
+    const next = await asPhoto(raw);
+    if (next === null) {
+      setFileNote("Такое фото браузер не открывает. Сохраните его как JPEG или сделайте снимок экрана.");
+      setFile(null);
+      return;
+    }
     const bad = attachProblem(next);
     setFileNote(bad ? t(`chat.attach.problem_${bad}`) : "");
     setFile(bad ? null : next);
@@ -381,7 +405,6 @@ export function Assistant({ hidden, onClose, say }: Props) {
                   {o.label}
                 </button>
               ))}
-              {m.by ? <p className="tz-msg__by">{m.by}</p> : null}
               {i === lastBot && m.kind !== "note" && (m.steps.length > 0 || m.kind !== "answer") && !m.text.startsWith("Объясняю") ? (
                 <button type="button" className="tz-why" disabled={busy} onClick={() => void send(WHY)}>
                   {WHY}
@@ -428,12 +451,12 @@ export function Assistant({ hidden, onClose, say }: Props) {
         <input
           ref={picker}
           type="file"
-          accept="application/pdf,image/jpeg,image/png,image/webp"
+          accept="application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,.webp"
           hidden
           tabIndex={-1}
           aria-hidden="true"
           onChange={(e) => {
-            offer(e.target.files?.[0]);
+            void offer(e.target.files?.[0]);
             e.target.value = "";
           }}
         />

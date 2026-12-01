@@ -149,7 +149,7 @@ def test_vague_and_wrong_requests(site):
 
 def test_unknown_counterparty_offers_the_known_ones(site):
     r = site.chat("Найди платежи Омеге")
-    assert r["kind"] == "clarification" and "никого не нашёл" in text(r)
+    assert r["kind"] == "clarification" and "нет ни в справочнике банка" in text(r)
     assert [o["label"] for o in r["options"]] == ["ООО Альфа", "ООО Бета", "ООО Гамма"]
     picked = site.chat("", session_id=r["session_id"], option_id="o1")
     assert "ООО Альфа, за всё время: 2 090,50 BYN" in text(picked)

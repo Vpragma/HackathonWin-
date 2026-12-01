@@ -145,7 +145,8 @@ def test_refused_turn_keeps_the_mark_and_hides_names(svc):
 @pytest.mark.security
 def test_there_is_no_place_for_sound(svc):
     """Звук на наш сервер не уходит: в запросе чата для него нет поля, а файл со звуком не принимается."""
-    assert set(ChatRequest.model_fields) == {"message", "session_id", "option_id", "channel", "attachment_id", "voice"}
+    known = {"message", "session_id", "option_id", "channel", "attachment_id", "voice", "model"}
+    assert set(ChatRequest.model_fields) == known
     headers = svc.auth(svc.main.access_token)
     for extra in ({"audio": "UklGRg=="}, {"voice": "UklGRg=="}, {"voice": {"audio": "UklGRg=="}}, {"voice_text": "x"}):
         r = svc.client.post("/v1/chat", json={"message": "Сколько у меня денег?", **extra}, headers=headers)

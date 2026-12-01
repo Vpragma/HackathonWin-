@@ -131,7 +131,7 @@ STATUS_BY_NAME = {
 READY_ID, READY_NAME = 17010, "готов к подписанию"
 BALANCE_CODES = {"ACCOUNT_NOT_FOUND": E.NOT_FOUND, "ACCESS_DENIED": E.NOT_FOUND, "INVALID_ACCOUNT_FORMAT": E.NOT_FOUND}
 
-ABSENT_NOTE = "в прототипе не подключено: в API банка такого раздела нет"
+ABSENT_NOTE = "Этого раздела банк пока не открыл."
 # Счёт, с которого у клиента шли платежи, но в его карточке такого счёта нет (расхождение в данных банка).
 FOREIGN_ACCOUNT_TITLE = "Счёт из платежей (в списке счетов клиента его нет)"
 FEATURES: tuple[tuple[str, str, str, bool], ...] = (

@@ -88,6 +88,9 @@ class Session:
     last_counterparty_id: str | None = None
     last_document_id: str | None = None
     pending: PendingClarification | None = None
+    says: dict[str, str] = field(default_factory=dict)  # кнопки-фразы под ответом не по теме: номер → фраза
+    off_topic: set[str] = field(default_factory=set)  # ходы не про банк: «почему» отвечает, что в банк не ходили
+    tz_report: dict[str, Any] | None = None  # последний отчёт о тратах банка из ТЗ: «а на что именно?»
     payroll_unknown: tuple[int, tuple[str, ...]] | None = None  # кого не нашли в ведомости: ход и имена
     known_counterparties: dict[str, tuple[Counterparty, str | None]] = field(default_factory=dict)
     drafts: dict[str, tuple[str, str | None]] = field(default_factory=dict)

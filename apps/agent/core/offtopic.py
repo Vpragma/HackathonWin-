@@ -1,0 +1,194 @@
+"""Вопросы не по теме — одинаково с моделью и без неё (слова человека 02.12): одна-две фразы по-человечески, строка «Чем
+помочь по счёту?» и кнопки. Ни банка, ни документов: реплика кончается здесь, числа из неё — не суммы.
+
+Узнаётся только то, в чём нет банковского дела: рядом с «заплати», «остаток», «счёт» ответ даёт обычный путь.
+"""
+
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи
+
+from __future__ import annotations
+
+import re
+from decimal import Decimal, DivisionByZero, InvalidOperation
+from typing import TYPE_CHECKING
+
+from apps.agent import texts
+from apps.common.agent_response import Option
+
+if TYPE_CHECKING:
+    from apps.agent.core.orchestrator import Orchestrator, Run
+
+A, Z = r"(?<![а-яa-z])", r"(?![а-яa-z])"
+# банковское дело: такую реплику разбирает обычный путь
+BANK_RE = re.compile(
+    A + r"(?:плат[еи]\w*|заплат\w*|оплат\w*|перевод[а-я]*(?!чик)|переведи(?!\w*\s+(?:\w+\s+){0,3}(?:на\s+(?:англ|нем|бел|рус|поль)|текст|слово|фраз))\w*|перечисл\w*|скин\w*|закин\w*|"
+    r"остат\w*|баланс\w*|сч[её]т(?!чик)\w*|деньг\w*|денег|деньжат|выписк\w*|операци\w*|документ\w*|черновик\w*|подпис\w*|налог\w*|взнос\w*|фсзн|имнс|ерип|карт[аыеуо]\w*|депозит\w*|вклад\w*|кредит\w*|"
+    r"овердрафт\w*|контрагент\w*|поставщик\w*|получател\w*|покупател\w*|реквизит\w*|зарплат\w*|аренд\w*|комисси\w*|лимит\w*|тариф\w*|справк\w*|избранн\w*|шаблон\w*|трат\w*|расход\w*|потрат\w*|хватит|iban|бик|унп|swift|эквайринг\w*|валют\w*|рубл\w*|byn)" + Z
+)
+OTHER_RATES_RE = re.compile(A + r"курс\w*\s+(?:\S+\s+){0,4}?(?:друг\w+\s+банк\w*|в\s+других|на\s+бирже|битко\w*|крипт\w*|нацбанк\w*\s+росс\w*)|" + A + r"(?:битк\w*|биток|битко\w*|крипт\w*|эфириум\w*)")
+# болтовня: вид → как узнать. Порядок важен: грубость раньше приветствия («привет, тупой»)
+TALK: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("rude", re.compile(A + r"(?:туп(?:ой|ая|ица|ишь|ые)|дур(?:ак|а|ачок|ень)|идиот\w*|дебил\w*|кретин\w*|придур\w*|бесполезн\w+|отстой|достал[аи]?|бесишь|заткнись|отвали|хрень|фигн\w*|г[оа]вн\w*|туп[оы]й?\s+бот|ненавижу\s+тебя|пош[её]л\s+(?:ты|вон|на)|иди\s+(?:ты\s+)?(?:в|на)\s+\w+|ху\w+|пизд\w*|еба\w*|бля\w*|сука|мудак\w*)" + Z)),
+    ("joke", re.compile(A + r"(?:анекдот\w*|пошути\w*|шутк\w*|рассмеши\w*|прикол\w*|что-нибудь\s+смешн\w+)")),
+    ("who", re.compile(A + r"(?:(?:ты|вы)\s+(?:кто|человек|робот|бот|живой|настоящ\w+|нейросет\w*|искусств\w+)|кто\s+(?:ты|вы)(?:\s+так\w+)?|как\s+(?:тебя|вас)\s+зовут|(?:ты|вы)\s+(?:умный|умная|gpt|чат\s?gpt|claude|gigachat)|на\s+какой\s+модели|сколько\s+тебе\s+лет)")),
+    ("how", re.compile(A + r"(?:как\s+(?:ты(?:\s+(?:там|сам|сегодня))?(?=[\s?!.,]*$)|дела|жизнь|сам|поживаешь|настроение|поживаете|оно(?=[\s?!.,]*$))|что\s+делаешь|чем\s+занят\w*|как\s+прош[её]л\s+день)" + Z)),
+    ("sad", re.compile(A + r"(?:мне\s+(?:так\s+)?(?:груст\w*|плохо|тяжело|одиноко|скучн\w*|страшн\w*|тревожн\w*)|я\s+(?:так\s+|очень\s+|сильно\s+)?(?:устал\w*|расстроен\w*|в\s+депресси\w*|выгорел\w*|злой|зла|одинок\w*)|груст(?:но|ь)|скучно|тоскливо|вс[её]\s+(?:плохо|надоело|достало)|не\s+хочу\s+(?:жить|работать)|бессонниц\w*)")),
+    ("glad", re.compile(A + r"(?:я\s+(?:так\s+|очень\s+)?(?:рад\w*|счастлив\w*|доволен|довольна)|ура|у\s+меня\s+(?:сегодня\s+)?(?:день\s+рожден\w*|праздник)|с\s+(?:новым\s+годом|праздником|наступающим))" + Z)),
+    ("love", re.compile(A + r"(?:(?:ты|вы)\s+(?:(?:просто|самый|самая|такой|такая|очень)\s+)*(?:лучш\w+|класс\w*|крут\w+|молодец|хорош\w+|супер\w*|красав\w+|прелесть|мил\w+)|люблю\s+тебя|выходи\s+за\s+меня|ты\s+мне\s+нравишься|молодец|умница|давай\s+(?:дружить|поболтаем|поговорим))" + Z)),
+    ("thanks", re.compile(A + r"(?:спасиб\w*|благодар\w*|дзяку\w*|пасиб\w*|спс|мерси)")),
+    ("bye", re.compile(A + r"(?:пока(?:\s+пока)?[\s.!]*$|до\s+свидан\w*|до\s+встречи|спокойной\s+ночи|бывай|удачи|хорошего\s+(?:дня|вечера))")),
+    ("hello", re.compile(A + r"(?:привет\w*|здравствуй\w*|здорово|здаров\w*|хай|хеллоу?|hello|hi|йоу|ку|салют|добр(?:ый|ое|ого)\s+(?:день|утр\w+|вечер\w*|времени)|доброго\s+времени\s+суток|прывітанне|вітаю|дароу|ауф)" + Z)),
+)
+# нужны данные извне или это не дело банковского помощника
+OUT_RE = re.compile(
+    A + r"(?:погод\w*|дожд\w*|снег\w*|температур\w+\s+(?:на|за|в)|новост\w*|футбол\w*|хокке\w*|матч\w*|чемпионат\w*|кто\s+(?:выиграл|победил)|(?:сч[её]т\s+матч\w*)|олимпиад\w*|теннис\w*|"
+    r"стих\w*|поэм\w*|песн\w*|рифм\w*|сказк\w*|сочин(?:и|ение|ения|ить)\w*|эссе|реферат\w*|курсов\w+\s+работ\w*|домашк\w*|домашн\w+\s+задан\w*|уравнени\w*|теорем\w*|интеграл\w*|"
+    r"напиши\s+(?:\S+\s+){0,3}?(?:код\w*|программ\w*|скрипт\w*|функци\w*|письмо|пост\w*|резюме|поздравлени\w*)|(?:на\s+)?(?:питон\w*|python|java\w*|c\+\+)|код\s+на|"
+    r"рецепт\w*|приготов\w+|(?:с|при)?готов(?:ить|лю|ит)\w*\s+(?:\S+\s+)?(?:пельмен\w*|борщ\w*|суп\w*|обед\w*|ужин\w*|завтрак\w*|торт\w*|блин\w*|плов\w*|мяс\w*|еду|пиц\w*)|пельмен\w*|борщ\w*|"
+    r"гороскоп\w*|гадани\w*|фильм\w*|сериал\w*|кино|музык\w*|книг[уие]\w*|игр[уы](?:шк\w*)?|поигра\w*|столиц\w*|президент\w*|выбор\w+\s+президент\w*|политик\w*|войн\w*|истори\w+\s+(?:рим\w*|росс\w*|белар\w*|мир\w*)|планет\w*|космос\w*|динозавр\w*|"
+    r"врач\w*|лекарств\w*|болит|простуд\w*|диет\w*|похуде\w*|тренировк\w*|отношени\w+\s+с|девушк\w*|парн[яе]\w*|свидани[еия]\w*|"
+    r"билет\w+\s+на|отел\w*|такси|маршрут\w*|пробк[аи]\w*|как\s+доехать|переведи\s+(?:\S+\s+){0,4}?на\s+(?:англ|нем|бел|рус|поль|франц)\w*|перевод\s+с\s+(?:англ|нем)\w*|"
+    r"купи(?:ть)?\s+(?:акци\w*|битко\w*|крипт\w*)|какие\s+акции|инвестир\w*|куда\s+влож\w*|ставк[аиу]\s+на\s+(?:спорт|матч|футбол)\w*|казино|лотере\w*|кто\s+так(?:ой|ая|ие)\s+[а-я]+|"
+    r"ремонт\w*\s+(?:машин\w*|телефон\w*)|(?:какой|какую|какие)\s+(?:телефон\w*|машин\w*|ноутбук\w*)\s+(?:купить|выбрать|лучше)|смысл\s+жизни|бог\s+есть|есть\s+ли\s+бог|инопланет\w*)"
+)
+# дело рядом с «не по теме» главнее: «заплати Альфе 100 за билеты на футбол»
+DEED_RE = re.compile(
+    A + r"(?:заплат\w*|оплат\w*|перечисл\w*|скин(?:ь|и|уть)\w*|закин\w*|повтор\w*\s+плат\w*|созда\w+\s+плат\w*|подготов\w+\s+плат\w*|покажи\s+(?:\S+\s+){0,2}?(?:плат\w*|остат\w*|выписк\w*|операци\w*)|сколько\s+(?:у\s+меня\s+|осталось\s+|я\s+)?(?:денег|потрат\w*|заплат\w*)|трач\w*|трат\w*|расход\w*|остат\w*|выписк\w*|хватит)" + Z
+)
+MATH_RE = re.compile(r"(?:сколько\s+будет|посчитай|вычисли|реши|чему\s+равно)?[\s:]*(-?\d{1,9}(?:[.,]\d{1,4})?)\s*(\+|-|−|–|\*|×|x|х|/|:|÷|умножить\s+на|разделить\s+на|поделить\s+на|плюс|минус)\s*(-?\d{1,9}(?:[.,]\d{1,4})?)\s*[=?.!]*")
+ADD, SUB, MUL = {"+", "плюс"}, {"-", "−", "–", "минус"}, {"*", "×", "x", "х", "умножить на"}
+WHAT_RE = re.compile(A + r"(?:что\s+(?:такое|значит|означает)|кто\s+так(?:ой|ие)|расшифруй|объясни,?\s+что\s+такое)\s+([а-яa-z][а-яa-z -]{1,30}?)[\s?.!]*$")
+FACT_WORDS = {"ип": "ip", "индивидуальный предприниматель": "ip", "ооо": "ooo", "юрлицо": "legal", "юридическое лицо": "legal",
+              "самозанятый": "self", "инфляция": "inflation", "бизнес": "business", "дедлайн": "deadline", "стартап": "startup",
+              "хакатон": "hackathon"}  # fmt: skip
+
+
+def low_of(text: str) -> str:
+    return " ".join((text or "").lower().replace("ё", "е").split())
+
+
+def _math(low: str) -> str | None:
+    found = MATH_RE.fullmatch(low.strip())
+    if found is None:
+        return None
+    try:
+        a, b = (Decimal(found.group(i).replace(",", ".")) for i in (1, 3))
+        op = " ".join(found.group(2).split())
+        value = a + b if op in ADD else a - b if op in SUB else a * b if op in MUL else a / b
+    except (InvalidOperation, DivisionByZero, ZeroDivisionError):
+        return texts.t("offtopic.math_zero")
+    shown = f"{value.quantize(Decimal('0.01')) if value != value.to_integral_value() else value.quantize(Decimal(1)):f}"
+    if "." in shown:
+        shown = shown.rstrip("0").rstrip(".")
+    return texts.t("offtopic.math", value=shown.replace(".", ","))
+
+
+def kind(message: str) -> str | None:
+    """Вид реплики не по теме: «hello», «rude», «out», «math:…», «fact:…» — или None, если в ней может быть дело."""
+    low = low_of(message)
+    if not low or len(low) > 300:
+        return None
+    if _math(low) is not None:
+        return "math"
+    if (what := WHAT_RE.search(low)) is not None and FACT_WORDS.get(what.group(1).strip()):
+        return f"fact.{FACT_WORDS[what.group(1).strip()]}"
+    if OTHER_RATES_RE.search(low) and not DEED_RE.search(low):
+        return "out"
+    if OUT_RE.search(low) and not DEED_RE.search(low):
+        return "out"
+    if BANK_RE.search(low) or re.search(r"\d", low):
+        return None
+    for name, pattern in TALK:
+        if not pattern.search(low):
+            continue
+        words = len(low.split())
+        if name in ("hello", "thanks", "bye") and words > 6:
+            continue  # «привет, а подскажи, …»: после приветствия может быть дело
+        return name
+    return None
+
+
+def text_of(what: str, message: str) -> str:
+    if what == "math":
+        return _math(low_of(message)) or ""
+    return texts.t(f"offtopic.{what}")
+
+
+def buttons(run: Run) -> list[Option]:
+    """Кнопки из состояния клиента — без похода в банк: что подготовлено в этом разговоре и ждёт подписи. Экран, который
+    знает документы клиента, ставит «Подписать: N» сам."""
+    tz = (run.ident.bank or "") == "tz"
+    says = [texts.t(f"offtopic.say.{k}") for k in (("money", "forecast", "find") if tz else ("money", "forecast", "statement"))]
+    run.session.says = {f"say_{n}": said for n, said in enumerate(says, start=1)}
+    return [Option(id=i, label=said, payload={"action": "say", "text": said}) for i, said in run.session.says.items()]
+
+
+def said(run: Run) -> str | None:
+    """Нажата кнопка-фраза под ответом не по теме: сама фраза. None — нажато что-то другое."""
+    chosen = run.request.option_id or ""
+    return run.session.says.get(chosen) if chosen.startswith("say_") else None
+
+
+def answer(run: Run) -> bool:
+    """Реплика не по теме — ответ готов, в банк и к модели не ходили."""
+    if run.view.attachment is not None or run.direct is not None:
+        return False
+    what = kind(run.raw_message or run.message)
+    if what is None:
+        return False
+    say(run, text_of(what, run.raw_message or run.message), f"не про банк ({what}): ответ из текстов, банк и модель не вызывались")
+    return True
+
+
+def say(run: Run, text: str, why: str) -> None:
+    run.summary_lines = [text, texts.t("offtopic.offer")]
+    run.summary_key, run.keep_template, run.keep_lines = "answer", True, 2
+    run.money_words, run.assumptions = [], []  # числа из такой реплики — не суммы
+    run.extra_options = buttons(run)
+    run.session.off_topic.add(run.trace_id)
+    run.log.emit("verification", "system", tool="off_topic", result_brief=why)
+
+
+def instead(refusal: str | None) -> bool:
+    """Отказ «не по теме» заменяется человеческим ответом. Отказы безопасности (коды, подпись, чужие данные) — никогда."""
+    return refusal == "out_of_scope"
+
+
+def add_buttons(run: Run) -> None:
+    """Свои банки: на болтовню уже есть человеческий ответ (`plain`) — слова прежние, под ним кнопки."""
+    if run.clarification is None and not run.extra_options and kind(run.raw_message or run.message) is not None:
+        run.extra_options = buttons(run)
+
+
+def soften(run: Run) -> None:
+    """Свои банки: вид ответа остаётся «отказ» (на него опираются проверки), а слова и кнопки — человеческие."""
+    what = kind(run.raw_message or run.message)
+    if what is None or run.refusal is None or run.view.attachment is not None or run.direct is not None:
+        return
+    run.refusal = run.refusal.model_copy(update={"text": f"{text_of(what, run.raw_message or run.message)} {texts.t('offtopic.offer')}"})
+    run.extra_options = buttons(run)
+    run.session.off_topic.add(run.trace_id)
+
+
+SENTENCE_RE = re.compile(r"(?<=[.!?…])\s+")
+
+
+def finish(orch: Orchestrator, run: Run) -> None:
+    """Банк из ТЗ: ни одной операции, ни документа, ни вопроса — модель ответила словами или правила ничего не узнали.
+    Ответ — не длиннее двух фраз, под ним «Чем помочь по счёту?» и кнопки."""
+    if (run.ident.bank or "") != "tz" or run.direct is not None:
+        return
+    if run.steps or run.drafts or run.clarification or run.error or run.refusal or run.reopen or run.summary_lines or run.extra_options:
+        return
+    if run.suspended is not None and run.session.pending is None:
+        run.session.says = {}
+    model = (run.model_text or "").strip()
+    if not model or (run.model_name or "stub").startswith("stub"):
+        run.model_text = None
+        run.summary_lines = [texts.t("offtopic.lost")]
+        run.summary_key, run.keep_template, run.keep_lines = "answer", True, 1
+    else:
+        run.summary_lines, run.summary_key = [texts.t("offtopic.lost")], "answer"  # текст модели не пройдёт сверку — эта строка
+        first = " ".join(SENTENCE_RE.split(" ".join(model.split()))[:2])
+        run.model_text = f"{first}\n{texts.t('offtopic.offer')}" if texts.t("offtopic.offer") not in first else first
+    run.extra_options = buttons(run)

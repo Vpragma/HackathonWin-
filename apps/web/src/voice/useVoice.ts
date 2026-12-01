@@ -8,6 +8,10 @@ const MAX_LEN = 4000;
 const MAX_MS = 120_000;
 /** Столько ждём последних слов после остановки; браузер не закончил сам — прерываем: «остановлено» значит остановлено. */
 const LAST_WORDS_MS = 4000;
+/** Браузер так и не включил микрофон (служба речи молчит): говорим об этом, а не оставляем «Включаю микрофон…». */
+const START_MS = 30_000;
+/** Запись оборвалась, едва начавшись: так Chrome на Android отвечает на непрерывную запись. Пробуем один раз без неё. */
+const BROKEN_MS = 700;
 
 export type VoiceState =
   | "off" // записи нет, сказать нечего
@@ -52,6 +56,7 @@ export function useVoice({ field, text, setText, blocked }: VoiceField): Voice {
   const [state, setState] = useState<VoiceState>("off");
   const session = useRef<Recognizer | null>(null); // запись, чьи слова мы ещё принимаем
   const heard = useRef(false); // эта запись дала слова
+  const byHand = useRef(false); // запись остановил человек
   const dictated = useRef(false); // в этой реплике была диктовка
   const now = useRef({ text, setText });
   now.current = { text, setText };
@@ -77,11 +82,12 @@ export function useVoice({ field, text, setText, blocked }: VoiceField): Voice {
     if (session.current) drop(heard.current ? "recognized" : "stopped");
   }, [drop]);
 
-  const start = useCallback(() => {
+  const start = useCallback((continuous = true) => {
     const Browser = recognizer();
     if (!Browser) return;
     drop("starting");
     heard.current = false;
+    byHand.current = false;
     const typed = now.current.text;
     let rec: Recognizer;
     try {
@@ -91,11 +97,20 @@ export function useVoice({ field, text, setText, blocked }: VoiceField): Voice {
       return;
     }
     rec.lang = VOICE_LANG;
-    rec.continuous = true; // пауза посреди фразы записи не обрывает (Chrome на Android этого не умеет — обрывает)
+    rec.continuous = continuous; // пауза посреди фразы записи не обрывает (Chrome на Android этого не умеет — обрывает)
     rec.interimResults = true;
     rec.maxAlternatives = 1;
     const mine = () => session.current === rec;
+    let began = 0;
+    const again = () => {
+      // оборвалась сразу и молча — второй раз просим обычную запись, до первой паузы
+      if (byHand.current || !continuous || heard.current || !began || performance.now() - began > BROKEN_MS) return false;
+      session.current = null;
+      startRef.current(false);
+      return true;
+    };
     rec.onstart = () => {
+      began = performance.now();
       if (mine()) setState("listening");
     };
     rec.onresult = (event) => {
@@ -109,16 +124,21 @@ export function useVoice({ field, text, setText, blocked }: VoiceField): Voice {
     };
     rec.onerror = (event) => {
       if (!mine()) return;
+      if ((event.error === "aborted" || event.error === "no-speech") && again()) return;
       session.current = null;
       const problem = problemOf(event.error);
       // замолчал после сказанного — не ошибка: слова уже в поле
-      if (!problem || (problem === "not_recognized" && heard.current)) setState(heard.current ? "recognized" : "stopped");
+      if (heard.current && (!problem || problem === "not_recognized")) setState("recognized");
+      // прервал сам браузер (микрофон заняла другая вкладка или программа): раньше кнопка гасла молча — «голос умер»
+      else if (!problem) setState(byHand.current ? "stopped" : "not_recognized");
       else setState(problem);
     };
     rec.onend = () => {
       if (!mine()) return;
+      if (again()) return;
       session.current = null;
-      setState(heard.current ? "recognized" : "stopped");
+      // браузер закончил сам и слов не прислал — говорим «не расслышал», а не гаснем молча
+      setState(heard.current ? "recognized" : byHand.current ? "stopped" : "not_recognized");
     };
     session.current = rec;
     try {
@@ -128,9 +148,13 @@ export function useVoice({ field, text, setText, blocked }: VoiceField): Voice {
     }
   }, [drop]);
 
+  const startRef = useRef(start);
+  startRef.current = start;
+
   const stop = useCallback(() => {
     const rec = session.current;
     if (!rec) return;
+    byHand.current = true;
     if (!heard.current && state === "starting") {
       drop("stopped"); // микрофон ещё не включился: говорить не начинали
       return;
@@ -187,6 +211,12 @@ export function useVoice({ field, text, setText, blocked }: VoiceField): Voice {
       window.removeEventListener("pagehide", interrupt);
     };
   }, [interrupt]);
+
+  useEffect(() => {
+    if (state !== "starting") return;
+    const timer = window.setTimeout(() => drop("no_permission"), START_MS);
+    return () => window.clearTimeout(timer);
+  }, [state, drop]);
 
   useEffect(() => {
     if (state !== "listening") return;

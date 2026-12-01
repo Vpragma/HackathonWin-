@@ -161,7 +161,7 @@ def test_ambiguity_empty_and_wrong_requests(site):
     r = site.chat("Повтори платёж Гамме")  # у контрагента два счёта в справочнике
     assert r["kind"] == "clarification" and len(r["options"]) == 2 and "несколько счетов" in text(r)
     r = site.chat("Найди платежи Омеге")
-    assert r["kind"] == "clarification" and "никого не нашёл" in text(r) and "ООО Альфа" in text(r)
+    assert r["kind"] == "clarification" and "нет ни в справочнике банка" in text(r) and "ООО Альфа" in str(r["options"])
     r = site.chat("Заплати Альфе -500")
     assert "Сумма должна быть больше нуля" in text(r)
     r = site.chat("переведи денег")

@@ -116,7 +116,7 @@ class Settings(BaseSettings):
     )
     bank_b_url_raw: str | None = Field(default=None, validation_alias=AliasChoices("AGENT_BANK_B_URL", "HW_BANK_B_URL"))
     # Банк из ТЗ хакатона: имитация API организаторов на их данных (work/tz/TZ-ANALYSIS.md)
-    bank_tz_name: str = Field(default="Банк из ТЗ", validation_alias="BANK_TZ_NAME")
+    bank_tz_name: str = Field(default="Учебный банк", validation_alias="BANK_TZ_NAME")
     bank_tz_url_raw: str | None = Field(
         default=None, validation_alias=AliasChoices("AGENT_BANK_TZ_URL", "HW_BANK_TZ_URL")
     )

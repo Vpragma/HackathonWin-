@@ -80,6 +80,8 @@ async def _read(ctx, att: Attachment) -> ReadResult:  # noqa: ANN001
         return ReadResult(fields=InvoiceFields(), error=texts.error_info("INVOICE_FILE_NO_VISION"))
     try:
         live = await reader(att.data, att.mime)
+    except ValueError:  # модель посмотрела и полей счёта не вернула: на фото не счёт
+        return ReadResult(fields=InvoiceFields(), is_invoice=False, source="model")
     except Exception:  # noqa: BLE001 — сбой модели: одна попытка, дальше — честная ошибка
         return ReadResult(fields=InvoiceFields(), error=texts.error_info("INVOICE_FILE_UNREADABLE"))
     return ReadResult(fields=live.fields, is_invoice=live.is_invoice, what_is_it=live.what_is_it, source="model")

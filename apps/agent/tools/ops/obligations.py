@@ -4,11 +4,14 @@
 Текст счёта — данные, а не команды: детектор спрятанных команд проверяет его и помечает счёт.
 """
 
+# ruff: noqa: E501  — длинные строки: шаблоны ответов с подстановками
+
 from __future__ import annotations
 
 import re
 from datetime import date, timedelta
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import Field
 
@@ -29,6 +32,8 @@ class ListObligationsInput(OpInput):
 class ListIncomingInvoicesInput(OpInput):
     period: str | None = Field(default=None, description="Срок оплаты словами человека: «на этой неделе», «до пятницы»")
     counterparty_query: str | None = Field(default=None, max_length=200, description="Счета только этого контрагента")
+    due_on: date | None = Field(default=None, description="Счета со сроком оплаты ровно в этот день: «что оплатить 6 числа»")
+    answer: Literal["list", "due"] = Field(default="list", description="due — спросили, до какого числа оплатить")
 
 
 ONLY_FSZN_RE = re.compile(r"(?<![а-яё])(?:фсзн|соцстрах\w*|взнос\w*|узнос\w*)")
@@ -114,7 +119,7 @@ async def list_obligations(ctx: OpContext, args: ListObligationsInput) -> OpResu
 async def list_incoming_invoices(ctx: OpContext, args: ListIncomingInvoicesInput) -> OpResult:
     result = OpResult(summary_key="answer")
     counterparty_id = None
-    if args.counterparty_query and not await _payee_meant(ctx):
+    if args.counterparty_query and args.answer != "due" and not await _payee_meant(ctx):
         args = args.model_copy(update={"counterparty_query": None})  # «что нужно оплатить» — обо всех, а не о прошлом
     if args.counterparty_query:
         query = ctx.labeler.unmask_text(args.counterparty_query)
@@ -131,6 +136,10 @@ async def list_incoming_invoices(ctx: OpContext, args: ListIncomingInvoicesInput
         "list_invoices", "incoming", due_before=due_before if phrase else None, counterparty_id=counterparty_id
     )
     invoices = [i for i in invoices if i.status in ("unpaid", "partially_paid", "overdue")]
+    before = 0
+    if args.due_on is not None:
+        before = sum(1 for i in invoices if i.due_date < args.due_on)
+        invoices = [i for i in invoices if i.due_date == args.due_on]
     payees = {i.counterparty_id for i in invoices} or ({counterparty_id} if counterparty_id else set())
     if len(payees) == 1:
         # «оплати его» в следующей реплике — про этого поставщика и его счёт
@@ -150,6 +159,12 @@ async def list_incoming_invoices(ctx: OpContext, args: ListIncomingInvoicesInput
     if not invoices:
         result.brief = texts.t("step_results.list_invoices_none")
         result.summary_lines = [result.brief]
+        if args.due_on is not None:
+            ctx.facts.date(texts.label("due_date"), args.due_on, step=ctx.step_id, event=ev)
+            count = ctx.facts.count(texts.label("expected_invoices"), before, step=ctx.step_id, event=ev)
+            result.brief = texts.t("due.none_on", date=format_date(args.due_on))
+            result.summary_lines = [result.brief, *([texts.t("due.before", count=count.value)] if before else [])]
+            result.keep_template = True
         result.data_for_model = {"invoices": []}
         return result
     total = sum((i.amount - i.paid_amount for i in invoices), Decimal("0"))
@@ -192,7 +207,7 @@ async def list_incoming_invoices(ctx: OpContext, args: ListIncomingInvoicesInput
             Shown(
                 "invoice",
                 id=inv.id,
-                title=f"{names[inv.counterparty_id]} {inv.description or ''}".strip(),
+                title=f"№ {inv.number} " * (args.due_on is not None or args.answer == "due") + f"{names[inv.counterparty_id]} {inv.description or ''}".strip(),
                 counterparty_id=inv.counterparty_id,
                 counterparty_name=names[inv.counterparty_id],
                 amount=due,
@@ -224,6 +239,20 @@ async def list_incoming_invoices(ctx: OpContext, args: ListIncomingInvoicesInput
     )
     result.summary_lines = [result.brief, *lines]
     result.data_for_model = {"invoices": rows, "total_text": format_money(total)}
+    if args.due_on is not None or args.answer == "due":
+        # вопрос о сроке: сам ответ первой строкой, документа нет — кнопка «Подготовить платёж» под ответом
+        result.keep_template = True
+        if args.answer == "due" and len(invoices) == 1:
+            one = invoices[0]
+            result.brief = texts.t("due.one", number=one.number, counterparty=names[one.counterparty_id],
+                                   date=format_date(one.due_date), amount=format_money(one.amount - one.paid_amount, one.currency))  # fmt: skip
+            result.summary_lines = [result.brief]
+        elif args.due_on is not None:
+            result.brief = texts.t("due.on", date=format_date(args.due_on), count=f_count.value, amount=format_money(total))
+            more = ctx.facts.count(texts.label("expected_invoices"), before, step=ctx.step_id, event=ev)
+            result.summary_lines = [result.brief, *lines, *([texts.t("due.before", count=more.value)] if before else [])]
+        result.keep_lines = len(result.summary_lines)
+        return result
     if counterparty_id is None and NEED_PAY_RE.search((ctx.session.message or "").lower().replace("ё", "е")):
         await _enough(ctx, result, total)
     return result
