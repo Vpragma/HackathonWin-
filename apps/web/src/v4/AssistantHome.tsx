@@ -54,7 +54,7 @@ export function AssistantHome() {
             <h1 className="p7-voice">{due ? due.voice : ready ? t(`v6.face.${face.id}.${line}`, { count: String(waiting.length) }) : t("v7.home.hello", { greeting: t(`v6.greeting.${greetingKey()}`), name })}</h1>
             {narrow || !ready ? null : (
               <div className="p7-margin">
-                <HomeRows accounts={ready.accounts} spend={spend} spoken={spoken ?? spokenMonth(today, [])} onFile={(file) => void send("", undefined, file)} />
+                <HomeRows accounts={ready.accounts} spend={spend} spoken={spoken ?? spokenMonth(today, [])} onFile={(file) => void send("", undefined, file)} skipBalance={!due && !waiting.length} />
                 <HomeMoves items={ready.transactions} />
               </div>
             )}
