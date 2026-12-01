@@ -21,6 +21,7 @@ from apps.agent import texts
 from apps.agent.core import bank_caps
 from apps.agent.core.sessions import Identity, Session
 from apps.agent.explain.errors import explain_agent_error, explain_bank_error
+from apps.agent.llm import contour
 from apps.agent.llm.base import ToolCall
 from apps.agent.privacy.labeler import user_label
 from apps.agent.tools import repeats
@@ -198,9 +199,13 @@ async def assistant_mode(request: Request, authorization: str | None = Header(de
     svc = request.app.state.agent
     provider = svc.orchestrator.provider
     exhausted = getattr(provider, "exhausted", None)
+    # банк с закрытым контуром (банк из ТЗ): внешняя модель заменена правилами — и об этом строка на экране
+    bank = ident.bank or None
+    provider, _swapped = contour.provider_for(svc.settings, bank, provider, svc.orchestrator.fallback)
     rules = provider.name.startswith("stub") or svc.guests.rules_only(ident) or bool(exhausted and exhausted())
     note = texts.t("guest.rules_only") if rules and svc.settings.is_public else None
-    return {"rules_only": rules, "note": note, "max_message": svc.guests.max_message(ident)}
+    return {"rules_only": rules, "note": note, "max_message": svc.guests.max_message(ident),
+            "contour": contour.line(svc.settings, bank, provider.name)}  # fmt: skip
 
 
 class OperationRequest(BaseModel):
@@ -469,5 +474,6 @@ async def capabilities(request: Request, authorization: str | None = Header(defa
             {"id": b, "name": svc.connector.display_name(b), "active": b == svc.connector.pick(ident.bank or None)}
             for b in svc.connector.banks
         ],
-        "models": [{"id": svc.orchestrator.provider.name, "active": True}],
+        "models": [{"id": contour.provider_for(svc.settings, bank, svc.orchestrator.provider,
+                                               svc.orchestrator.fallback)[0].name, "active": True}],  # fmt: skip
     }

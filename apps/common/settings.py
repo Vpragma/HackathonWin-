@@ -42,12 +42,14 @@ PORT_BANK_A = 0
 PORT_AGENT = 1
 PORT_BANK_B = 2
 PORT_REGISTRY = 3
+PORT_BANK_TZ = 4  # имитация API организаторов (банк из ТЗ)
 PORT_WEB = 5
 
 # Префиксы, по которым браузер ходит к сервисам через адрес интерфейса. Прокси срезает префикс.
 WEB_PREFIX_BANK = "/bank/api"
 WEB_PREFIX_AGENT = "/agent/api"
 WEB_PREFIX_BANK_B = "/bank-b/api"
+WEB_PREFIX_BANK_TZ = "/bank-tz/api"
 WEB_PREFIX_REGISTRY = "/registry/api"
 
 # Цены на 28.11.2026, USD за миллион токенов: (вход, выход).
@@ -113,6 +115,15 @@ class Settings(BaseSettings):
         default=None, validation_alias=AliasChoices("AGENT_BANK_URL", "HW_BANK_URL", "HW_BANK_A_URL")
     )
     bank_b_url_raw: str | None = Field(default=None, validation_alias=AliasChoices("AGENT_BANK_B_URL", "HW_BANK_B_URL"))
+    # Банк из ТЗ хакатона: имитация API организаторов на их данных (work/tz/TZ-ANALYSIS.md)
+    bank_tz_name: str = Field(default="Банк из ТЗ", validation_alias="BANK_TZ_NAME")
+    bank_tz_url_raw: str | None = Field(
+        default=None, validation_alias=AliasChoices("AGENT_BANK_TZ_URL", "HW_BANK_TZ_URL")
+    )
+    # Данные банка из ТЗ нельзя отправлять во внешнюю модель и внешние сервисы без разрешения организаторов
+    # (ТЗ, раздел 5). Включает только человек после слова «разрешили»; по умолчанию и в коде — выключено.
+    tz_cloud_model: bool = Field(default=False, validation_alias="HW_TZ_CLOUD_MODEL")
+    tz_telegram: bool = Field(default=False, validation_alias="HW_TZ_TELEGRAM")
     registry_url_raw: str | None = Field(
         default=None, validation_alias=AliasChoices("AGENT_REGISTRY_URL", "HW_REGISTRY_URL")
     )
@@ -221,6 +232,10 @@ class Settings(BaseSettings):
     @property
     def bank_b_url(self) -> str:
         return (self.bank_b_url_raw or self.url(PORT_BANK_B)).rstrip("/")
+
+    @property
+    def bank_tz_url(self) -> str:
+        return (self.bank_tz_url_raw or self.url(PORT_BANK_TZ)).rstrip("/")
 
     @property
     def registry_url(self) -> str:

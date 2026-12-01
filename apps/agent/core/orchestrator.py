@@ -80,6 +80,7 @@ from apps.agent.explain.numbers import (
 from apps.agent.gateway.factory import BankConnector
 from apps.agent.gateway.journaled import JournaledGateway
 from apps.agent.gateway.names import abbreviations
+from apps.agent.llm import contour
 from apps.agent.llm.base import LLMError, LLMMessage, LLMProvider, LLMRequest, LLMResponse, ToolCall, ToolSpec
 from apps.agent.llm.budget import STAND_SPEND, estimated_usage
 from apps.agent.llm.stub import StubProvider
@@ -618,6 +619,14 @@ class Orchestrator:
             typed=typed,
             money_words=money_words,
         )
+        # Контур банка (ТЗ, раздел 5): данные банка из ТЗ не уходят во внешнюю модель — отвечают правила или
+        # модель внутри контура. Решает код по банку входа, а не настройка по умолчанию и не текст сообщения.
+        run.provider, swapped = contour.provider_for(self.settings, ident.bank or None, self.provider, self.fallback)
+        if not swapped:
+            run.provider = None
+        else:
+            log.emit("policy_check", "policy", tool="bank_contour", status="ok",
+                     result_brief="контур банка закрыт: внешняя модель не вызывается, отвечают встроенные правила")  # fmt: skip
         gw.filler = bank_caps.FieldFiller(self, run)  # поля, которые требует банк, — из слов человека или вопросом
         gw.guard = again.Guard(self, run)  # второй документ о том же — замена, ещё один или вопрос
         created = self.clock.now()
@@ -3472,6 +3481,8 @@ class Orchestrator:
     def _image_reader(self, run: Run) -> Any | None:
         """Чтение снимка счёта настоящей моделью: есть ключ и предохранитель не сработал. Иначе None — тогда снимок
         читается только по записи ответа, а без записи — честная ошибка «фото сейчас не распознать»."""
+        if contour.closed(self.settings, run.ident.bank or None):
+            return None  # снимок счёта — тоже данные банка: во внешнюю модель не уходит
         # обёртки (запись ответов, предохранитель) — снаружи, клиент модели — у самого внутреннего провайдера
         chain = [self.provider]
         while getattr(chain[-1], "inner", None) is not None and len(chain) < 5:

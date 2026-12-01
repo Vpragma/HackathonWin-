@@ -1,0 +1,87 @@
+"""Контур банка из ТЗ: его данные не уходят во внешнюю модель, пока человек явно не включил её (ТЗ, раздел 5)."""
+
+from __future__ import annotations
+
+import pytest
+from pydantic import SecretStr
+
+from apps.agent.llm import contour
+from apps.agent.llm.base import LLMRequest, LLMResponse
+from apps.agent.llm.budget import BudgetGuard, SpendLedger
+from apps.agent.llm.gigachat import GigaChatProvider
+from apps.agent.llm.openai_compat import OpenAICompatProvider
+from apps.agent.llm.stub import StubProvider
+from apps.common.settings import load_settings
+
+pytestmark = pytest.mark.security
+
+
+class Cloud:
+    """Внешняя модель: любой провайдер, которого нет в белом списке."""
+
+    name = "claude-haiku-5-5"
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def complete(self, req: LLMRequest) -> LLMResponse:
+        self.calls += 1
+        return LLMResponse(text="ок", model=self.name)
+
+    async def health(self) -> str:
+        return "рабочий"
+
+
+def test_closed_by_default_and_only_for_the_tz_bank():
+    settings = load_settings()
+    assert contour.closed(settings, "tz") is True
+    assert contour.closed(settings, "a") is False
+    assert contour.closed(settings, "b") is False
+    assert contour.closed(settings, None) is False
+    # включает только явная настройка человека
+    assert contour.closed(load_settings(HW_TZ_CLOUD_MODEL=True), "tz") is False
+
+
+def test_cloud_model_is_replaced_by_rules_for_the_tz_bank(tmp_path):
+    settings, rules, cloud = load_settings(), StubProvider(), Cloud()
+    assert contour.provider_for(settings, "tz", cloud, rules) == (rules, True)
+    assert contour.provider_for(settings, "a", cloud, rules) == (cloud, False)
+    # обёртки не прячут внешнюю модель: предохранитель расхода вокруг неё — всё равно наружу
+    guarded = BudgetGuard(cloud, rules, SpendLedger(tmp_path / "spend.json"), settings.llm_budget_usd)
+    assert contour.provider_for(settings, "tz", guarded, rules) == (rules, True)
+    giga = GigaChatProvider(SecretStr("k"))
+    assert contour.in_contour(giga) is False
+
+
+def test_local_model_and_rules_stay():
+    settings, rules = load_settings(), StubProvider()
+    assert contour.provider_for(settings, "tz", rules, rules) == (rules, False)
+    local = OpenAICompatProvider("http://127.0.0.1:11434/v1", "qwen")
+    assert contour.provider_for(settings, "tz", local, rules) == (local, False)
+    lan = OpenAICompatProvider("http://192.168.1.20:8000/v1", "qwen")
+    assert contour.in_contour(lan) is True
+    outside = OpenAICompatProvider("https://api.example.com/v1", "gpt")
+    assert contour.provider_for(settings, "tz", outside, rules) == (rules, True)
+
+
+@pytest.mark.parametrize(
+    ("url", "local"),
+    [
+        ("http://localhost:1234/v1", True),
+        ("http://[::1]:8080/v1", True),
+        ("http://10.0.0.5/v1", True),
+        ("https://gigachat.devices.sberbank.ru/api/v1", False),
+        ("https://127.0.0.1.example.com/v1", False),
+        ("http://8.8.8.8/v1", False),
+        ("", False),
+    ],
+)
+def test_local_url(url, local):
+    assert contour.local_url(url) is local
+
+
+def test_line_for_the_screen():
+    settings = load_settings()
+    assert contour.line(settings, "tz", "stub-rules") == "Модель: встроенные правила. Данные банка не покидают контур."
+    assert contour.line(settings, "tz", "qwen") == "Модель: qwen. Данные банка не покидают контур."
+    assert contour.line(settings, "a", "claude-haiku-5-5") is None
