@@ -24,6 +24,8 @@ const CASES: Record<string, Partial<AgentResponse>> = {
     view: { headline_label: "Доступно", headline_fact_id: "f1", table_fact_ids: [] } as never,
   },
   "файлы и продолжение списка": { kind: "answer", summary: "Выписка за ноябрь. Операций: 56.", view: { headline_label: "", table_fact_ids: [], more_text: SIX } as never },
+  "операции": { kind: "answer", summary: "Посмотрел выписку с 01.09.2026 по 01.12.2026. Подходящих операций: 4.", view: { headline_label: "", table_fact_ids: [], more_text: [1, 2, 3, 4].map((n) => `0${n}.11.2026 — списание 800,00 BYN: ООО «Поставщик ${n}», «аренда».`) } as never },
+  "месяцы выписки": { kind: "answer", summary: "Выписка с 01.09.2026 по 01.12.2026: поступило 30,00 BYN, списано 0,00 BYN, операций — 3.\nСентябрь 2026 — поступлений: 1, на 10,00 BYN.", view: { headline_label: "", table_fact_ids: [], more_text: ["Октябрь 2026 — поступлений: 1, на 10,00 BYN.", "Ноябрь 2026 — поступлений: 1, на 10,00 BYN.", "Поступления были в каждом месяце периода."] } as never },
   "черновик": { kind: "confirmation_required", summary: "Подготовил платёж: ИП Ковалёв С. М., 800,00 BYN. На счёте останется 4 070,40 BYN.", pending_action: { document_id: "doc_57", document_number: "57", fingerprint: "f", card_url: "" } as never },
   "черновик остановлен": { kind: "confirmation_required", summary: "Похоже на обман. Позвоните в банк сами.", fraud: { level: 2, signals: [] } as never, pending_action: { document_id: "doc_57", document_number: "57", fingerprint: "f", card_url: "" } as never },
   "короткий отказ": { kind: "refusal", summary: "", refusal: { code: "out_of_scope", text: "Погоду не знаю." } as never },

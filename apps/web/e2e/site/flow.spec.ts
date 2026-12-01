@@ -285,23 +285,31 @@ test.describe("А5: печать паспорта", () => {
 /** Строка ответа: операция («24.11.2026 — списание …») или месяц выписки («Ноябрь 2026 — поступлений: 2, на …»). */
 const ROW = /^\s*\d{2}\.\d{2}\.\d{4}\s—|—\s(?:поступлений|списаний):\s\d/;
 
+/** Сколько строк ответа в этом месте экрана: в ленте или в листе. */
+async function lines(box: Locator): Promise<number> {
+  return (await box.locator(".answer__summary p, .answer__summary li").allInnerTexts()).filter((line) => ROW.test(line)).length;
+}
+
 /**
- * Сколько строк в ответе. На телефоне продолжение списка — листом по «Показать всё»: человек нажимает, видит строки и закрывает
- * лист, под ответом остаётся ссылка; кнопки нет — короткий список весь в ленте. На компьютере строки — в самом ответе.
+ * Сколько строк ответа человек видит без нажатия. На телефоне это первые три строки ленты, остальные — листом по «Показать все N»:
+ * кнопка называет, сколько их всего, и лист показывает столько же. На компьютере строки — списком в самом ответе.
  */
 async function rowsOf(page: Page, turn: Locator, phone: boolean): Promise<number> {
-  const seen = await turn.locator(".money-view__list li, .tx__row, .finding, table tbody tr").count();
-  if (seen || !phone) return seen;
-  const rows = async (box: Locator) => (await box.locator(".answer__summary p, .answer__summary li").allInnerTexts()).filter((line) => ROW.test(line)).length;
-  const more = turn.locator(".answer__more", { hasText: /^Показать\sвс[её]/ });
-  if (!(await more.count())) return rows(turn);
-  await more.first().click();
-  const sheet = page.locator(".sheet__box");
-  await expect(sheet, "«Показать всё» открывает лист").toBeVisible();
-  const found = await rows(sheet);
-  await page.keyboard.press("Escape");
-  await expect(sheet, "лист закрыт: ссылка под ответом доступна").toHaveCount(0);
-  return found;
+  const listed = await turn.locator(".money-view__list li, .tx__row, .finding, table tbody tr").count();
+  if (listed || !phone) return listed;
+  const seen = await lines(turn);
+  const more = turn.locator(".answer__more", { hasText: /^Показать\sвсе/ });
+  if (await more.count()) {
+    expect.soft(seen, "первые три строки видны без нажатия").toBe(3);
+    const promised = Number((await more.first().innerText()).replace(/\D/g, ""));
+    await more.first().click();
+    const sheet = page.locator(".sheet__box");
+    await expect(sheet, "«Показать все N» открывает лист").toBeVisible();
+    expect.soft(await lines(sheet), "в листе строк столько, сколько обещала кнопка").toBe(promised);
+    await page.keyboard.press("Escape");
+    await expect(sheet, "лист закрыт: ссылка под ответом доступна").toHaveCount(0);
+  }
+  return seen;
 }
 
 test.describe("А6: ссылка из ответа ведёт к тем же строкам", () => {
@@ -311,6 +319,9 @@ test.describe("А6: ссылка из ответа ведёт к тем же с�
       const text = await said(turn);
       const said_ = text.match(/(?:Подходящих операций|Операций|операций)[^0-9]{0,12}(\d+)/) ?? text.match(/(\d+)\s+операц/);
       const rows = await rowsOf(page, turn, isMobile(info));
+      // «Подходящих операций: 3» — и три операции под этими словами, а не кнопка
+      const found = text.match(/Подходящих операций:\s(\d+)/);
+      if (found && isMobile(info)) expect.soft(rows, `нашёл ${found[1]}, на телефоне без нажатия видно ${rows}. Ответ: ${text.slice(0, 200)}`).toBe(Math.min(3, Number(found[1])));
       if (said_ && Number(said_[1]) > 0) expect.soft(rows, `сказано «нашёл ${said_[1]}», а строк в ответе нет. Ответ: ${text.slice(0, 200)}`).toBeGreaterThan(0);
       const link = turn.getByRole("link", { name: /выписк|операци/i }).first();
       if (!(await link.count())) {

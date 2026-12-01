@@ -42,6 +42,14 @@ function FactButton({ fact, label, active, onFact, controls, big = false }: { fa
 /** Строка-пункт: со знаком списка или с номером документа. */
 const ITEM = /^\s*(?:[-–—•*]\s|\d+[.)]\s|№)/;
 const LIST_MARK = /^\s*(?:[-–—•*]|\d+[.)])\s+/;
+/** Операция и месяц выписки: «24.11.2026 — списание 800,00 BYN: …», «Ноябрь 2026 — поступлений: 2, на …». Период — не строка. */
+const DATED =
+  /^\s*(?:\d{2}\.\d{2}\.\d{4}|(?:январь|февраль|март|апрель|май|июнь|июль|август|сентябрь|октябрь|ноябрь|декабрь)(?:\s\d{4})?)\s[—–]\s(?!\d{2}\.\d{2}\.\d{4})/i;
+
+/** Строка списка: пункт, документ, операция, месяц. Дата в строке — ссылка на факт, поэтому смотрим на строку целиком. */
+function isRow(line: Part[]): boolean {
+  return (!line[0]?.fact_id && ITEM.test(line[0]?.text ?? "")) || DATED.test(line.map((p) => p.text ?? "").join(""));
+}
 
 /**
  * Итог текстом: переносы строк — переносы, строки «- …», «• …», «1. …» — список (hq-web: список одной строкой
@@ -147,10 +155,12 @@ export function SummaryText({
   };
 
   // список не рвётся посередине: видно начало, кнопка под ним называет, сколько строк всего, и открывает список целиком
-  const items = [...whole, ...tail].filter((line) => !line[0].fact_id && ITEM.test(line[0].text ?? "")).length;
+  const items = [...whole, ...tail].filter(isRow).length;
+  // все строки уже на виду, спрятаны только слова под ними — «Показать все 3» звало бы к тому, что и так видно
+  const hidden = items > shown.filter(isRow).length;
   const moreButton = (
     <button type="button" className="answer__more" onClick={() => setAll(true)}>
-      {lead || !(tail.length || items > 1) ? t("v4.more") : items > 1 ? t("v6.all_rows", { count: String(items) }) : t("v6.show_all")}
+      {lead || !(tail.length || items > 1) || (items > 1 && !hidden) ? t("v4.more") : items > 1 ? t("v6.all_rows", { count: String(items) }) : t("v6.show_all")}
     </button>
   );
 
@@ -258,10 +268,9 @@ const FIRST_ROWS = 3;
  * первом экране не было ни одного счёта — итог и кнопка (круг 3 проверяющих, А32). Не список — null.
  */
 export function firstRows(lines: Part[][]): { lines: Part[][]; cut: boolean } | null {
-  const row = (line: Part[]) => !line[0].fact_id && ITEM.test(line[0].text ?? "");
-  const from = lines.findIndex(row);
+  const from = lines.findIndex(isRow);
   let to = from;
-  while (to >= 0 && to < lines.length && to - from < FIRST_ROWS && row(lines[to])) to += 1;
+  while (to >= 0 && to < lines.length && to - from < FIRST_ROWS && isRow(lines[to])) to += 1;
   if (from < 0 || to - from < 2) return null;
   return { lines: lines.slice(0, to), cut: to < lines.length };
 }
