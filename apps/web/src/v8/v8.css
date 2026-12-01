@@ -280,3 +280,34 @@
   :root[data-theme] .adm-login .adm-people li .adm-btn.adm-btn:is(:hover, :active):not(:disabled) { background: none; }
   :root[data-theme] .adm-login .adm-people li:has(.adm-btn:active) { background: var(--p7-tint); }
 }
+
+/* подписанный документ и паспорт: без росчерка, штампа и перфорации — строка «кто и когда» и спокойная метка */
+:root[data-theme] .autograph .autograph__stroke { display: none; }
+:root[data-theme] .autograph .autograph__line.autograph__line { border: 0; padding: 8px 0 0; }
+:root[data-theme] .leaf .lf-signed .p7-seal { position: static; width: fit-content; margin: 10px var(--p7-pad) 0; font-size: 13px; }
+:root[data-theme] .passport__payment .passport__top.passport__top { background: none; color: var(--p7-text); padding: 18px var(--p7-pad) 0; }
+:root[data-theme] .passport__payment .passport__top .card__title { color: var(--p7-text); }
+:root[data-theme] .passport .card { border-radius: 20px; overflow: clip; }
+:root[data-theme] .passport__payment .stamp.stamp { display: inline-flex; align-items: baseline; gap: 8px; transform: none; border: 0; outline: 0; border-radius: 999px; padding: 6px 12px; background: var(--p7-ok-soft); color: var(--p7-ok); box-shadow: none; font-family: var(--font-sans); }
+:root[data-theme] .passport__payment .stamp .stamp__word { font: 600 var(--p7-13) / 1.3 var(--font-sans); letter-spacing: 0; text-transform: none; }
+:root[data-theme] .passport__payment .stamp .stamp__date { font: 400 var(--p7-13) / 1.3 var(--font-sans); }
+:root[data-theme] .passport__payment .stamp:is([data-status="CANCELLED"], [data-status="EXPIRED"], [data-status="REJECTED"]) { background: var(--p7-red-soft); color: var(--p7-red); }
+:root[data-theme] .passport__payment .passport__sum.passport__sum { font-size: clamp(44px, 12vw, 56px); }
+:root[data-theme] .passport__payment .tear { height: 0; background: none; border-top: 1px solid var(--p7-rule); }
+:root[data-theme] .passport__quote { border-left-width: 3px; }
+
+/* журнал на компьютере: шапка без заливки */
+@media (min-width: 1024px) {
+  :root[data-theme] .app4 > .service-panel { border-radius: 20px 0 0 20px; overflow: clip; }
+  :root[data-theme] .app4 > .service-panel .service-panel__head { background: none; color: var(--p7-text); }
+  :root[data-theme] .app4 > .service-panel .service-panel__title { color: var(--p7-text); }
+  :root[data-theme] .app4 > .service-panel .service-panel__close { color: var(--p7-text2); }
+}
+:root[data-theme] .leaf .lf-signed .p7-place { gap: 2px 6px; padding: 12px var(--p7-pad) 0; }
+:root[data-theme] .leaf .lf-signed :is(.p7-place__by, .p7-place__you) { padding: 0; }
+:root[data-theme] .leaf .lf-signed .p7-place__by .p7-hand { font-size: var(--p7-13); font-weight: 600; }
+:root[data-theme] .leaf .lf-signed .p7-place__you > :not(.autograph) { display: none; }
+:root[data-theme] .leaf .lf-signed .autograph .autograph__line.autograph__line { padding: 0; font-size: var(--p7-13); }
+:root[data-theme] .leaf .lf-signed .p7-seal { margin: 10px var(--p7-pad) 14px; gap: 8px; align-items: center; }
+:root[data-theme] .leaf .lf-signed .p7-seal > :not(.p7-seal__text) { width: 16px; height: 16px; flex: none; }
+:root[data-theme] .leaf .lf-signed .p7-seal__text { display: flex; flex-wrap: wrap; gap: 0 8px; }

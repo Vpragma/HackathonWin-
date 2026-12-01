@@ -294,7 +294,8 @@ test("код из SMS: шесть ячеек с просветом между т
   await expect(page.locator('.sign-card--done[data-doc-status="EXECUTED"]')).toContainText("Исполнен", { timeout: 20_000 });
   await page.getByRole("link", { name: "Паспорт платежа" }).first().click();
   await expect(page.locator(".passport .stamp")).toContainText(/Исполнен/i);
-  await expect(page.locator(".passport .autograph__stroke")).toBeVisible();
+  await expect(page.locator(".passport .autograph__stroke")).toBeHidden(); // v8: подпись — строкой, без росчерка
+  await expect(page.locator(".passport .autograph__line")).toBeVisible();
 });
 
 test("клавиатура открыта на коде: видны сумма, ячейки и кнопка", async ({ page, baseURL }, info) => {

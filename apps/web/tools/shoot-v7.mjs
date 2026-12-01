@@ -59,6 +59,16 @@ const SCREENS = {
       }],
     ]),
   ),
+  why: ["/", async (p) => { await say(p, "Траты в октябре"); await press(p, "Почему так?"); }],
+  journal: ["/", async (p) => { await say(p, "Траты в октябре"); await press(p, "Журнал"); }],
+  doc: ["/documents", async (p) => { await p.locator("a[href^='/documents/doc']").first().click(); await p.waitForTimeout(700); }],
+  passport: ["/documents", async (p) => {
+    await p.locator("a[href^='/documents/doc']").first().click();
+    await p.getByRole("link", { name: "Паспорт платежа" }).first().click();
+    await p.locator(".passport__row").first().waitFor();
+    await p.waitForTimeout(500);
+  }],
+  stand: ["/stand"],
   both: ["/two-banks", async (p) => { await p.getByRole("button", { name: "Заплати 800 за аренду" }).click(); await p.waitForTimeout(2500); }],
   diff: ["/two-banks", async (p) => { await p.getByText("Отличия", { exact: true }).first().click(); await p.waitForTimeout(900); }],
   // ступени числа на настоящем листе: до 999, до 9 999, до 999 999, до 99 999 999; в выводе — запас справа до края листа
