@@ -6,7 +6,7 @@
 // не грузится, экран не пустой, надписи не обрезаны и не перекрыты. В конце — что снято, что пропущено и почему.
 import { chromium } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { clipped } from "../e2e/lib/legible.ts";
@@ -61,7 +61,10 @@ const wants = (...ids) => !only || ids.some((id) => only.includes(id));
 
 mkdirSync(outDir, { recursive: true });
 const listFile = path.join(outDir, "shots.json");
-const shots = existsSync(listFile) ? JSON.parse(readFileSync(listFile, "utf-8")) : {};
+// Полный прогон начинает список заново: снимок прежнего вида не должен остаться на странице, если новый не снялся.
+const whole = !["only", "bank", "theme", "width"].some(option);
+const before = existsSync(listFile) ? JSON.parse(readFileSync(listFile, "utf-8")) : {};
+const shots = whole ? {} : before;
 const skipped = [];
 const notes = [];
 let taken = 0;
@@ -453,6 +456,9 @@ try {
   await browser?.close();
   mock?.stop();
   site.stop();
+}
+for (const name of whole ? Object.keys(before) : []) {
+  if (!shots[name] && /^[\w-]+\.png$/.test(name)) rmSync(path.join(outDir, name), { force: true });
 }
 const files = writeIndex();
 const mb = files.reduce((sum, [name]) => sum + statSync(path.join(outDir, name)).size, 0) / 1048576;
