@@ -101,7 +101,8 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
   // лист в этой реплике: документ, выписка или пустая графа вопроса; без листа слова стоят на столе во всю ширину
   const sheet = pending ? "document" : answer?.options?.length ? "question" : answer?.view ? "table" : answer?.error ? "error" : undefined;
   // рука Писаря (курсив) — одна короткая фраза на экране: последняя реплика, без чисел; остальное — прямым шрифтом
-  const hand = Boolean(showSummary && !past && (pending || isBrief(answer.summary)));
+  // несколько документов — это уже список, а не одна фраза: крупной рукой только короткое
+  const hand = Boolean(showSummary && !past && ((pending && cards.length < 2) || isBrief(answer.summary)));
 
   return (
     <article className="turn p7-turn" data-sheet={sheet} id={`turn-${turn.key}`} data-kind={kind} data-phase={turn.phase} data-past={past ? "true" : undefined} aria-busy={working}>
