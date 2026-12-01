@@ -139,8 +139,16 @@ test.describe("А3: подпись и «Ждут подписи»", () => {
           const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
           return r.y >= 0 && r.bottom <= window.innerHeight && (el === top || el.contains(top) || top?.contains(el) === true && !!top.closest(".code-entry"));
         });
-      expect(await open(".code-entry .code-entry__label"), "подпись поля кода видна").toBe(true);
-      expect(await open(".code-entry .button"), "кнопка «Подписать» видна и нажимается").toBe(true);
+      // Форма кода доезжает на место плавной прокруткой ~150 мс после того, как появилось окно SMS. Проверка смотрела
+      // ровно в этот миг и раз на несколько прогонов заставала нижнюю кнопку на 2–50 px ниже края (замер 01.12: итог во
+      // всех прогонах один — форма 384–656 из 664, поверх ничего). Ждём, пока экран встанет, и убеждаемся, что он
+      // так и остался: мигнувшая и уехавшая кнопка — тоже ошибка.
+      await expect.poll(() => open(".code-entry .code-entry__label"), { message: "подпись поля кода видна", timeout: 3_000 }).toBe(true);
+      await expect.poll(() => open(".code-entry .button"), { message: "нижняя кнопка формы кода видна и нажимается", timeout: 3_000 }).toBe(true);
+      await page.waitForTimeout(700);
+      expect(await open(".code-entry .code-entry__label"), "подпись поля кода осталась на виду").toBe(true);
+      expect(await open(".code-entry .button--sign"), "кнопка «Подписать» видна и нажимается").toBe(true);
+      expect(await open(".code-entry .button"), "нижняя кнопка формы кода осталась на виду").toBe(true);
       // неверный код: ошибка видна сразу, без прокрутки
       await page.locator(".code-entry input").filter({ visible: true }).last().fill("000000");
       await page.locator(".code-entry").last().getByRole("button", { name: /^Подписать/ }).click();

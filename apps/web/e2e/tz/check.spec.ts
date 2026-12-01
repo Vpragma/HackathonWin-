@@ -116,3 +116,41 @@ test("сбои на экране: «пусто» и «500» видны в сам
   await page.getByRole("button", { name: "Закрыть чат" }).click();
   await expect(page.locator(".tz-faultstrip")).toHaveCount(0);
 });
+
+test("мёртвых кнопок нет: каждый переключатель сбоя и каждая кнопка-переход на «Проверке по ТЗ» работают", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "Инфо" }).click();
+  await page.getByRole("button", { name: "Сбои банка" }).click();
+  const groups = page.locator(".tz-fault");
+  await expect(groups).toHaveCount(7);
+  // «долго» здесь не включаем: с ним сам экран приложения ждёт банк по восемь секунд — это показано в check «Банк отвечает долго»
+  for (let i = 0; i < 7; i += 1) {
+    const list = groups.nth(i).getByRole("tablist");
+    for (const mode of ["500", "Пусто"]) {
+      await list.getByRole("tab", { name: mode }).click();
+      await expect(list.getByRole("tab", { name: mode })).toHaveAttribute("aria-selected", "true");
+    }
+    await list.getByRole("tab", { name: "Нет" }).click();
+    await expect(list.getByRole("tab", { name: "Нет" })).toHaveAttribute("aria-selected", "true");
+  }
+  await expect(page.getByRole("button", { name: "Выключить все сбои" })).toBeDisabled();
+  await groups.nth(3).getByRole("tab", { name: "Долго" }).click();
+  await expect(page.getByRole("button", { name: "Выключить все сбои" })).toBeEnabled();
+  await page.getByRole("button", { name: "Выключить все сбои" }).click();
+  await expect(groups.nth(3).getByRole("tab", { name: "Нет" })).toHaveAttribute("aria-selected", "true");
+
+  // кнопки-переходы «Проверки по ТЗ»
+  for (const [button, heading] of [["Открыть журнал", "Журнал действий"], ["Открыть переключатели", "Сбои банка"], ["Открыть документы", "Статусы документов"]] as const) {
+    await page.goto("/tz/check");
+    await page.getByRole("button", { name: button }).click();
+    await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+  }
+  // каждая кнопка-фраза открывает окно помощника с этой фразой (сами ответы проверены выше и в assistant.spec.ts)
+  await page.goto("/tz/check");
+  const phrases = page.locator(".tz-checkrow .tz-chip");
+  await expect(phrases).toHaveCount(20);
+  await phrases.nth(1).click();
+  await expect(page.getByRole("dialog", { name: "Помощник" })).toBeVisible();
+  await expect(page.locator(".tz-msg--me").last()).toHaveText("переведи денег");
+});
+

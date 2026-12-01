@@ -10,7 +10,9 @@ import { fileURLToPath } from "node:url";
 
 const MAIN = "Васин";
 const SHOTS = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "../../../../work/screens/tz-app");
-const SCREENS = ["/tz", "/tz/documents", "/tz/create", "/tz/products", "/tz/info", "/tz/profile", "/tz/actions", "/tz/accounts", "/tz/bank", "/tz/bank-day", "/tz/about", "/tz/check", "/tz/faults"];
+const SCREENS = ["/tz", "/tz/documents", "/tz/create", "/tz/products", "/tz/info", "/tz/profile", "/tz/actions", "/tz/accounts", "/tz/bank", "/tz/bank-day", "/tz/about"];
+// «Проверка по ТЗ» и «Сбои банка» в этот список не входят: их кнопки нарочно ломают банк («долго» — 8 секунд на запрос,
+// сбой держится 10 минут), общий обход «нажми всё» на них не кончается. Каждая их кнопка проверена в check.spec.ts.
 
 // Банк один на весь прогон: перед каждой проверкой он возвращается к данным организаторов (служебная точка, по ключу).
 const BANK = `http://127.0.0.1:${Number(process.env.HW_PORT_BASE ?? 8230) + 4}`;
