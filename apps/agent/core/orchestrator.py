@@ -728,7 +728,7 @@ class Orchestrator:
             return False
         if await self._not_pay(run, text) or await self._back(run, text):
             return True
-        if not undo.ASKS_RE.search(intent.spoken(text)):
+        if not undo.ASKS_RE.search(intent.spoken(text)) and not undo.edge_verb(text):
             return False
         if undo.what_if(text):
             run.session.pending = None
@@ -754,13 +754,14 @@ class Orchestrator:
         if undo.asks_if(text):
             run.view.ask_cancel = "if"
             return self._cancel_by_code(run)
-        if undo.last_verb(text) and not (run.session.last_ask is not None and self._correction(run) is not None):
+        edge = undo.edge_verb(text)
+        if (undo.last_verb(text) or edge) and (edge or not (run.session.last_ask is not None and self._correction(run) is not None)):
             try:
                 named = payees.mentions(text, await payees.book(run))
             except BankError:
                 named = []
-            if named or intent.user_amounts(text):
-                return self._cancel_by_code(run)  # «стройдреву на 50 убери»
+            if named or (intent.user_amounts(text) and not edge):
+                return self._cancel_by_code(run)  # «стройдреву на 50 убери», «сними ковалёву на 50»
         return False
 
     async def _not_pay(self, run: Run, text: str) -> bool:

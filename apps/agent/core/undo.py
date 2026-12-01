@@ -120,6 +120,19 @@ def last_verb(text: str) -> bool:
     return bool(LAST_VERB_RE.search(spoken(text))) and "?" not in text and not KEEP_RE.search(spoken(text))
 
 
+# глагол «убрать» в начале или в конце фразы, где названо, какой именно документ: «сними ковалёву на 50», «выкинь платёж
+# стройдреву», «ковалёву на 50 не надо». Предлог «из/с/от» («убери из пакета», «сними с карты») — другое дело.
+_EDGE = r"(?:убер(?:и|ите)|убирай(?:те)?|сним(?:и|ите)|выкин\w*|удал(?:и|ите)|не\s+(?:надо|нужн\w+|нада))"
+EDGE_VERB_RE = re.compile(rf"^\s*{_EDGE}(?![а-я])|(?<![а-я]){_EDGE}[\s.!]*$")
+FROM_RE = re.compile(r"(?<![а-я])(?:из|с|со|от|у)(?![а-я])")
+
+
+def edge_verb(text: str) -> bool:
+    """«сними ковалёву на 50» / «ковалёву на 50 не надо»: глагол снятия с краю фразы, без «из/с/от» и без вопроса."""
+    low = spoken(text)
+    return bool(EDGE_VERB_RE.search(low)) and "?" not in text and not FROM_RE.search(low) and not KEEP_RE.search(low.replace("не надо", ""))
+
+
 def what_if(text: str) -> bool:
     """«а если отменить, что будет?» — просят объяснить, а не отменять."""
     low = spoken(text)
