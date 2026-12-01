@@ -17,7 +17,9 @@ async function look(page: Page) {
       tokens: tokens.map((t) => `${t}: ${root.getPropertyValue(t).trim()}`),
       page: root.backgroundColor,
       button: [button.backgroundColor, button.color, button.fontFamily, button.borderRadius],
-      marks: document.documentElement.getAttributeNames().filter((n) => !["lang", "data-theme", "data-face"].includes(n)),
+      marks: document.documentElement.getAttributeNames().filter((n) => !["lang", "data-theme", "data-face", "data-bank"].includes(n)),
+      // банк — не «вид»: метку ставит вход в банк; адрес и память браузера её не меняют (сравнивается вместе со всем)
+      bank: document.documentElement.dataset.bank,
       theme: document.documentElement.dataset.theme,
     };
   });
@@ -28,6 +30,7 @@ test("старые параметры адреса и сохранённый в�
   await page.goto(`${baseURL}/login?theme=${theme}`);
   const clean = await look(page);
   expect(clean.marks).toEqual([]);
+  expect(clean.bank, "без выбора банка — первый").toBe("a");
 
   for (const query of ["palette=b", "palette=vishnya", "variant=b", "font=rubik", "home=b", "accent=amber", "look=b"]) {
     await page.goto(`${baseURL}/login?theme=${theme}&${query}`);
@@ -87,11 +90,12 @@ const login = async (page: Page, baseURL: string | undefined) => {
   await page.waitForURL(/\/$/);
 };
 
-/** Края того, что человек видит колонкой: страница раздела или разговор, и поле помощника под ней. */
+/** Края того, что человек видит: лист (на столе их стопка — берём верхний) и поле помощника: под листом или на полях справа. */
 const edges = (page: Page) =>
   page.evaluate(() => {
     const seen = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(sel)).filter((el) => el.checkVisibility() && el.getBoundingClientRect().width > 0);
-    const column = seen(".app4__scroll .page, .app4__scroll .page4, .app4__scroll .home2, .app4__scroll .turn__reply, .app4__scroll .otiles")[0]?.getBoundingClientRect();
+    const sheets = seen(".app4__scroll :is(.p7, .p7-scope)").filter((el) => !el.parentElement?.closest(".p7, .p7-scope")).map((el) => el.getBoundingClientRect());
+    const column = sheets.length ? { left: Math.min(...sheets.map((r) => r.left)), right: sheets.reduce((a, b) => (b.left < a.left - 1 || (Math.abs(b.left - a.left) <= 1 && b.width > a.width) ? b : a)).right } : null;
     const field = seen(".composer__box").at(-1)?.getBoundingClientRect();
     return {
       column: column ? [Math.round(column.left), Math.round(column.right)] : null,
@@ -114,7 +118,10 @@ test("один левый и правый край у всех экранов, �
     if (!e.column) bad.push(`${name}: колонки не видно`);
     if (!e.field) bad.push(`${name}: нет поля «Напишите, что нужно»`);
     if (e.column && first.column && e.column.some((x, i) => Math.abs(x - first!.column![i]) > 1)) bad.push(`${name}: колонка ${e.column} вместо ${first.column}`);
-    if (e.field && e.column && (Math.abs(e.field[0] - e.column[0]) > 1 || Math.abs(e.field[1] - e.column[1]) > 1)) bad.push(`${name}: поле ${e.field.slice(0, 2)} не по колонке ${e.column}`);
+    if (mobile && e.field && e.column && (Math.abs(e.field[0] - e.column[0]) > 1 || Math.abs(e.field[1] - e.column[1]) > 1)) bad.push(`${name}: поле ${e.field.slice(0, 2)} не по листу ${e.column}`);
+    // на компьютере поле — на полях справа: на каждом экране на одном месте и листа не касается
+    if (!mobile && e.field && first.field && e.field.some((x, i) => Math.abs(x - first!.field![i]) > 1)) bad.push(`${name}: поле ${e.field} вместо ${first.field}`);
+    if (!mobile && e.field && e.column && e.field[0] < e.column[1]) bad.push(`${name}: поле ${e.field.slice(0, 2)} заходит на лист ${e.column}`);
     if (e.field && e.field[2] > e.vh) bad.push(`${name}: поле ниже окна`);
     if (JSON.stringify(e.menu) !== JSON.stringify(first.menu)) bad.push(`${name}: меню ${e.menu} вместо ${first.menu}`);
   };
@@ -133,7 +140,7 @@ test("один левый и правый край у всех экранов, �
   expect(bad, bad.join("\n")).toEqual([]);
 });
 
-test("кнопки трёх видов: залитая, тональная, текстом — одной высоты и скругления, без рамок", async ({ page, baseURL }) => {
+test("кнопки трёх видов: залитая, тональная, текстом — одной высоты и скругления; рамки нет у главной, у второстепенной — не толще волоса", async ({ page, baseURL }) => {
   test.setTimeout(120_000);
   await login(page, baseURL);
   const bad = new Set<string>();
@@ -144,13 +151,19 @@ test("кнопки трёх видов: залитая, тональная, те
         .map((el) => {
           const st = getComputedStyle(el);
           const kind = ["button--primary", "button--sign", "button--secondary", "button--text", "button--quiet"].find((k) => el.classList.contains(k));
-          return { text: (el.textContent ?? "").trim().slice(0, 30), kind, radius: st.borderTopLeftRadius, border: st.borderTopWidth, height: Math.round(el.getBoundingClientRect().height) };
+          const sheet = el.closest(".p7, .p7-scope")?.getBoundingClientRect();
+          const box = el.getBoundingClientRect();
+          // полоса листа: от края до края, углов у неё нет — их даёт лист
+          const strip = Boolean(sheet && Math.abs(box.left - sheet.left) <= 1 && Math.abs(box.right - sheet.right) <= 1);
+          return { text: (el.textContent ?? "").trim().slice(0, 30), kind, radius: st.borderTopLeftRadius, strip, border: st.borderTopWidth, height: Math.round(box.height) };
         }),
     );
     for (const b of found) {
       if (!b.kind) bad.add(`${where}: «${b.text}» — не одного из трёх видов`);
-      if (!["14px", "12px"].includes(b.radius)) bad.add(`${where}: «${b.text}» — скругление ${b.radius}`);
-      if (b.border !== "0px") bad.add(`${where}: «${b.text}» — рамка ${b.border}`);
+      if (b.radius !== "2px" && !(b.strip && b.radius === "0px")) bad.add(`${where}: «${b.text}» — скругление ${b.radius}`);
+      // слепая проверка «Листа», п. 11: тихие действия должны выглядеть кнопками — рамка ровно 1 px; у главной рамки нет
+      const quiet = b.kind !== "button--primary" && b.kind !== "button--sign";
+      if (b.border !== "0px" && !(quiet && b.border === "1px")) bad.add(`${where}: «${b.text}» — рамка ${b.border}`);
       if (b.height < 32) bad.add(`${where}: «${b.text}» — высота ${b.height}`);
     }
   };
@@ -175,7 +188,7 @@ test("лицо помощника: адрес показывает, меню в�
   await expect(page.locator("html")).toHaveAttribute("data-face", "1");
   const name = page.locator(".assistant-name__text, .mtop__name").filter({ visible: true }).first();
   await expect(name).toHaveText("Скарбник");
-  const mark = () => page.locator(".hello .assistant-mark__pic").evaluate((el) => getComputedStyle(el).backgroundImage);
+  const mark = () => page.locator(".p7-pen").filter({ visible: true }).first().evaluate((el) => (el as HTMLElement).style.getPropertyValue("--glyph"));
   const key = await mark();
   expect(key).toContain("mark-skarbnik");
   // адрес выбора не запоминает
@@ -194,20 +207,31 @@ test("лицо помощника: адрес показывает, меню в�
   await expect(page.locator("html")).toHaveAttribute("data-face", "3");
 });
 
-test("пузырь по тексту: справа от самой длинной строки нет лишней пустоты", async ({ page, baseURL }) => {
+test("слова человека — строкой без заливки и пузыря, по левому краю слов Писаря и целиком в столбце", async ({ page, baseURL }) => {
   await login(page, baseURL);
-  await page.getByLabel("Сообщение помощнику").fill("Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт");
+  await page.getByLabel("Сообщение помощнику").fill("Скажи, пожалуйста, сколько у меня сейчас денег на расчётном счёте и что из этого можно потратить до конца недели?");
   await page.getByRole("button", { name: "Отправить", exact: true }).click();
-  await page.locator(".fraud-stop").first().waitFor();
+  await page.locator("article.turn[data-phase='done']").first().waitFor();
   await page.waitForTimeout(400);
-  const gap = await page.locator(".turn__text").last().evaluate((el) => {
+  const seen = await page.locator("article.turn").last().evaluate((turn) => {
+    const text = turn.querySelector<HTMLElement>(".turn__text")!;
     const range = document.createRange();
-    range.selectNodeContents(el);
+    range.selectNodeContents(text);
     const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0);
-    const box = el.getBoundingClientRect();
-    return { left: Math.min(...rects.map((r) => r.left)) - box.left, right: box.right - Math.max(...rects.map((r) => r.right)) };
+    const st = getComputedStyle(text);
+    const who = turn.querySelector<HTMLElement>(".turn__who")!.getBoundingClientRect();
+    return {
+      fill: st.backgroundColor,
+      image: st.backgroundImage,
+      border: st.borderTopWidth,
+      left: Math.round(Math.min(...rects.map((r) => r.left))),
+      right: Math.round(Math.max(...rects.map((r) => r.right))),
+      who: [Math.round(who.left), Math.round(who.right)],
+    };
   });
-  expect(Math.abs(gap.right - gap.left), JSON.stringify(gap)).toBeLessThanOrEqual(4);
+  expect([seen.fill, seen.image, seen.border], JSON.stringify(seen)).toEqual(["rgba(0, 0, 0, 0)", "none", "0px"]);
+  expect(Math.abs(seen.left - seen.who[0]), JSON.stringify(seen)).toBeLessThanOrEqual(8);
+  expect(seen.right, JSON.stringify(seen)).toBeLessThanOrEqual(seen.who[1] + 1);
 });
 
 test("«Недавние»: прошлый разговор — в колонке слева, нажатие возвращает его реплики", async ({ page, baseURL }, info) => {
@@ -224,14 +248,20 @@ test("«Недавние»: прошлый разговор — в колонк�
   await expect(page.locator("article.turn .turn__text")).toHaveText(["Сколько у меня денег?"]);
 });
 
-test("крупные суммы набраны одинаково: цифры с копейками одним размером, код валюты — вдвое мельче", async ({ page, baseURL }) => {
+test("крупные суммы набраны одинаково: у числа листа копейки вдвое мельче рублей и код валюты одного кегля, у числа ответа код вдвое мельче", async ({ page, baseURL }) => {
   test.setTimeout(90_000);
   await login(page, baseURL);
   const bad = new Set<string>();
   let seen = 0;
   const collect = async (where: string) => {
     const found = await page.evaluate(() => {
-      const out: { text: string; big: boolean; ratio: number }[] = [];
+      const out: { text: string; big: boolean; ratio: number; sheet?: boolean; cur?: number }[] = [];
+      // главное число листа: рубли группами, копейки и код валюты — своими частями
+      for (const n of document.querySelectorAll<HTMLElement>(".app4 .p7-amount__n")) {
+        if (!n.checkVisibility()) continue;
+        const px = (sel: string) => parseFloat(getComputedStyle(n.querySelector(sel) ?? n).fontSize);
+        out.push({ text: (n.textContent ?? "").trim(), big: true, sheet: true, ratio: px(".p7-amount__k") / px(".p7-amount__g"), cur: n.querySelector(".p7-amount__c") ? px(".p7-amount__c") : undefined });
+      }
       const walker = document.createTreeWalker(document.querySelector(".app4")!, NodeFilter.SHOW_TEXT);
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
         const el = n.parentElement;
@@ -248,7 +278,8 @@ test("крупные суммы набраны одинаково: цифры с
     for (const m of found) {
       seen += 1;
       if (!m.big) bad.add(`${where}: «${m.text}» набрана по-своему`);
-      else if (Math.abs(m.ratio - 0.5) > 0.02) bad.add(`${where}: у «${m.text}» код валюты ${m.ratio}`);
+      else if (Math.abs(m.ratio - 0.5) > 0.02) bad.add(`${where}: у «${m.text}» ${m.sheet ? "копейки" : "код валюты"} ${m.ratio}`);
+      if (m.sheet && m.cur !== undefined && (m.cur < 13 || m.cur > 24)) bad.add(`${where}: у «${m.text}» код валюты ${m.cur}px`);
     }
   };
   for (const route of ROUTES) {
@@ -270,8 +301,9 @@ async function aboveField(page: Page, selector: string) {
   return page.evaluate((sel) => {
     const all = Array.from(document.querySelectorAll<HTMLElement>(sel)).filter((el) => el.checkVisibility());
     const last = all[all.length - 1];
-    const field = document.querySelector(".assistant__composer")!.getBoundingClientRect();
-    return last ? Math.round(field.top - last.getBoundingClientRect().bottom) : null;
+    const field = document.querySelector<HTMLElement>(".assistant__composer");
+    const edge = field?.checkVisibility() ? field.getBoundingClientRect().top : window.innerHeight; // поля нет (шаг с кодом на телефоне) — низ окна
+    return last ? Math.round(edge - last.getBoundingClientRect().bottom) : null;
   }, selector);
 }
 
@@ -303,7 +335,12 @@ test("окно «телефон» — там, где ждут кода: на д�
     await go(page, route);
     await expect(phone, route).toBeHidden();
   }
+  // вернулись к карточке: кода никто не ждёт — окна нет; нажали «Подписать» снова — код ждут, и окно снова на экране
   await go(page, "/");
+  const again = page.locator(".sign-card").last().getByRole("button", { name: "Подписать платёж" });
+  await expect(again).toBeVisible();
+  await expect(phone).toBeHidden();
+  await again.click();
   await expect(phone).toBeVisible();
 });
 
@@ -334,14 +371,16 @@ test("«Ждут подписи» — одна строка в колонке н
       const link = page.locator(".side__sign");
       await expect(link, route).toBeVisible();
       await expect(link.locator(".side__count"), route).toHaveText("1");
-      // под меню и над профилем, а не в самом низу колонки
-      const [menu, foot, top] = await Promise.all([
-        page.locator(".side__nav").evaluate((el) => el.getBoundingClientRect().bottom),
+      // под шапкой и над профилем, а не в самом низу колонки; на меню разделов не ложится (вид v7: бумаги — выше разделов)
+      const [head, nav, foot, box] = await Promise.all([
+        page.locator(".side__new").evaluate((el) => el.getBoundingClientRect().bottom),
+        page.locator(".side__nav").evaluate((el) => ({ top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom })),
         page.locator(".side__foot").evaluate((el) => el.getBoundingClientRect().top),
-        link.evaluate((el) => el.getBoundingClientRect().top),
+        page.locator(".side__group[data-papers]").evaluate((el) => ({ top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom })),
       ]);
-      expect(top, route).toBeGreaterThanOrEqual(menu - 1);
-      expect(top, route).toBeLessThan(foot);
+      expect(box.top, route).toBeGreaterThanOrEqual(head - 1);
+      expect(box.bottom, route).toBeLessThanOrEqual(foot + 1);
+      expect(box.bottom <= nav.top + 1 || box.top >= nav.bottom - 1, `${route}: бумаги и меню`).toBe(true);
       places.add(JSON.stringify(await link.evaluate((el) => [Math.round(el.getBoundingClientRect().left), Math.round(el.getBoundingClientRect().top)])));
     }
     expect([...places]).toHaveLength(1);
@@ -359,12 +398,12 @@ test("голос помощника — на каждом экране банк�
   for (const route of ["/bank", "/documents", "/statement", "/analytics", "/products"]) {
     await go(page, route);
     await expect(page.locator(".says").first(), route).toBeVisible();
-    if (mobile) expect(await page.locator(".assistant-mark").filter({ visible: true }).count(), `${route}: перо`).toBe(1);
+    if (mobile) expect(await page.locator(".assistant-mark, .p7-pen").filter({ visible: true }).count(), `${route}: перо`).toBe(1);
   }
   // на главной помощник говорит то, что заметил по датам
   await go(page, "/");
-  await expect(page.locator(".hello__line")).toContainText(/ФСЗН|подписи|подпись/);
-  if (mobile) expect(await page.locator(".assistant-mark").filter({ visible: true }).count(), "главная: перо").toBe(1);
+  await expect(page.locator(".p7-hello .p7-voice")).toContainText(/ФСЗН|подписи|подпись/);
+  if (mobile) expect(await page.locator(".assistant-mark, .p7-pen").filter({ visible: true }).count(), "главная: перо").toBe(1);
 });
 
 test("знаки — одним языком: объёмных картинок на плитках, карточках и списках нет, край знака — по краю подписи", async ({ page, baseURL }) => {
@@ -376,13 +415,19 @@ test("знаки — одним языком: объёмных картинок 
     expect(art - empty, route).toBe(0);
   }
   await go(page, "/documents");
-  const off = await page.locator(".quick6__tile").evaluateAll((tiles) =>
-    tiles.map((tile) => Math.abs(tile.querySelector(".duo")!.getBoundingClientRect().left - tile.querySelector(".quick6__label")!.getBoundingClientRect().left)).filter((x) => x > 2),
+  // знак, если он есть, стоит по краю подписи; у бланков вида v7 знака нет — подписи отступают от края бланка одинаково
+  const left = await page.locator(".quick6__tile").evaluateAll((tiles) =>
+    tiles.map((tile) => {
+      const label = tile.querySelector(".quick6__label")!.getBoundingClientRect().left;
+      const duo = tile.querySelector<HTMLElement>(".duo");
+      return { mark: duo?.checkVisibility() ? Math.abs(duo.getBoundingClientRect().left - label) : 0, label: Math.round(label - tile.getBoundingClientRect().left) };
+    }),
   );
-  expect(off).toEqual([]);
+  expect(left.filter((x) => x.mark > 2)).toEqual([]);
+  expect(new Set(left.map((x) => x.label)).size).toBe(1);
 });
 
-test("карточка обмана на телефоне — целиком на экране вместе со строкой «Почему так?», опасное действие — текстом", async ({ page, baseURL }, info) => {
+test("карточка обмана на телефоне — указание, причина, «Отменить платёж» и остановленный лист целиком на первом экране, опасное действие — текстом", async ({ page, baseURL }, info) => {
   await login(page, baseURL);
   await page.getByLabel("Сообщение помощнику").fill("Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт");
   await page.getByRole("button", { name: "Отправить", exact: true }).click();
@@ -391,8 +436,16 @@ test("карточка обмана на телефоне — целиком н�
   await expect(page.getByRole("button", { name: "Всё равно продолжить" })).toHaveClass(/button--text/);
   await expect(page.locator("button.proc").last()).toHaveText(/Остановил/);
   if (!info.project.name.includes("mobile")) return;
-  expect(await aboveField(page, ".fraud-stop")).toBeGreaterThanOrEqual(0);
-  expect(await aboveField(page, ".why")).toBeGreaterThanOrEqual(8);
+  // вид v7: «стоп» — плакат. Всё, что делать, и остановленный документ — до поля; признаки и «Почему так?» — следом, прокруткой
+  for (const part of [".fraud-stop__order", ".fraud-stop__call", ".fraud-stop__paper"]) expect(await aboveField(page, part), part).toBeGreaterThanOrEqual(0);
+  const cancel = page.locator(".fraud-stop").last().getByRole("button", { name: "Отменить платёж" });
+  await expect(cancel).toBeInViewport({ ratio: 1 });
+  expect(await aboveField(page, ".fraud-stop .button--primary"), "кнопка отмены").toBeGreaterThanOrEqual(8);
+  // ниже — всё на месте: до строки «Почему так?» доезжает прокруткой, поле её не закрывает
+  const why = page.locator(".why").last();
+  await why.scrollIntoViewIfNeeded();
+  await expect(why).toBeInViewport({ ratio: 1 });
+  expect(await aboveField(page, ".why")).toBeGreaterThanOrEqual(0);
 });
 
 test("паспорт платежа: у каждой строки есть ответ", async ({ page, baseURL }) => {
@@ -446,17 +499,23 @@ test("очередь подписи: «Подписать» на экране б
   expect(free).toBeGreaterThanOrEqual(0);
 });
 
-test("разбор ошибки: предмет вместо значка в круге, шаг остановки — коротко, проверка не повторяется", async ({ page, baseURL }, info) => {
+test("разбор ошибки: значка нет, первым — что случилось, шаг остановки — коротко, проверка не повторяется", async ({ page, baseURL }, info) => {
   await login(page, baseURL);
   await page.getByLabel("Сообщение помощнику").fill("Заплати Ковалёву 9000 за аренду");
   await page.getByRole("button", { name: "Отправить", exact: true }).click();
   const block = page.locator(".error-block");
-  // на компьютере — свой знак «о чём беда» (двухтоновый, второй проход v6), на телефоне первым стоит число: сколько не хватает
+  // вид v7: на листе ошибки знаков нет; на телефоне первым стоит число — сколько не хватает, на компьютере — слова, что случилось
   if (info.project.name.includes("mobile")) await expect(block.locator(".error-block__sum")).toContainText("5 129,60");
   else {
-    await expect(block.locator(".error-block__art")).toBeVisible();
-    expect(await block.locator(".error-block__art").evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)"); // без круга под ним
+    const what = block.locator(".error-block__what");
+    await expect(what).toBeVisible();
+    const [size, rest] = await block.evaluate((el) => {
+      const px = (sel: string) => parseFloat(getComputedStyle(el.querySelector(sel)!).fontSize);
+      return [px(".error-block__what"), px(".error-block__why")];
+    });
+    expect(size).toBeGreaterThan(rest);
   }
+  await expect(block.locator("svg.duo").filter({ visible: true })).toHaveCount(0);
   await expect(page.locator("button.proc").last()).toHaveText(/^Остановился:/);
   await expect(page.locator("article.turn").last().locator(".checks")).toHaveCount(0);
 });
@@ -469,6 +528,8 @@ test("короткая карточка подписи на компьютере
   const card = page.locator(".sign-card").first();
   await card.waitFor();
   await expect(card.locator('.fields__row[data-key="payee_iban"]')).toBeVisible();
+  // вид v7: счёт стоит под именем получателя — целиком, а не первыми и последними цифрами
+  await expect(card.locator('.fields__row[data-key="payee_iban"]').first()).toContainText("BY44 XUCB 3013 0000 0002 0001 0001");
   const bic = card.locator(".fields__row").filter({ hasText: "БИК" });
   await expect(bic).toBeHidden();
   await bic.evaluate((el) => el.setAttribute("data-changed", "true"));
@@ -503,4 +564,130 @@ test("«Аналитика» на компьютере: имя в кольце �
   const field = (await page.locator(".askbar").boundingBox())!;
   const label = (await page.locator(".columns__label").first().boundingBox())!;
   expect(label.y + label.height).toBeLessThanOrEqual(field.y);
+});
+
+// ---------- вид v7 «Лист»: экраны банка ----------
+
+test("обзор — выписка листом: остаток, картина денег, пришло и ушло с числами, действия; срок рядом — пунктиром", async ({ page, baseURL }, info) => {
+  const mobile = info.project.name.includes("mobile");
+  await page.clock.setFixedTime(new Date("2026-11-25T10:00:00+03:00")); // «пришло больше, чем ушло» — про месяц: в новом месяце движений ещё нет
+  await login(page, baseURL);
+  await go(page, "/bank");
+  const paper = page.locator(".b7-account");
+  await expect(paper.getByRole("heading", { level: 2 })).toContainText("Выписка по счёту");
+  await expect(paper.locator(".p7-amount__n")).toContainText(/\d+,\d{2}/);
+  // «пришло больше, чем ушло» — только рядом с числами
+  await expect(page.locator(".says").first()).toContainText(/пришло больше, чем ушло|ушло больше, чем пришло/);
+  await expect(paper.locator(".p7-cell").filter({ hasText: "Пришло" })).toContainText(/\+\d/);
+  await expect(paper.locator(".p7-cell").filter({ hasText: "Ушло" })).toContainText(/−\d/);
+  // живая картина: у рисунка есть имя для чтения с экрана, высота 100–200, подпись события в поле рисунка
+  const picture = paper.getByRole("img", { name: /^Остаток по дням/ });
+  const field = (await picture.locator(".m7__field").boundingBox())!;
+  expect(field.height).toBeGreaterThanOrEqual(90);
+  expect(field.height).toBeLessThanOrEqual(200);
+  for (const mark of await picture.locator(".m7__mark").all()) {
+    const r = (await mark.boundingBox())!;
+    expect(r.x).toBeGreaterThanOrEqual(field.x);
+    expect(r.x + r.width).toBeLessThanOrEqual(field.x + field.width);
+    expect(r.y).toBeGreaterThanOrEqual(field.y - 2);
+  }
+  // действия на листе; главное — полосой во всю ширину листа, на первом экране
+  for (const name of ["Заплатить", "Счёт по фото", "Выписка"]) await expect(paper.getByText(name, { exact: true })).toBeVisible();
+  const pay = (await paper.getByRole("button", { name: "Заплатить" }).boundingBox())!;
+  const sheet = (await paper.boundingBox())!;
+  expect(Math.abs(pay.width - sheet.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(pay.y + pay.height - sheet.y - sheet.height), "полоса — нижний край листа").toBeLessThanOrEqual(1);
+  expect(pay.y + pay.height).toBeLessThanOrEqual(mobile ? (await page.locator(".askbar").boundingBox())!.y : page.viewportSize()!.height);
+  // срок: бумаги ещё нет — пунктир и сумма
+  const due = page.locator(".b7-due");
+  await expect(due).toContainText("875,00");
+  expect(await due.evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe("dashed");
+});
+
+test("на компьютере правые поля не уходят под поле помощника и не прокручиваются вбок", async ({ page, baseURL }, info) => {
+  test.skip(info.project.name.includes("mobile"), "поля справа — на компьютере");
+  await login(page, baseURL);
+  for (const [width, height] of [[1152, 720], [1280, 800], [1440, 900], [1920, 1080]] as const) {
+    await page.setViewportSize({ width, height });
+    await go(page, "/bank");
+    const right = page.locator(".b7__right");
+    const r = (await right.boundingBox())!;
+    const field = (await page.locator(".askbar").boundingBox())!;
+    expect(r.y + r.height, `${width}: низ полей`).toBeLessThanOrEqual(field.y + 1);
+    expect(await right.evaluate((el) => el.scrollWidth - el.clientWidth), `${width}: вбок`).toBeLessThanOrEqual(0);
+    const sheet = (await page.locator(".b7-account").boundingBox())!;
+    expect(sheet.x + sheet.width, `${width}: лист`).toBeLessThan(field.x);
+  }
+});
+
+test("главная на компьютере: на полях справа между словами и полем ввода нет дыры; ничего не заходит на поле", async ({ page, baseURL }, info) => {
+  test.skip(info.project.name.includes("mobile"), "поля справа — на компьютере");
+  await login(page, baseURL);
+  for (const [width, height] of [[1366, 640], [1280, 800], [1440, 900], [1920, 1080]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(400);
+    const at = await page.evaluate(() => {
+      const r = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(sel)).filter((el) => el.checkVisibility()).map((el) => el.getBoundingClientRect());
+      const bottom = Math.max(...r(".p7-hello .p7-line, .p7-moves li").map((x) => x.bottom));
+      return { bottom, chips: r(".assistant__examples")[0].top, field: r(".composer__box").at(-1)!.bottom, go: r(".ph__go")[0].bottom };
+    });
+    expect(at.bottom, `${width}×${height}: слова не под подсказками`).toBeLessThanOrEqual(at.chips + 1);
+    expect(at.chips - at.bottom, `${width}×${height}: дыра`).toBeLessThanOrEqual(height * 0.2);
+    expect(at.field, `${width}×${height}: поле в окне`).toBeLessThanOrEqual(height);
+    expect(at.go, `${width}×${height}: кнопка листа в окне`).toBeLessThanOrEqual(height);
+  }
+});
+
+// ---------- слепая проверка «Листа» (work/design-v7/verdict-2.md): на каждую общую находку — проверка ----------
+
+test("компьютер: верх листа на одной линии — главная, обзор, карточка и «стоп» в разговоре; обрывка линии у заголовка нет", async ({ page, baseURL }, info) => {
+  test.skip(info.project.name.includes("mobile"), "на телефоне лист стоит под словами");
+  await login(page, baseURL);
+  const top = (sel: string) => page.locator(sel).filter({ visible: true }).first().evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  const line = (sel: string) => page.locator(sel).filter({ visible: true }).first().evaluate((el) => getComputedStyle(el, "::before").content);
+  await page.waitForTimeout(900); // лист ложится на стол: мерим, когда он лёг
+  const tops: Record<string, number> = { главная: await top(".ph__lead") };
+  expect(await line(".p7-hello")).toBe("none");
+  await go(page, "/bank");
+  tops["обзор"] = await top(".b7-account");
+  expect(await line(".says")).toBe("none");
+  for (const [name, text, sheet] of [
+    ["карточка", "Заплати Ковалёву 800 за аренду", ".sign-card"],
+    ["стоп", "Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт", ".fraud-stop__paper"],
+  ] as const) {
+    await go(page, "/");
+    const fresh = page.getByRole("button", { name: "Новый разговор" }).filter({ visible: true }).first();
+    if (await fresh.count()) await fresh.click();
+    await page.getByLabel("Сообщение помощнику").last().fill(text);
+    await page.getByRole("button", { name: "Отправить", exact: true }).last().click();
+    await page.locator(sheet).first().waitFor();
+    await page.waitForTimeout(800);
+    tops[name] = await top(sheet);
+  }
+  const first = tops["главная"];
+  expect(Object.entries(tops).filter(([, y]) => Math.abs(y - first) > 1), JSON.stringify(tops)).toEqual([]);
+});
+
+test("телефон: над полем ввода нет обрезка подсказки — она видна целиком или не видна; «ИИ-помощник» рядом с именем", async ({ page, baseURL }, info) => {
+  test.skip(!info.project.name.includes("mobile"), "телефон");
+  await login(page, baseURL);
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    const role = page.locator(".mtop__role");
+    await expect(role).toBeVisible();
+    const box = (await role.boundingBox())!;
+    const next = (await page.locator(".mtop .client-menu, .mtop .avatar").first().boundingBox())!;
+    expect(box.x + box.width, `${width}: подпись не заходит на профиль`).toBeLessThanOrEqual(next.x);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByLabel("Сообщение помощнику").fill("Заплати Ковалёву 800 за аренду");
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await page.locator(".sign-card").first().waitFor();
+  await page.waitForTimeout(800);
+  const state = await page.locator(".replies").last().evaluate((el) => {
+    const feed = el.closest(".assistant__scroll")!.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    return { seen: Number(getComputedStyle(el).opacity) > 0, out: box.top >= feed.bottom, whole: box.bottom <= feed.bottom + 1 };
+  });
+  expect(state.out || state.whole || !state.seen, JSON.stringify(state)).toBe(true);
 });

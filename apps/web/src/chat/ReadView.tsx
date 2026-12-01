@@ -388,7 +388,7 @@ export function ReadView({ answer, activeFact, onFact }: { answer: AgentResponse
   const few = narrow && rows.length > ROWS + 1;
 
   return (
-    <div className="read" data-bare={view.headline_label || headline || view.period_text || assumptions ? undefined : "true"}>
+    <div className="read p7" data-bare={view.headline_label || headline || view.period_text || assumptions ? undefined : "true"}>
       {view.headline_label ? (
         <p className="read__label">{short(view.headline_label) === view.headline_label ? view.headline_label : t("v6.available_on", { account: short(view.headline_label) })}</p>
       ) : null}
@@ -420,8 +420,8 @@ export function ReadView({ answer, activeFact, onFact }: { answer: AgentResponse
       ) : null}
       {view.file_url && isOwnLink(view.file_url) ? (
         <p className="read__file">
-          <a href={view.file_url} download={view.file_name ?? undefined}>
-            <BankText value={view.file_name ?? view.file_url} />
+          <a className="p7-strip read__save" href={view.file_url} download={view.file_name ?? undefined}>
+            <span>{t("v7.feed.save")}</span> <BankText className="read__file-name" value={view.file_name ?? view.file_url} />
           </a>
         </p>
       ) : null}

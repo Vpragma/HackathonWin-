@@ -14,7 +14,16 @@ export interface Due {
   /** То же по частям — крупной карточкой на телефоне: срок, сумма, что платим. */
   label: string;
   amount: string;
+  /** Сумма строкой API — крупным числом на листе. */
+  sum: string;
+  currency: string;
+  /** Голосом помощника, одной фразой: «Сегодня последний день взносов в ФСЗН». */
+  voice: string;
   what: string;
+  /** Полное назначение из календаря банка и кому платёж — на бланке. */
+  full: string;
+  payee: string | null;
+  date: string;
   /** Фраза помощнику: что подготовить. */
   ask: string;
 }
@@ -38,7 +47,13 @@ export function nearestDue(obligations: Obligation[], today: string): Due | null
     line: t(`v6.due.${when}`, { what, amount: formatMoney(next.amount, next.currency ?? "BYN"), date: formatDate(next.due_date) }),
     label: t(`v6.due.label_${when}`, { date: formatDate(next.due_date) }),
     amount: formatMoney(next.amount, next.currency ?? "BYN"),
+    sum: next.amount,
+    currency: next.currency ?? "BYN",
+    voice: t(`v7.due.${when}`, { of: hasText(`v7.due.of.${next.kind}`) ? t(`v7.due.of.${next.kind}`) : t("v7.due.of.other"), date: formatDate(next.due_date) }),
     what: what.charAt(0).toUpperCase() + what.slice(1),
+    full: next.title || what.charAt(0).toUpperCase() + what.slice(1),
+    payee: next.kind === "fszn" || next.kind === "tax" ? t(`v7.due.payee.${next.kind}`) : null,
+    date: formatDate(next.due_date),
     // полным именем из календаря банка: обязательных платежей с одним словом «налог» бывает два, и помощник спросил бы, какой
     ask: t("v6.due.ask", { what: lower(next.title || what) }),
   };

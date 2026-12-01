@@ -95,7 +95,7 @@ function Movements({ preset }: { preset: Preset | null }) {
       <Loaded state={report.state} reload={report.reload}>
         {(st) =>
           st === null ? null : (
-            <dl className="bb-strip" aria-label={t("money.statement.totals_label")}>
+            <dl className="bb-strip p7-scope" aria-label={t("money.statement.totals_label")}>
               <Figure label={t("bankb.movements.opening")} value={formatMoney(st.opening_balance, st.currency)} />
               <Figure
                 label={t("bankb.movements.credit")}

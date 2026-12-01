@@ -110,7 +110,10 @@ export function TraceJournal({ traceId }: { traceId: string }) {
   // слова человека дословно — в журнале их нет, их отдаёт только его же разговор (круг 2, А-53)
   const said = useLoad(() => api.agent.turnWords(token, traceId), [api, token, traceId]);
   const words = said.status === "ready" ? said.value.text : "";
-  const briefOf = (e: JournalEvent) => (e.event === "user_message" && words ? words : humanBrief(plainLabels(plainBrief(stateWord(e.result_brief ?? "")))));
+  // надиктованная реплика: рядом со словами остаётся пометка журнала «ввод голосом»
+  const spoken = tAgent("voice.journal");
+  const own = (e: JournalEvent) => (e.result_brief === spoken ? `${words} · ${spoken}` : words);
+  const briefOf = (e: JournalEvent) => (e.event === "user_message" && words ? own(e) : humanBrief(plainLabels(plainBrief(stateWord(e.result_brief ?? "")))));
 
   // «Проверить целостность» (docs/15, раздел 3): вся цепочка отпечатков и сверка с якорями — одной строкой
   async function verify() {

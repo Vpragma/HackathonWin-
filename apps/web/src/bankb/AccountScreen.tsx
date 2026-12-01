@@ -23,7 +23,7 @@ import { useBankCaps } from "./useBankCaps";
  * обязательные платежи. На телефоне под карточкой — остальные разделы строками, как и у первого банка.
  */
 export function AccountScreen() {
-  const { overview, reloadOverview, refreshKey } = useShell();
+  const { overview, reloadOverview, refreshKey, draft } = useShell();
   const caps = useBankCaps();
   const extras = useHomeExtras(refreshKey);
   const overdraft = useLoad((api, token) => api.bank.overdraft(token), [refreshKey]);
@@ -34,7 +34,7 @@ export function AccountScreen() {
     <Page title={t("bankb.nav.account")}>
       {overview.status === "loading" ? <Waiting /> : null}
       {overview.status === "error" ? <LoadError onRetry={reloadOverview} /> : null}
-      {ready && main ? <AccountCard item={main} overdraft={overdraft.state.status === "ready" ? overdraft.state.data : null} /> : null}
+      {ready && main ? <AccountCard item={main} items={ready.transactions} onPay={() => draft(t("v2.action_ask.pay"))} overdraft={overdraft.state.status === "ready" ? overdraft.state.data : null} /> : null}
       <Sections caps={caps} />
       {ready && main ? (
         <div className="bb-cols">

@@ -52,6 +52,6 @@ describe("отбор из ссылки ответа", () => {
       statement = vi.spyOn(api.money, "statement") as never;
     });
     await waitFor(() => expect(statement).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ category: "tax", direction: "debit" })), { timeout: 8000 });
-    expect((await screen.findByText(/Отбор из ответа помощника/)).textContent).toContain("категория «Налоги»");
+    expect((await screen.findByText(/^Показано: /)).textContent).toContain("категория «Налоги»");
   });
 });

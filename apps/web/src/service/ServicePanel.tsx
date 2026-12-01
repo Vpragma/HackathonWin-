@@ -47,7 +47,7 @@ export function ServicePanel({ title, children, onClose }: { title: string; chil
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <section className="service-panel" role="dialog" aria-modal="false" aria-label={title} tabIndex={-1} ref={ref}>
+    <section className="service-panel p7-scope" role="dialog" aria-modal="false" aria-label={title} tabIndex={-1} ref={ref}>
       <header className="service-panel__head">
         <h2 className="service-panel__title">{title}</h2>
         <button type="button" className="service-panel__close" aria-label={t("a11y.close_dialog")} onClick={onClose}>

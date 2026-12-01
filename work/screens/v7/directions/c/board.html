@@ -1,0 +1,11 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>Черта: все экраны живьём</title>
+<!-- board.html?theme=dark|light&bank=vezha|brama&size=desktop&w=390&h=844&only=0,1 -->
+<style>body{margin:0;padding:16px;background:#7d828a;display:flex;flex-wrap:wrap;gap:16px}iframe{flex:none;border:0;display:block}</style>
+<body><script>
+const q=new URLSearchParams(location.search),t=q.get('theme')||'dark',b=q.get('bank')||'vezha',d=q.get('size')==='desktop';
+const W=+(q.get('w')||(d?1440:390)),H=+(q.get('h')||(d?900:844));
+const all=['home','card','question','sign&code=482913',...(d||H!==844?[]:['sign&kb=1&code=4829']),'sign&done=1','stop','bank'];
+const w=q.get('only')?q.get('only').split(',').map(i=>all[i]):all;
+document.body.innerHTML=w.map(s=>`<iframe width="${W}" height="${H}" title="${s}" src="index.html?screen=${s}&theme=${t}&bank=${b}&v=${q.get('v')||0}"></iframe>`).join('');
+window.checkAll=async()=>{const src=await(await fetch('check.js?'+Math.random())).text();return [...document.querySelectorAll('iframe')].map(f=>{const r=f.contentWindow.eval(src+';CHECK()');return `${f.title} слов ${r.words} нажатий ${r.acts} контраст ${r.min} ${r.sizes.join('/')} ${r.bad.join(' | ')}`})};
+</script></body></html>

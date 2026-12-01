@@ -78,7 +78,7 @@ export function Segmented<T extends string | number>({ value, options, onChange,
 /** Карточка раздела с заголовком, подзаголовком и местом для переключателя справа. */
 export function Panel({ title, sub, aside, children, id, wide }: { title: string; sub?: string; aside?: ReactNode; children: ReactNode; id: string; wide?: boolean }) {
   return (
-    <section className="card panel" aria-labelledby={id} data-wide={wide ? "true" : undefined}>
+    <section className="card panel p7-scope" aria-labelledby={id} data-wide={wide ? "true" : undefined}>
       <header className="panel__head">
         <div>
           <h2 id={id} className="card__title">
@@ -96,7 +96,7 @@ export function Panel({ title, sub, aside, children, id, wide }: { title: string
 /** Операции, из которых сложен столбец: продавец, категория и почему она такая, сумма. */
 export function Operations({ title, items, onClose }: { title: string; items: Transaction[]; onClose: () => void }) {
   return (
-    <div className="ops" role="region" aria-label={title}>
+    <div className="ops p7-scope" role="region" aria-label={title}>
       <div className="ops__head">
         <h3 className="ops__title">{title}</h3>
         <span className="ops__count num">{t("money.operations_count", { count: String(items.length) })}</span>
