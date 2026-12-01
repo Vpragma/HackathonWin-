@@ -309,9 +309,15 @@ async def _unknown(ctx: OpContext, name: str, operation: str) -> OpResult | None
         return None  # похожие в справочнике есть: «не нашёл» было бы неправдой
     ctx.labeler.register_counterparty(name)
     question = texts.t(key, name=name)
+    # «Показать список» — как под ошибкой «не нашёл»: весь справочник по страницам (apps/agent/admin/error_buttons.py)
+    every = Option(
+        id="show_all", label=texts.t("clarify.counterparty.show_list"), payload={"action": "more", "offset": 0}
+    )
+    usual = await _usual(ctx, operation)
+    other = usual[-1:] or [Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"})]
     return OpResult(status="clarification", brief=question, clarification=Clarification(
         topic="counterparty", question=question, reason=texts.t("clarify.counterparty.why_unknown"),
-        options=await _usual(ctx, operation), operation=operation))  # fmt: skip
+        options=[*usual[:-1], every, *other], operation=operation))  # fmt: skip
 
 
 async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) -> Counterparty | OpResult:

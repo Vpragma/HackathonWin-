@@ -886,6 +886,7 @@
       "question_issue_invoice": "Кому выставить счёт?",
       "question_unknown_issue_invoice": "Не нашёл «{name}» среди ваших контрагентов. Кому выставить счёт?",
       "question_unknown_reconcile_counterparty": "Не нашёл «{name}» среди ваших контрагентов. С кем сверить расчёты?",
+      "show_list": "Показать список",
       "why_unknown": "Выберите своего контрагента или добавьте нового: «добавь контрагента», название, УНП и счёт.",
       "question_reconcile_counterparty": "С кем сверить расчёты?",
       "question_get_tariffs_and_limits": "Кому платите? Назовите получателя — посчитаю.",
