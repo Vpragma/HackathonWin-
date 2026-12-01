@@ -44,6 +44,7 @@ from apps.agent.core import (
     new_payee,
     papers,
     payees,
+    payroll,
     plain,
     purposes,
     references,
@@ -985,7 +986,7 @@ class Orchestrator:
             if not changing and await if_signed.answer(self, run):
                 self._log_user_message(run)
                 return  # «что будет, если я подпишу 179?»: спишется, останется, кому — считает код, ничего не подписывая
-            if not changing and await plain.answer(self, run):
+            if not changing and (await payroll.answer(run) or await plain.answer(self, run)):
                 self._log_user_message(run)
                 return
             await self._unglue_names(run)
@@ -1610,6 +1611,10 @@ class Orchestrator:
 
     async def _pending_answer(self, run: Run, pending: PendingClarification) -> bool | None:
         """Реплика в ответ на вопрос помощника: правка документа, вариант словами, свободный ответ. False — ход закончен."""
+        if pending.reason == texts.t("plain.not_payee_why"):
+            # «Не понял, что сделать: …» — держать нечего: следующая реплика — новая просьба, а не продолжение непонятой (круг 4)
+            run.session.pending = None
+            return None
         if change.about(run.message):
             run.session.pending = None  # «Изменить» на карточке снимает висящий вопрос: правится ровно этот документ
             return None

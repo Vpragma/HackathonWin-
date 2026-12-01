@@ -129,3 +129,65 @@ def test_what_is_an_own_question(text: str, topic: str, own: bool) -> None:
 )
 def test_name_is_taken_from_the_words(text: str, name: str) -> None:
     assert said_name(text) == name
+
+
+# --- зарплата людям, которых в ведомости нет --------------------------------------------------------------------------
+SALARY = "зарплату ивану 800 и пете 900 за ноябрь"
+
+
+def test_payroll_names_nobody_has_are_said_first_and_nothing_hangs(stand: Stand) -> None:
+    """Дословно из круга 4, Брама: раньше «Не понял, что сделать», а следующая реплика клеилась к этой."""
+    before = stand.documents("b")
+    one = stand.say("b", SALARY)
+    sid = one.body["session_id"]
+    assert one.kind == "answer" and one.text.startswith("Ивана и Пети в ведомости нет"), one.text
+    assert "перевод одному человеку" in one.text and one.body["options"] == [] and not one.body["pending_actions"]
+    two = stand.say("b", "нет, пете не 900 а 950", sid)
+    assert two.kind == "answer" and two.text.startswith("Пети в ведомости нет"), two.text
+    assert "ивану" not in two.text and "Вернёмся" not in two.text
+    three = stand.say("b", "сколько денег на счёте", sid)
+    assert "9 412,30" in three.text and "Вернёмся" not in three.text, three.text
+    assert stand.documents("b") == before, "документа нет"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["зарплату Лис 900 за ноябрь", "выплати зарплату за ноябрь", "зарплату как в прошлый раз, только Лис на 50 больше"],
+)
+def test_payroll_people_from_the_list_go_the_usual_way(stand: Stand, text: str) -> None:
+    from apps.agent.core import payroll
+
+    assert "в ведомости нет" not in stand.say("b", text).text
+    assert payroll.names("зарплату за ноябрь 2026") == [] and payroll.names("зарплату всем 900") == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["аванс Ковалёву 500 за доставку", "зарплату Ковалёву 800 за ноябрь", "сколько зарплаты было ивану 800"],
+)
+def test_known_payee_advance_and_question_are_not_the_payroll(stand: Stand, text: str) -> None:
+    assert "в ведомости нет" not in stand.say("a", text).text
+
+
+@pytest.mark.parametrize(
+    ("said", "whom"),
+    [("ивану", "Ивана"), ("пете", "Пети"), ("савицкому", "Савицкого"), ("игорю", "Игоря"), ("лене", "Лены")],
+)
+def test_genitive(said: str, whom: str) -> None:
+    from apps.agent.core import payroll
+
+    assert payroll.genitive(said) == whom
+
+
+def test_not_understood_words_do_not_stick_to_the_next_message(stand: Stand) -> None:
+    """Модель ищет получателя в словах, где его нет: вопрос «Не понял, что сделать» следующую реплику не забирает."""
+    from apps.agent.llm.base import ToolCall
+
+    stand.spy.script = [ToolCall(id="1", name="find_counterparty", arguments={"query": "синяя зебра"})]
+    one = stand.say("b", "синяя зебра и пальма 900")
+    stand.spy.script = []
+    assert one.text.startswith("Не понял, что сделать: «синяя зебра и пальма 900»"), one.text
+    two = stand.say("b", "нет, 900 а не 950", one.body["session_id"])
+    assert "зебра" not in two.text and "Вернёмся к делу" not in two.text, two.text
+    three = stand.say("b", "сколько денег на счёте", one.body["session_id"])
+    assert "9 412,30" in three.text and "Вернёмся к делу" not in three.text, three.text
