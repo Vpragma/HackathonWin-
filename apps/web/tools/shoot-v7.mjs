@@ -46,6 +46,21 @@ const SCREENS = {
   login: ["/login"],
   twobanks: ["/two-banks"],
   admin: ["/admin"],
+  // пульт изнутри: администратор, раздел меню по имени
+  ...Object.fromEntries(
+    ["Обзор", "Разговоры и журнал", "Обращения", "Оценки ответов", "Операции", "Правила и пределы", "Модель", "Экзамен", "Безопасность", "Клиенты", "Тексты", "Стенд и показ", "Стоп-кран", "Отчёты"].map((name, i) => [
+      `pult${i + 10}`,
+      ["/admin", async (p) => {
+        await p.getByRole("button", { name: "Войти" }).last().click();
+        await p.locator(".adm-nav, .adm-top").first().waitFor();
+        if (!(await p.locator(".adm-nav").isVisible())) await p.getByRole("button", { name: "Разделы" }).click();
+        await p.locator(".adm-nav button", { hasText: name }).first().click({ timeout: 3000 }).catch(() => console.log(`нет раздела «${name}»`));
+        await p.waitForTimeout(800);
+      }],
+    ]),
+  ),
+  both: ["/two-banks", async (p) => { await p.getByRole("button", { name: "Заплати 800 за аренду" }).click(); await p.waitForTimeout(2500); }],
+  diff: ["/two-banks", async (p) => { await p.getByText("Отличия", { exact: true }).first().click(); await p.waitForTimeout(900); }],
   // ступени числа на настоящем листе: до 999, до 9 999, до 999 999, до 99 999 999; в выводе — запас справа до края листа
   ...Object.fromEntries(
     [["n1", 1, "9 999,99"], ["n2", 2, "999 999,99"], ["n3", 3, "12 900 000,00"], ["n4", 3, "99 999 999,99"]].map(([n, step, text]) => [

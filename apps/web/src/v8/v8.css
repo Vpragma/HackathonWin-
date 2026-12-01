@@ -256,3 +256,27 @@
   :root[data-theme] .leaf .code-entry > .sign-card__secondary .button.button { flex: 0 1 auto; min-height: 44px; padding: 0; font-size: 0.875rem; white-space: nowrap; border: 0; }
   :root[data-theme] .leaf[data-coding] .lf-codeline.lf-codeline { padding-bottom: 12px; }
 }
+
+/* «Два банка»: карточки того же скругления, без насечки на шапках; выбранный запрос — фоном, вкладка — ровной чертой */
+:root[data-theme] .tb :is(.tb-side, .tb-group, .tb-intro, .tb-empty) { border: 0; border-radius: 20px; overflow: clip; }
+:root[data-theme] .tb .tb-side .tb-side__head { background: var(--p7-fill); }
+:root[data-theme] .tb .tb-side .tb-doc { border-radius: 14px; }
+:root[data-theme] .tb .tb-ask :is(input.tb-ask__input, .tb-ask__send) { border-radius: 14px; }
+:root[data-theme] .tb .tb-phrases .chip { border-radius: 12px; }
+:root[data-theme] .tb .tb-side .tb-call { border-radius: 8px; box-shadow: none; }
+:root[data-theme] .tb .tb-side .tb-call[aria-pressed="true"] { background: var(--p7-tint); box-shadow: none; }
+:root[data-theme] .tb .tb-tabs__item.tb-tabs__item { border-radius: 0; box-shadow: none; }
+
+/* пульт: заголовки одного веса, числа плотной сеткой без насечек в углах, стоп-кран — залитая красная кнопка */
+:root[data-theme] .adm .adm-head h1,
+:root[data-theme] .adm .adm-stop :is(h2, .adm-stop__title) { font-weight: 600; letter-spacing: -0.01em; }
+:root[data-theme] :is(.adm, .adm-login) :is(.adm-panel, .adm-list, .adm-people, .adm-stop) { border-radius: 20px; }
+:root[data-theme] .adm .adm-stats { border-radius: 20px; overflow: clip; }
+:root[data-theme] .adm .adm-stats > .adm-stat { border-radius: 0; }
+:root[data-theme] .adm .adm-panel .adm-stats { border-radius: 14px; }
+:root[data-theme] .adm .adm-stop__btn { background: var(--p7-red-fill); color: #fff; }
+/* вход в пульт на телефоне: кнопка лежит поверх строки — наведение её не закрашивает */
+@media (max-width: 1023px) {
+  :root[data-theme] .adm-login .adm-people li .adm-btn.adm-btn:is(:hover, :active):not(:disabled) { background: none; }
+  :root[data-theme] .adm-login .adm-people li:has(.adm-btn:active) { background: var(--p7-tint); }
+}
