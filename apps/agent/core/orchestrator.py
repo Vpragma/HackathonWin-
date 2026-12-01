@@ -435,6 +435,7 @@ class Run:
     money_words: list[tuple[str, Any]] = field(default_factory=list)  # что код понял из слов о деньгах
     rounds: int = 0  # сколько уточнений уже задано по этому запросу до этого хода
     root_message: str = ""  # первая реплика запроса: к ней возвращаемся после ответа на вопрос
+    absent_said: bool = False  # ответ этого хода — «такого в банке нет» (bank_caps)
     parent: str = ""  # ход, где задан вопрос, на который человек ответил сейчас: так видно, с чего началось дело
     qa: list[tuple[str, str]] = field(default_factory=list)  # вопросы и ответы словами — для модели
     prev_question: str = ""  # вопрос, на который человек сейчас отвечал
@@ -1693,6 +1694,8 @@ class Orchestrator:
         named = await self._named_in_reply(run, pending, text)
         if named != "":
             return True if named == "answer" else None
+        if answers.own_question(text, pending.topic):
+            return None  # «курс доллара» в ответ на «кому выставить счёт?» — свой вопрос: ответим и вернёмся к делу (круг 4)
         free_topic = pending.topic in ("purpose", "amount")
         delegated = pending.topic == "purpose" and bool(intent.DELEGATE_RE.search(low))
         said_purpose = ""
@@ -2224,7 +2227,11 @@ class Orchestrator:
     def _back_to(self, run: Run) -> bool:
         """Ход ответил на чужой вопрос чтением, а прежнее дело ждёт ответа человека."""
         done = [s for s in run.steps if s.status == "ok"]
-        if run.suspended is None or run.drafts or run.session.pending is not None or not done:
+        if run.suspended is None or run.drafts or run.session.pending is not None:
+            return False
+        if run.absent_said and not run.steps:
+            return True  # «курсов в этом банке нет» — тоже ответ на свой вопрос посреди дела
+        if not done:
             return False
         return all(self._risk(s.operation) is RiskClass.READ for s in done)
 
@@ -4379,7 +4386,9 @@ class Orchestrator:
             old = run.suspended
             run.session.pending = old
             options = list(old.options)  # type: ignore[union-attr]
-            back = texts.t("clarify.back", question=old.base or old.question)  # type: ignore[union-attr]
+            # из «Не нашёл … среди ваших контрагентов. Кому выставить счёт?» — одна строка: сам вопрос
+            asked_last = re.split(r"(?<=[.!])\s+(?=[А-ЯЁ«])", old.base or old.question)[-1]  # type: ignore[union-attr]
+            back = texts.t("clarify.back", question=asked_last if "?" in asked_last else old.base or old.question)  # type: ignore[union-attr]
             summary = "\n".join((summary, back))
 
         state = {

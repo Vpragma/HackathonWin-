@@ -74,7 +74,9 @@ async def issue_invoice(ctx: OpContext, args: IssueInvoiceInput) -> OpResult:
     description = purposes.guard(str(ctx.session.resolved.get("description") or args.description or ""), sums=False)
     if not description:
         # «выставить счёт „Лесной поляне“ на стол»: за что, человек сказал — вопроса не будет
-        said = [m for m in (ctx.session.human_messages or [])[-3:] if m] or [ctx.session.message or ""]
+        # сама просьба и ответы по ней — всегда: встречные вопросы («курс доллара») не вытесняют «за услуги» из памяти
+        said = [m for m in (ctx.session.human_messages or [])[-3:] if m]
+        said += [m for m in (ctx.session.message or "").splitlines() if m.strip() and m not in said]
         description = next((g for g in (purposes.goods(m, cp.name) for m in reversed(said)) if g), "")
         description = purposes.guard(description or purposes.from_words(said, cp.name), sums=False)
     if amount is None:

@@ -197,6 +197,7 @@ def _say(orch: Orchestrator, run: Run, missing: list[BankFeature]) -> None:
         )  # fmt: skip
     run.summary_key = "answer"
     run.keep_template = True
+    run.absent_said = True
     run.session.pending = None
     run.log.emit(
         "policy_check", "policy", tool="bank_capabilities", status="warning", error_code="NOT_IN_BANK",
