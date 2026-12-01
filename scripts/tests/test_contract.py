@@ -18,6 +18,7 @@ def test_service_offsets_match_contract():
         "agent": contract.PORT_AGENT,
         "mockbank-b": contract.PORT_BANK_B,
         "registry": contract.PORT_REGISTRY,
+        "mockbank-tz": contract.PORT_BANK_TZ,
     }
     assert hwcommon.WEB_OFFSET == contract.PORT_WEB
 
@@ -34,6 +35,7 @@ def test_proxy_prefixes_match_contract():
         contract.WEB_PREFIX_BANK,
         contract.WEB_PREFIX_AGENT,
         contract.WEB_PREFIX_BANK_B,
+        contract.WEB_PREFIX_BANK_TZ,
         contract.WEB_PREFIX_REGISTRY,
     }
 

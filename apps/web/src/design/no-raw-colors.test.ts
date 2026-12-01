@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 
 // Тесты запускаются из apps/web (vitest root): исходники — в src/.
 const SRC = join(process.cwd(), "src");
-const ALLOWED = new Set([join("design", "themes.css"), join("design", "tokens.css"), join("design", "colors.css"), join("v7", "tokens.css")]);
+const ALLOWED = new Set([join("design", "themes.css"), join("design", "tokens.css"), join("design", "colors.css"), join("v7", "tokens.css"), join("tz", "tokens.css")]);
 
 const HEX = /(?<![\w&])#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3}(?:[0-9a-fA-F]{2})?)?(?![\w-])/g;
 const FUNC = /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/g;

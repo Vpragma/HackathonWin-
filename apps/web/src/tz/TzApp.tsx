@@ -10,6 +10,7 @@ import { DocumentCard, Documents } from "./Documents";
 import { AccountSettings, Home, Requisites, Statement } from "./Home";
 import { About, ActionLog, BankDay, BankRequisites, Info, Products, Profile } from "./More";
 import { Dialog, Empty, Icon, Page } from "./ui";
+import "./tokens.css";
 import "./tz.css";
 
 export const BRAND = "Бизнес-кабинет";

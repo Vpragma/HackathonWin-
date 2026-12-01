@@ -171,20 +171,20 @@ export function Empty({ title, text, action, art = "folder" }: { title: string; 
     <div className="tz-empty">
       <svg className="tz-empty__art" viewBox="0 0 120 110" aria-hidden="true">
         {art === "star" ? (
-          <path d="m60 8 15 31 34 5-25 24 6 34-30-16-30 16 6-34L11 44l34-5z" fill="#7fd9c8" stroke="#d98fb4" strokeWidth="4" strokeLinejoin="round" />
+          <path d="m60 8 15 31 34 5-25 24 6 34-30-16-30 16 6-34L11 44l34-5z" className="tz-art-f-mint" data-stroke="rose" strokeWidth="4" strokeLinejoin="round" />
         ) : art === "error" ? (
           <>
-            <rect x="30" y="10" width="60" height="86" rx="8" fill="#eef1f6" stroke="#d5dbe6" strokeWidth="2" />
-            <rect x="57" y="28" width="6" height="30" rx="3" fill="#e25c6a" />
-            <circle cx="60" cy="70" r="4" fill="#e25c6a" />
+            <rect x="30" y="10" width="60" height="86" rx="8" className="tz-art-f-grey" data-stroke="line" strokeWidth="2" />
+            <rect x="57" y="28" width="6" height="30" rx="3" className="tz-art-f-red" />
+            <circle cx="60" cy="70" r="4" className="tz-art-f-red" />
           </>
         ) : (
           <>
-            <rect x="26" y="14" width="66" height="78" rx="8" fill="#e7a9c6" transform="rotate(-8 59 53)" />
-            <rect x="30" y="20" width="66" height="78" rx="8" fill="#bfeee2" transform="rotate(-3 63 59)" />
-            <rect x="34" y="26" width="66" height="78" rx="8" fill="#7fd9c8" />
-            <rect x="46" y="44" width="42" height="6" rx="3" fill="#e9fbf6" />
-            <rect x="46" y="58" width="30" height="6" rx="3" fill="#e9fbf6" />
+            <rect x="26" y="14" width="66" height="78" rx="8" className="tz-art-f-pink" transform="rotate(-8 59 53)" />
+            <rect x="30" y="20" width="66" height="78" rx="8" className="tz-art-f-pale" transform="rotate(-3 63 59)" />
+            <rect x="34" y="26" width="66" height="78" rx="8" className="tz-art-f-mint" />
+            <rect x="46" y="44" width="42" height="6" rx="3" className="tz-art-f-white" />
+            <rect x="46" y="58" width="30" height="6" rx="3" className="tz-art-f-white" />
           </>
         )}
       </svg>

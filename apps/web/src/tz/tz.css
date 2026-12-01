@@ -1,20 +1,20 @@
 /* Оболочка банка из ТЗ: вид по образцу демо-сборки организатора (work/tz/app/video). Только светлая тема.
    Телефон 390–430; на компьютере — та же колонка по центру. Всё живёт внутри .tz-app и общих стилей не трогает. */
 .tz-app {
-  --tz-teal: #1f8f88;
-  --tz-teal-d: #17736d;
-  --tz-mint: #43cdb6;
-  --tz-ink: #1c2230;
-  --tz-muted: #687084;
-  --tz-line: #e4e8f0;
-  --tz-card: #ffffff;
-  --tz-nav: #25262b;
-  --tz-red: #c0314c;
+  --tz-teal: var(--tz-c1);
+  --tz-teal-d: var(--tz-c2);
+  --tz-mint: var(--tz-c3);
+  --tz-ink: var(--tz-c4);
+  --tz-muted: var(--tz-c5);
+  --tz-line: var(--tz-c6);
+  --tz-card: var(--tz-c7);
+  --tz-nav: var(--tz-c8);
+  --tz-red: var(--tz-c9);
   --tz-nav-h: 66px;
   position: fixed;
   inset: 0;
   z-index: 50;
-  background: #dfe3ee;
+  background: var(--tz-c10);
   color: var(--tz-ink);
   font: 400 15px/1.35 "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   -webkit-text-size-adjust: 100%;
@@ -66,9 +66,9 @@
   margin: 0 auto;
   overflow: hidden;
   background:
-    radial-gradient(70% 28% at 0% 42%, rgba(232, 168, 214, 0.34), transparent 70%),
-    radial-gradient(70% 30% at 100% 55%, rgba(132, 228, 212, 0.4), transparent 70%),
-    #f4f5fc;
+    radial-gradient(70% 28% at 0% 42%, var(--tz-c11), transparent 70%),
+    radial-gradient(70% 30% at 100% 55%, var(--tz-c12), transparent 70%),
+    var(--tz-c13);
 }
 .tz-icon {
   flex: none;
@@ -103,7 +103,7 @@
   border-radius: 18px;
   padding: 14px 16px;
   margin: 0 0 10px;
-  box-shadow: 0 1px 2px rgba(28, 34, 48, 0.05);
+  box-shadow: 0 1px 2px var(--tz-c14);
 }
 .tz-gap {
   margin: 12px 12px 10px;
@@ -116,7 +116,7 @@
   padding: 12px 18px;
   border-radius: 24px;
   background: var(--tz-teal);
-  color: #fff;
+  color: var(--tz-c15);
   font-weight: 500;
   font-size: 16px;
   text-align: center;
@@ -131,16 +131,16 @@
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.8);
+  background: var(--tz-c16);
   color: var(--tz-ink);
 }
 .tz-round--soft {
-  background: #eef1f6;
+  background: var(--tz-c17);
   color: var(--tz-teal);
 }
 .tz-round--solid {
   background: var(--tz-teal);
-  color: #fff;
+  color: var(--tz-c15);
 }
 .tz-iconbtn {
   flex: none;
@@ -184,7 +184,7 @@
   align-items: center;
   justify-content: center;
   gap: 3px;
-  color: #e9ebf0;
+  color: var(--tz-c18);
   font-size: 11px;
   text-decoration: none;
   min-width: 0;
@@ -201,14 +201,14 @@
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: #fff;
+  background: var(--tz-c15);
   color: var(--tz-teal);
-  box-shadow: 0 6px 18px rgba(28, 34, 48, 0.2);
+  box-shadow: 0 6px 18px var(--tz-c19);
   z-index: 6;
 }
 .tz-fab--star.is-on {
   background: var(--tz-teal);
-  color: #fff;
+  color: var(--tz-c15);
 }
 
 /* --- экраны второго уровня --- */
@@ -238,7 +238,7 @@
   border-radius: 12px;
 }
 .tz-top__btn.is-on {
-  background: rgba(31, 143, 136, 0.14);
+  background: var(--tz-c20);
 }
 .tz-top__title {
   min-width: 0;
@@ -265,17 +265,17 @@
   padding: 8px 12px 24px;
 }
 .tz-body--plain {
-  background: #fff;
+  background: var(--tz-c15);
   border-radius: 22px 22px 0 0;
   padding: 16px 16px 28px;
 }
 .tz-footer {
   flex: none;
   padding: 10px 16px 14px;
-  background: linear-gradient(to top, #f4f5fc 70%, rgba(244, 245, 252, 0));
+  background: linear-gradient(to top, var(--tz-c13) 70%, var(--tz-c21));
 }
 .tz-body--plain + .tz-footer {
-  background: #fff;
+  background: var(--tz-c15);
 }
 .tz-footer__row {
   display: flex;
@@ -314,7 +314,7 @@
 .tz-mark i {
   width: 26px;
   height: 26px;
-  border: 4px solid #fff;
+  border: 4px solid var(--tz-c15);
   border-radius: 8px 8px 8px 2px;
 }
 .tz-login__list h2 {
@@ -363,7 +363,7 @@
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background: #dff3ef;
+  background: var(--tz-c22);
   color: var(--tz-teal-d);
   font-size: 11px;
   font-weight: 600;
@@ -433,7 +433,7 @@
 }
 .tz-acc--none {
   margin: 8px 12px 12px;
-  background: #fff;
+  background: var(--tz-c15);
   border-radius: 18px;
 }
 .tz-acc__kind {
@@ -471,27 +471,27 @@
 .tz-home--c1 .tz-track,
 .tz-home--c1 .tz-acc__actions,
 .tz-home--c1 .tz-dots {
-  background: linear-gradient(180deg, rgba(120, 226, 205, 0), rgba(120, 226, 205, 0.5));
+  background: linear-gradient(180deg, var(--tz-c23), var(--tz-c24));
 }
 .tz-home--c2 .tz-track,
 .tz-home--c2 .tz-acc__actions,
 .tz-home--c2 .tz-dots {
-  background: rgba(190, 236, 200, 0.75);
+  background: var(--tz-c25);
 }
 .tz-home--c3 .tz-track,
 .tz-home--c3 .tz-acc__actions,
 .tz-home--c3 .tz-dots {
-  background: rgba(205, 222, 250, 0.8);
+  background: var(--tz-c26);
 }
 .tz-home--total .tz-track,
 .tz-home--total .tz-acc__actions,
 .tz-home--total .tz-dots {
-  background: #176f6c;
-  color: #fff;
+  background: var(--tz-c27);
+  color: var(--tz-c15);
 }
 .tz-home--total .tz-acc__sum small,
 .tz-home--total .tz-acc__note {
-  color: #cfeeea;
+  color: var(--tz-c28);
 }
 .tz-acc__actions {
   display: flex;
@@ -508,7 +508,7 @@
   width: 84px;
   min-height: 60px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.82);
+  background: var(--tz-c29);
   color: var(--tz-ink);
   font-size: 12px;
 }
@@ -522,14 +522,14 @@
   width: 4px;
   height: 4px;
   border-radius: 2px;
-  background: #9aa2b3;
+  background: var(--tz-c30);
 }
 .tz-dots i.is-on {
   width: 10px;
   background: var(--tz-ink);
 }
 .tz-home--total .tz-dots i.is-on {
-  background: #fff;
+  background: var(--tz-c15);
 }
 .tz-tiles {
   display: grid;
@@ -544,9 +544,9 @@
   min-height: 56px;
   padding: 8px 12px;
   border-radius: 16px;
-  background: #fff;
+  background: var(--tz-c15);
   color: var(--tz-teal);
-  box-shadow: 0 1px 2px rgba(28, 34, 48, 0.05);
+  box-shadow: 0 1px 2px var(--tz-c14);
 }
 .tz-tile span {
   color: var(--tz-ink);
@@ -579,20 +579,20 @@
   justify-content: space-between;
   padding: 8px;
   border-radius: 14px;
-  color: #fff;
+  color: var(--tz-c15);
   font-size: 11px;
   line-height: 1.2;
-  background: linear-gradient(140deg, #14746f, #2aa89b);
+  background: linear-gradient(140deg, var(--tz-c31), var(--tz-c32));
 }
 .tz-promo .tz-icon {
   align-self: flex-end;
   opacity: 0.9;
 }
 .tz-promo--1 {
-  background: linear-gradient(140deg, #5a6fb5, #e3a3c8);
+  background: linear-gradient(140deg, var(--tz-c33), var(--tz-c34));
 }
 .tz-promo--2 {
-  background: linear-gradient(140deg, #1c8f86, #7bdcc8);
+  background: linear-gradient(140deg, var(--tz-c35), var(--tz-c36));
 }
 .tz-ops {
   margin: 0 12px 10px;
@@ -663,7 +663,7 @@
   padding: 3px;
   margin: 0 0 12px;
   border-radius: 14px;
-  background: #edf0f6;
+  background: var(--tz-c37);
 }
 .tz-create > .tz-seg {
   margin: 0 12px 10px;
@@ -677,10 +677,10 @@
   color: var(--tz-muted);
 }
 .tz-seg button.is-on {
-  background: #fff;
+  background: var(--tz-c15);
   color: var(--tz-ink);
   font-weight: 500;
-  box-shadow: 0 1px 2px rgba(28, 34, 48, 0.08);
+  box-shadow: 0 1px 2px var(--tz-c38);
 }
 .tz-chips {
   display: flex;
@@ -703,19 +703,19 @@
   min-height: 40px;
   padding: 8px 14px;
   border-radius: 20px;
-  background: #fff;
+  background: var(--tz-c15);
   color: var(--tz-ink);
   font-size: 13px;
   white-space: nowrap;
 }
 .tz-chips button.is-on {
   background: var(--tz-nav);
-  color: #fff;
+  color: var(--tz-c15);
 }
 .tz-chip {
   display: block;
   margin-top: 6px;
-  background: #eaf6f4;
+  background: var(--tz-c39);
   color: var(--tz-teal-d);
   white-space: normal;
   text-align: left;
@@ -748,7 +748,7 @@
   height: 10px;
   margin: 8px 0;
   border-radius: 6px;
-  background: linear-gradient(90deg, #eceff5, #f6f7fb, #eceff5);
+  background: linear-gradient(90deg, var(--tz-c40), var(--tz-c41), var(--tz-c40));
   background-size: 200% 100%;
   animation: tz-wait 1.2s linear infinite;
 }
@@ -773,7 +773,7 @@
   padding-bottom: 6px;
 }
 .tz-rows--tight {
-  background: #f6f8fb;
+  background: var(--tz-c42);
   box-shadow: none;
 }
 .tz-row {
@@ -857,7 +857,7 @@
   padding: 10px 12px;
   margin-bottom: 6px;
   border-radius: 14px;
-  background: #f4f6fa;
+  background: var(--tz-c43);
 }
 .tz-pick strong {
   display: block;
@@ -865,7 +865,7 @@
   overflow-wrap: anywhere;
 }
 .tz-pick.is-on {
-  background: #dff3ef;
+  background: var(--tz-c22);
 }
 .tz-switch {
   display: flex;
@@ -891,7 +891,7 @@
   width: 46px;
   height: 26px;
   border-radius: 13px;
-  background: #cfd5e0;
+  background: var(--tz-c44);
   position: relative;
   transition: background 0.15s;
 }
@@ -903,7 +903,7 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--tz-c15);
   transition: transform 0.15s;
 }
 .tz-switch input:checked + i {
@@ -930,9 +930,9 @@
   width: 100%;
   min-height: 48px;
   padding: 10px 12px;
-  border: 1px solid #cfd5e0;
+  border: 1px solid var(--tz-c44);
   border-radius: 12px;
-  background: #fff;
+  background: var(--tz-c15);
 }
 .tz-total {
   color: var(--tz-muted);
@@ -954,15 +954,15 @@
   position: relative;
   display: flex;
   align-items: center;
-  border: 1px solid #cfd5e0;
+  border: 1px solid var(--tz-c44);
   border-radius: 12px;
-  background: #fff;
+  background: var(--tz-c15);
 }
 .tz-field.is-bad .tz-field__box {
   border-color: var(--tz-red);
 }
 .tz-field.is-ro .tz-field__box {
-  background: #f1f3f7;
+  background: var(--tz-c45);
 }
 .tz-field :is(input, textarea) {
   flex: 1;
@@ -1035,14 +1035,14 @@
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: #eef1f6;
+  background: var(--tz-c17);
   font-style: normal;
   font-size: 13px;
 }
 .tz-steps .is-on i,
 .tz-steps .is-done i {
   background: var(--tz-teal);
-  color: #fff;
+  color: var(--tz-c15);
 }
 .tz-plaque {
   display: flex;
@@ -1050,8 +1050,8 @@
   width: 100%;
   padding: 12px;
   border-radius: 12px;
-  background: #eef3fb;
-  color: #2f62c9;
+  background: var(--tz-c46);
+  color: var(--tz-c47);
 }
 .tz-plaque span {
   color: var(--tz-ink);
@@ -1075,7 +1075,7 @@
   z-index: 20;
   display: flex;
   align-items: flex-end;
-  background: rgba(20, 24, 34, 0.5);
+  background: var(--tz-c48);
 }
 .tz-veil--center {
   align-items: center;
@@ -1087,7 +1087,7 @@
   max-height: 86%;
   display: flex;
   flex-direction: column;
-  background: #fff;
+  background: var(--tz-c15);
   border-radius: 22px 22px 0 0;
   padding: 14px 16px 18px;
 }
@@ -1109,7 +1109,7 @@
 .tz-dialog {
   width: 100%;
   max-width: 330px;
-  background: #fff;
+  background: var(--tz-c15);
   border-radius: 16px;
   padding: 18px 18px 6px;
 }
@@ -1135,8 +1135,8 @@
   z-index: 30;
   padding: 12px 14px;
   border-radius: 12px;
-  background: #2a2c33;
-  color: #fff;
+  background: var(--tz-c49);
+  color: var(--tz-c15);
   font-size: 13px;
 }
 .tz-toast {
@@ -1226,18 +1226,18 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #7d8596;
+  background: var(--tz-c50);
 }
 .tz-status--ready,
 .tz-status--second {
-  color: #2f62c9;
+  color: var(--tz-c47);
 }
 .tz-status--ready i,
 .tz-status--second i {
-  background: #2f62c9;
+  background: var(--tz-c47);
 }
 .tz-status--accepted i {
-  background: #d6941f;
+  background: var(--tz-c51);
 }
 .tz-status--executed {
   color: var(--tz-teal-d);
@@ -1255,12 +1255,12 @@
   width: 22px;
   height: 22px;
   border-radius: 6px;
-  border: 2px solid #b9c0cd;
+  border: 2px solid var(--tz-c52);
 }
 .tz-check.is-on {
   border-color: var(--tz-teal);
   background: var(--tz-teal);
-  box-shadow: inset 0 0 0 3px #fff;
+  box-shadow: inset 0 0 0 3px var(--tz-c15);
 }
 .tz-pickbar {
   position: absolute;
@@ -1273,8 +1273,8 @@
   gap: 12px;
   padding: 8px 8px 8px 16px;
   border-radius: 28px;
-  background: #fff;
-  box-shadow: 0 6px 18px rgba(28, 34, 48, 0.2);
+  background: var(--tz-c15);
+  box-shadow: 0 6px 18px var(--tz-c19);
 }
 .tz-pickbar span {
   flex: 1;
@@ -1292,8 +1292,8 @@
   gap: 10px;
   padding: 10px 12px;
   border-radius: 12px;
-  background: #eef3fb;
-  color: #2f62c9;
+  background: var(--tz-c46);
+  color: var(--tz-c47);
   font-size: 13px;
 }
 .tz-sms p {
@@ -1360,20 +1360,20 @@
   min-height: 78px;
   padding: 10px;
   border-radius: 12px;
-  background: linear-gradient(135deg, #f3f5f9 55%, #bdeee3);
+  background: linear-gradient(135deg, var(--tz-c53) 55%, var(--tz-c54));
   font-size: 14px;
   overflow-wrap: anywhere;
   display: flex;
   align-items: flex-start;
 }
 .tz-prod--1 {
-  background: linear-gradient(135deg, #f3f5f9 55%, #f0c2d9);
+  background: linear-gradient(135deg, var(--tz-c53) 55%, var(--tz-c55));
 }
 .tz-prod--2 {
-  background: linear-gradient(135deg, #f3f5f9 55%, #9fe3d3);
+  background: linear-gradient(135deg, var(--tz-c53) 55%, var(--tz-c56));
 }
 .tz-prod--3 {
-  background: linear-gradient(135deg, #f3f5f9 55%, #c9d6f5);
+  background: linear-gradient(135deg, var(--tz-c53) 55%, var(--tz-c57));
 }
 .tz-service {
   display: flex;
@@ -1388,8 +1388,8 @@
   width: 52px;
   height: 52px;
   border-radius: 12px;
-  background: linear-gradient(140deg, #14746f, #53cdb9);
-  color: #fff;
+  background: linear-gradient(140deg, var(--tz-c31), var(--tz-c58));
+  color: var(--tz-c15);
 }
 .tz-service strong {
   display: block;
@@ -1406,8 +1406,8 @@
   margin: 4px 12px 10px;
   padding: 18px 16px;
   border-radius: 18px;
-  background: linear-gradient(140deg, #125e5b, #2aa093);
-  color: #fff;
+  background: linear-gradient(140deg, var(--tz-c59), var(--tz-c60));
+  color: var(--tz-c15);
   text-align: center;
 }
 .tz-banner strong {
@@ -1450,14 +1450,14 @@
   min-width: 42px;
   padding: 4px 6px;
   border-radius: 8px;
-  background: #dff3ef;
+  background: var(--tz-c22);
   color: var(--tz-teal-d);
   font-size: 12px;
   font-weight: 600;
   text-align: center;
 }
 .tz-log__code.is-bad {
-  background: #fbe3e8;
+  background: var(--tz-c61);
   color: var(--tz-red);
 }
 .tz-log strong,
@@ -1481,7 +1481,7 @@
   z-index: 15;
   display: flex;
   flex-direction: column;
-  background: #f4f5fc;
+  background: var(--tz-c13);
 }
 .tz-chat__list {
   flex: 1;
@@ -1491,7 +1491,7 @@
 .tz-chat__hello {
   padding: 14px;
   border-radius: 16px;
-  background: #fff;
+  background: var(--tz-c15);
   font-size: 14px;
 }
 .tz-msg {
@@ -1499,7 +1499,7 @@
   margin: 8px 0;
   padding: 10px 12px;
   border-radius: 16px;
-  background: #fff;
+  background: var(--tz-c15);
   white-space: pre-line;
   overflow-wrap: anywhere;
   font-size: 14px;
@@ -1507,7 +1507,7 @@
 .tz-msg--me {
   margin-left: auto;
   background: var(--tz-teal);
-  color: #fff;
+  color: var(--tz-c15);
   border-bottom-right-radius: 4px;
 }
 .tz-msg--bot {
@@ -1524,16 +1524,16 @@
   display: flex;
   gap: 8px;
   padding: 8px 12px 14px;
-  background: #fff;
+  background: var(--tz-c15);
 }
 .tz-chat__form input {
   flex: 1;
   min-width: 0;
   min-height: 44px;
   padding: 8px 14px;
-  border: 1px solid #cfd5e0;
+  border: 1px solid var(--tz-c44);
   border-radius: 22px;
-  background: #fff;
+  background: var(--tz-c15);
 }
 
 @media print {
@@ -1548,7 +1548,7 @@
   }
   .tz-app {
     position: static;
-    background: #fff;
+    background: var(--tz-c15);
   }
   .tz-frame,
   .tz-page,
@@ -1556,6 +1556,38 @@
     height: auto;
     overflow: visible;
     width: 100%;
-    background: #fff;
+    background: var(--tz-c15);
   }
+}
+
+/* --- рисунки пустых состояний: цвета — из палитры --- */
+.tz-art-f-mint {
+  fill: var(--tz-art-mint);
+}
+.tz-art-f-rose {
+  fill: var(--tz-art-rose);
+}
+.tz-art-f-grey {
+  fill: var(--tz-art-grey);
+}
+.tz-art-f-line {
+  fill: var(--tz-art-line);
+}
+.tz-art-f-red {
+  fill: var(--tz-art-red);
+}
+.tz-art-f-pink {
+  fill: var(--tz-art-pink);
+}
+.tz-art-f-pale {
+  fill: var(--tz-art-pale);
+}
+.tz-art-f-white {
+  fill: var(--tz-art-white);
+}
+.tz-empty__art [data-stroke="rose"] {
+  stroke: var(--tz-art-rose);
+}
+.tz-empty__art [data-stroke="line"] {
+  stroke: var(--tz-art-line);
 }

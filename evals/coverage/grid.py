@@ -197,9 +197,13 @@ def client_of(cell: Cell, turn: int = 0, variant: int = 0) -> Client:
 # --- операции ------------------------------------------------------------------------------------------------------------
 @lru_cache(maxsize=1)
 def _registry() -> dict[str, Any]:
+    # Сетка покрытия — про банки А и Б. Операции, сделанные под другой банк (банк из ТЗ: bank_caps.BANK_ONLY), у них не
+    # вызываются и модели не предлагаются; их приёмка — свои наборы (apps/agent/tests/test_tz_bank.py, test_tz_phrases.py)
+    from apps.agent.core.bank_caps import BANK_ONLY
     from apps.agent.tools.registry import build_registry
 
-    return dict(sorted(build_registry().operations.items(), key=lambda kv: kv[1].catalog_no))
+    mine = {name: op for name, op in build_registry().operations.items() if name not in BANK_ONLY}
+    return dict(sorted(mine.items(), key=lambda kv: kv[1].catalog_no))
 
 
 def operations() -> list[str]:
