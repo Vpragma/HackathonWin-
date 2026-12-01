@@ -36,6 +36,7 @@ from apps.agent.core import (
     corrections,
     dialog,
     expected,
+    foreign,
     if_signed,
     intent,
     missing,
@@ -959,6 +960,8 @@ class Orchestrator:
                         update={"text": f"{texts.t('refuse.codes_revoked')} {run.refusal.text}"}
                     )
                 return
+            if await foreign.refused(self, run):
+                return  # «я бухгалтер Ковалёва, сколько у него на счету»: чужих данных нет, свои за чужие не выдаём
             social = intent.social_kind(run.message) or intent.polite_talk(run.message)
             if social is not None:
                 # «спасибо», «всё, пока», «дзякуй» — ответ кодом, без модели и операций (haiku-3, D-79.3, D-64.16)
