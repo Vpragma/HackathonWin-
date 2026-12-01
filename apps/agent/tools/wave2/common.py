@@ -420,9 +420,12 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
                 options.append(Option(id=f"o{i}", label=texts.t("clarify.counterparty.option", counterparty=cp.name,
                                                                  unp=cp.unp or ""),
                                       payload={"counterparty_id": cp.id}))  # fmt: skip
-            question = texts.t("clarify.counterparty.question")
+            # «сверь расчёты с Савицким», «выставь счёт Савицкому» — не «кому платим?»
+            other = operation in ("reconcile_counterparty", "issue_invoice", "get_tariffs_and_limits")
+            question = texts.t("clarify.counterparty.question_who" if other else "clarify.counterparty.question")
             return OpResult(status="clarification", brief=question, clarification=Clarification(
-                topic="counterparty", question=question, reason=texts.t("clarify.counterparty.why"),
+                topic="counterparty", question=question,
+                reason=texts.t("clarify.counterparty.why_read" if other else "clarify.counterparty.why"),
                 options=options, operation=operation))  # fmt: skip
         if cp is None:
             try:
