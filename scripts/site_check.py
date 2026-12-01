@@ -243,7 +243,8 @@ def check_tz(s: Site) -> None:
     page = status == 200 and isinstance(body, str) and "<html" in body.lower()
     s.ok(page, "оболочка банка из ТЗ: страница", str(status))
     status, body, _ = s.call("GET", "/bank-tz/api/internal/v1/clients")
-    s.ok(status == 200 and isinstance(body, list) and len(body) >= 1, "оболочка банка из ТЗ: список клиентов", f"{status}")
+    listed = status == 200 and isinstance(body, list) and len(body) >= 1
+    s.ok(listed, "оболочка банка из ТЗ: список клиентов", f"{status}")
     status, _, _ = s.call("POST", "/bank-tz/api/_service/reset", {})
     s.ok(status in (400, 404), "закрыто: POST /bank-tz/api/_service/reset", f"ответ {status}")
 
