@@ -150,7 +150,7 @@ test("карточка подписи: «Исправить» ставит на�
   await expectCard(next, "сумма 150", [/150,00/, /Ковалёв/]);
 });
 
-test("карточка подписи: «Отправить код ещё раз» присылает новый код, поле пустое", async ({ home: page }) => {
+test("карточка подписи: «Отправить код ещё раз» присылает новый код, поле пустое", async ({ home: page, problems }) => {
   const turn = await ask(page, "заплати Ковалёву 141 за аренду");
   const card = turn.locator(".sign-card").last();
   await expect(card).not.toContainText("Загружаем документ", { timeout: 15_000 });
@@ -165,6 +165,8 @@ test("карточка подписи: «Отправить код ещё раз
   await card.getByRole("button", { name: /код ещё раз|новый код/i }).first().click();
   await expect.poll(() => lastCode(page), { timeout: 15_000, message: "пришёл новый код" }).not.toBe(old);
   await expect.soft(field, "поле кода пустое").toHaveValue("");
+  // отказ на неверный код, введённый выше нарочно, — 422 у подписи; других ответов с ошибкой быть не должно
+  problems.splice(0, problems.length, ...problems.filter((p) => !/^422 POST \/agent\/api\/v1\/confirm\/[^/]+\/sign$/.test(p)));
 });
 
 test("сеть пропала: «Повторить» шлёт ту же реплику, хода-дубля нет", async ({ home: page, problems }) => {
