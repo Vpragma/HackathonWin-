@@ -1868,7 +1868,7 @@
       "totals_label": "Итоги выписки",
       "period": "С {from} по {to}",
       "filter_note": "только со словом «{word}»",
-      "preset": "Отбор из ответа помощника: {filter}",
+      "preset": "Показано: {filter}",
       "preset_period": "с {from} по {to}",
       "preset_amount": "сумма {amount}",
       "preset_category": "категория «{category}»",

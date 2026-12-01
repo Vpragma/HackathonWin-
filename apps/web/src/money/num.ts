@@ -53,15 +53,18 @@ export interface SpokenMonth extends Period {
   index: number;
 }
 
+/** Меньше стольких операций в месяце — говорить о нём рано: речь о прошлом. */
+export const SPOKEN_FROM = 5;
+
 /**
- * О каком месяце говорят «Обзор» и главная: о текущем, а пока операций в нём нет — о прошлом, чтобы в первых числах экран не
- * был пустым. Нет их и в прошлом — остаётся текущий («движений ещё не было»). Операции — последние по счёту, из обзора банка.
- * Границы — для запроса к банку: текущий месяц по сегодня, прошлый целиком.
+ * О каком месяце говорят «Обзор» и главная: о текущем, а пока операций в нём мало (меньше SPOKEN_FROM) — о прошлом, чтобы в
+ * первых числах экран не был пустым. В прошлом их нет совсем (счёт новый) — остаётся текущий. Операции — последние по счёту,
+ * из обзора банка. Границы — для запроса к банку: текущий месяц по сегодня, прошлый целиком.
  */
 export function spokenMonth(today: string, items: readonly { booked_at: string }[]): SpokenMonth {
   const now = today.slice(0, 7);
   const before = monthsBack(today, 2).slice(0, 7);
-  const has = (month: string) => items.some((x) => x.booked_at.startsWith(month));
-  const key = !has(now) && has(before) ? before : now;
+  const count = (month: string) => items.filter((x) => x.booked_at.startsWith(month)).length;
+  const key = count(now) < SPOKEN_FROM && count(before) > 0 ? before : now;
   return { key, index: Number(key.slice(5, 7)) - 1, from: `${key}-01`, to: key === now ? today : monthBounds(key).to };
 }
