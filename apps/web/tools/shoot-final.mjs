@@ -205,7 +205,12 @@ async function client(site, context, where) {
       await on.code(page).fill(digits);
       await on.sign(page).click();
       await on.signed(page).waitFor({ timeout: 30_000 });
-      await page.waitForFunction(() => /EXECUTED|ACCEPTED/.test([...document.querySelectorAll("[data-doc-status]")].at(-1)?.getAttribute("data-doc-status") ?? ""), null, { timeout: 25_000 });
+      // Банк исполняет через несколько секунд после подписи: на снимке нужен последний шаг пути. Не дождались — снимаем как есть и пишем.
+      const reached = (...statuses) => page.waitForFunction((list) => list.includes([...document.querySelectorAll("[data-doc-status]")].at(-1)?.getAttribute("data-doc-status")), statuses, { timeout: 40_000 });
+      await reached("EXECUTED").catch(async () => {
+        await reached("EXECUTED", "ACCEPTED");
+        notes.push(`signed · ${BANKS[bank]} · ${THEMES[theme]} · ${where.width}: банк ещё не исполнил, снято на «Принят банком»`);
+      });
       await foldPhone(page);
       await toTop(on.turns(page).last());
     });
