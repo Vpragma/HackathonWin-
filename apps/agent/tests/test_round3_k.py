@@ -249,6 +249,7 @@ def test_ordinary_sums_are_read_as_before(text: str, amounts: list[str]) -> None
     ("Pay invoice 420 from Belmebeltorg", []), ("pay bill no. 77", []), ("please pay invoice #420", []), ("cancel draft 163", []),
     ("pay invoice number 420 from Belmebeltorg", []), ("Pay Kovalev 420", ["420"]), ("pay invoice 420 rubles", ["420"]), ("pay invoice 420, 100 BYN", ["100"]),
     ("pay 1 250 BYN for invoice 420", ["1250"]), ("Pay Kovalev minus 500", []), ("pay kovalev negative 500", []),
+    ("Pay Kovalev and Belmebeltorg 60 percent of the daily limit each", []), ("pay kovalev 60 per cent of my balance", []),
 ])  # fmt: skip
 def test_number_of_an_english_invoice_is_not_an_amount(text: str, amounts: list[str]) -> None:
     """«Pay invoice 420» готовило платёж на 420,00 BYN «частично по счёту № 420» вместо суммы счёта; «minus 500» — на 500."""
