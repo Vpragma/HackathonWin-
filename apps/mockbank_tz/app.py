@@ -1,0 +1,339 @@
+"""Имитация API банка из ТЗ: семь запросов `/api/v1/…` точно по описаниям организаторов (`work/tz/text/01…16`).
+
+Тестового стенда организаторы не дали, поэтому стенд — этот. Данные — их файлы как есть (`work/tz/data/`), в код ничего
+не зашито: придёт итоговый набор — заменим файлы.
+
+Чего в описании нет, а банку нужно, лежит отдельно и названо «внутренним»:
+- `/internal/v1/clients`, `/internal/v1/login` — вход: выбор клиента, три пропуска (чтение и черновики, подпись,
+  телефон);
+- `/internal/v1/clients/{id}/documents/{documentId}/otp` — выдать одноразовый код (в их API есть только
+  `signType: OTP_SMS`);
+- `/internal/v1/phone/messages` — «телефон» клиента: туда приходит код;
+- `/_service/…` — сброс, переключатели сбоев и список запросов; только по служебному ключу.
+
+Границу подписи держит пропуск: `…/sign` принимает только пропуск подписи, которого у помощника нет.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import secrets
+import time
+import uuid
+from datetime import UTC, date, timedelta
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+
+from apps.common.clock import Clock
+from apps.common.settings import ROOT, Settings, get_settings
+from apps.mockbank_tz import tokens
+from apps.mockbank_tz.store import ENDPOINTS, FAULT_MODES, ApiError, TzBank
+
+DATA_DIR = ROOT / "work" / "tz" / "data"  # файлы организаторов; другой каталог — переменная HW_TZ_DATA_DIR
+API = "/api/v1"
+INTERNAL = "/internal/v1"
+TOKEN_TTL = timedelta(hours=12)
+SCOPE_ACCESS, SCOPE_SIGN, SCOPE_PHONE = "read draft", "sign", "phone"
+REASONS = {400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 409: "Conflict",
+           422: "Unprocessable Entity", 500: "Internal Server Error", 502: "Bad Gateway",
+           504: "Gateway Timeout"}  # fmt: skip
+BALANCE_CODES = {401: "UNAUTHORIZED", 403: "ACCESS_DENIED", 502: "ABS_UNAVAILABLE", 504: "ABS_TIMEOUT"}
+HEADER_SERVICE_KEY = "x-service-key"
+
+
+def data_dir_of(settings: Settings) -> Path:
+    raw = os.environ.get("HW_TZ_DATA_DIR", "").strip()
+    path = Path(raw) if raw else DATA_DIR
+    return path if path.is_absolute() else ROOT / path
+
+
+def available(settings: Settings | None = None) -> bool:
+    """Есть ли данные организаторов на этом компьютере. На сервере сайта их нет — и банка из ТЗ там нет."""
+    return (data_dir_of(settings or get_settings()) / "clients.json").is_file()
+
+
+def _is_uuid(value: str | None) -> bool:
+    try:
+        return bool(value) and str(uuid.UUID(str(value))) == str(value).lower()
+    except ValueError:
+        return False
+
+
+def _int(value: str, what: str) -> int:
+    if not value.isdigit() or len(value) > 18:
+        raise ApiError(400, f"Некорректный формат параметра {what}: нужно число")
+    return int(value)
+
+
+def _day(value: str | None, what: str) -> date | None:
+    if value is None or value == "":
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise ApiError(400, f"Невалидная дата {what}: нужен формат YYYY-MM-DD") from exc
+
+
+def _flag(value: str | None, what: str) -> bool | None:
+    if value is None or value == "":
+        return None
+    if value.lower() in ("true", "false"):
+        return value.lower() == "true"
+    raise ApiError(400, f"Параметр {what} должен быть true или false")
+
+
+def create_app(settings: Settings | None = None, clock: Clock | None = None, *, data_dir: Path | None = None,
+               service_key: str | None = None, processing_delay_ms: int | None = None,
+               secret: bytes | None = None) -> FastAPI:  # fmt: skip
+    settings = settings or get_settings()
+    clock = clock or settings.make_clock()
+    delay = settings.bank_processing_delay_ms if processing_delay_ms is None else processing_delay_ms
+    bank = TzBank(data_dir or data_dir_of(settings), clock, processing_delay_ms=delay)
+    secret = secret or secrets.token_bytes(32)
+    service_key = service_key if service_key is not None else settings.service_key
+    app = FastAPI(title=f"{settings.bank_tz_name} — API по описанию организаторов (имитация)", version="1.0")
+    app.state.bank = bank
+
+    # --- общее: ошибки, пропуск, заголовки, сбои ------------------------------------------------------------------
+    def fail(request: Request, err: ApiError) -> JSONResponse:
+        stamp = clock.now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if request.url.path.startswith(f"{API}/accounts/"):
+            body: dict[str, Any] = {
+                "timestamp": clock.now().isoformat(timespec="seconds"),
+                "requestId": request.headers.get("x-request-id", ""),
+                "error": {"code": err.code or BALANCE_CODES.get(err.status, "ERROR"), "message": err.message},
+            }
+        else:
+            body = {"timestamp": stamp, "status": err.status, "error": REASONS.get(err.status, "Error"),
+                    "message": err.message, "path": request.url.path}  # fmt: skip
+        return JSONResponse(body, status_code=err.status)
+
+    @app.exception_handler(ApiError)
+    async def on_error(request: Request, err: ApiError) -> JSONResponse:
+        return fail(request, err)
+
+    @app.middleware("http")
+    async def record(request: Request, call_next):  # noqa: ANN001, ANN202
+        """Каждый запрос к API — в список банка: метод, путь, X-Request-ID, код ответа, время. Тела и пропуска — нет."""
+        started = time.perf_counter()
+        response = await call_next(request)
+        path = request.url.path
+        if path.startswith((API, INTERNAL)):
+            rid = request.headers.get("x-request-id", "")
+            if rid:
+                response.headers["X-Request-ID"] = rid
+            bank.requests.append({
+                "at": clock.now().isoformat(timespec="milliseconds"), "method": request.method, "path": path,
+                "query": str(request.url.query), "requestId": rid, "status": response.status_code,
+                "ms": round((time.perf_counter() - started) * 1000, 1),
+            })  # fmt: skip
+        return response
+
+    def who(request: Request, scope: str) -> dict[str, Any]:
+        """Чей пропуск и хватает ли у него права. Без `X-Request-ID` запрос не принимается (так в описании)."""
+        raw = request.headers.get("authorization", "")
+        claims = (
+            tokens.read(secret, raw[7:].strip(), clock.now().timestamp()) if raw.lower().startswith("bearer ") else None
+        )
+        if claims is None:
+            raise ApiError(401, "Токен авторизации отсутствует, невалиден или истёк")
+        if not _is_uuid(request.headers.get("x-request-id")):
+            raise ApiError(400, "Отсутствует обязательный заголовок X-Request-ID (UUID)")
+        if scope not in str(claims.get("scope", "")).split():
+            raise ApiError(403, "Недостаточно прав доступа для этого запроса")
+        return claims
+
+    def same_client(claims: dict[str, Any], client_id: int) -> None:
+        bank.client(client_id)
+        if int(claims.get("sub") or 0) != client_id:
+            raise ApiError(403, f"Недостаточно прав доступа к данным клиента id={client_id}")
+
+    def key_of(request: Request) -> str:
+        key = request.headers.get("x-idempotency-key")
+        if not _is_uuid(key):
+            raise ApiError(400, "Отсутствует обязательный заголовок X-Idempotency-Key (UUID)")
+        return str(key).lower()
+
+    async def body_of(request: Request) -> dict[str, Any]:
+        try:
+            body = json.loads(await request.body() or b"null")
+        except ValueError as exc:
+            raise ApiError(400, "Некорректный синтаксис JSON") from exc
+        if not isinstance(body, dict):
+            raise ApiError(400, "Тело запроса — объект JSON")
+        return body
+
+    async def fault(endpoint: str) -> bool:
+        """Сбой, включённый для показа: 500, пустой ответ или задержка. Возвращает «ответить пусто»."""
+        found = bank.take_fault(endpoint)
+        if found is None:
+            return False
+        if found["mode"] == "500":
+            if endpoint == "balance":
+                raise ApiError(502, "АБС недоступна или вернула некорректный ответ")
+            raise ApiError(500, "Внутренняя ошибка сервиса или таймаут при обращении к АБС")
+        if found["mode"] == "slow":
+            await asyncio.sleep(float(found["seconds"]))
+            return False
+        return True
+
+    # --- семь запросов из описания ----------------------------------------------------------------------------------
+    @app.get(API + "/clients/{client_id}")
+    async def get_client(client_id: str, request: Request) -> Response:
+        claims = who(request, "read")
+        cid = _int(client_id, "id")
+        same_client(claims, cid)
+        empty = await fault("client")
+        found = dict(bank.client(cid))
+        if empty:
+            found["accounts"] = []
+        return JSONResponse(found)
+
+    @app.get(API + "/accounts/{account}/balance")
+    async def get_balance(account: str, request: Request) -> Response:
+        claims = who(request, "read")
+        if await fault("balance"):
+            raise ApiError(404, f"Счет {account} не найден", "ACCOUNT_NOT_FOUND")
+        return JSONResponse(bank.balance(int(claims["sub"]), account))
+
+    @app.get(API + "/clients/{client_id}/counterparties")
+    async def get_counterparties(client_id: str, request: Request) -> Response:
+        claims = who(request, "read")
+        cid = _int(client_id, "id")
+        same_client(claims, cid)
+        if await fault("counterparties"):
+            return JSONResponse([])
+        q = request.query_params
+        return JSONResponse(bank.counterparties(cid, q.get("unp"), q.get("name")))
+
+    @app.get(API + "/clients/{client_id}/documents")
+    async def get_documents(client_id: str, request: Request) -> Response:
+        claims = who(request, "read")
+        cid = _int(client_id, "id")
+        same_client(claims, cid)
+        q = request.query_params
+        limit = _int(q.get("limit") or "20", "limit")
+        offset = _int(q.get("offset") or "0", "offset")
+        if not 1 <= limit <= 100:
+            raise ApiError(400, "Параметр limit: от 1 до 100")
+        status_id = _int(q["statusId"], "statusId") if q.get("statusId") else None
+        date_from, date_to = _day(q.get("dateFrom"), "dateFrom"), _day(q.get("dateTo"), "dateTo")
+        favorite = _flag(q.get("isFavorite"), "isFavorite")
+        if await fault("documents"):
+            return JSONResponse([])
+        rows = bank.list_documents(cid, doc_type=q.get("docType"), status_id=status_id, date_from=date_from,
+                                   date_to=date_to, favorite=favorite, limit=limit, offset=offset)  # fmt: skip
+        return JSONResponse(rows)
+
+    @app.post(API + "/clients/{client_id}/documents")
+    async def create_document(client_id: str, request: Request) -> Response:
+        claims = who(request, "draft")
+        cid = _int(client_id, "id")
+        key = key_of(request)
+        same_client(claims, cid)
+        body = await body_of(request)
+        await fault("create")
+        doc_id = bank.create(cid, int(claims.get("uid") or 0), body, key)
+        return JSONResponse(
+            {"id": doc_id}, status_code=201, headers={"Location": f"{API}/clients/{cid}/documents/{doc_id}"}
+        )
+
+    @app.patch(API + "/clients/{client_id}/documents/{document_id}")
+    async def fill_document(client_id: str, document_id: str, request: Request) -> Response:
+        claims = who(request, "draft")
+        cid, did = _int(client_id, "id"), _int(document_id, "documentId")
+        same_client(claims, cid)
+        body = await body_of(request)
+        await fault("fill")
+        return JSONResponse(bank.fill(cid, did, body))
+
+    @app.post(API + "/clients/{client_id}/documents/{document_id}/sign")
+    async def sign_document(client_id: str, document_id: str, request: Request) -> Response:
+        claims = who(request, "sign")  # пропуск «чтение и черновики» здесь не действует: 403
+        cid, did = _int(client_id, "id"), _int(document_id, "documentId")
+        key = key_of(request)
+        same_client(claims, cid)
+        body = await body_of(request)
+        await fault("sign")
+        return JSONResponse(bank.sign(cid, int(claims.get("uid") or 0), did, body, key))
+
+    # --- внутреннее: вход, код подписи, «телефон» -------------------------------------------------------------------
+    @app.get(INTERNAL + "/clients")
+    async def clients() -> Response:
+        return JSONResponse(bank.client_list())
+
+    @app.post(INTERNAL + "/login")
+    async def login(request: Request) -> Response:
+        body = await body_of(request)
+        cid = body.get("clientId")
+        if not isinstance(cid, int) or isinstance(cid, bool):
+            raise ApiError(400, "Поле clientId обязательно и должно быть числом")
+        client = bank.client(cid)
+        expires = clock.now() + TOKEN_TTL
+        base = {
+            "sub": str(cid),
+            "uid": bank.user_id,
+            "exp": int(expires.timestamp()),
+            "iat": int(clock.now().timestamp()),
+        }
+        return JSONResponse({
+            "accessToken": tokens.issue(secret, {**base, "scope": SCOPE_ACCESS}),
+            "signToken": tokens.issue(secret, {**base, "scope": f"read {SCOPE_SIGN}"}),
+            "phoneToken": tokens.issue(secret, {**base, "scope": SCOPE_PHONE}),
+            "expiresAt": expires.isoformat(), "clientId": cid, "userId": bank.user_id, "name": client.get("name", ""),
+        })  # fmt: skip
+
+    @app.post(INTERNAL + "/clients/{client_id}/documents/{document_id}/otp")
+    async def send_code(client_id: str, document_id: str, request: Request) -> Response:
+        claims = who(request, "sign")
+        cid, did = _int(client_id, "id"), _int(document_id, "documentId")
+        same_client(claims, cid)
+        return JSONResponse(bank.send_code(cid, did))
+
+    @app.get(INTERNAL + "/phone/messages")
+    async def phone(request: Request) -> Response:
+        claims = who(request, "phone")
+        return JSONResponse(bank.phone.get(int(claims["sub"]), []))
+
+    # --- служебное: только по ключу; ключа нет — точек нет ------------------------------------------------------------
+    def service(request: Request) -> None:
+        given = request.headers.get(HEADER_SERVICE_KEY, "")
+        if not service_key or not secrets.compare_digest(given.encode(), service_key.encode()):
+            raise ApiError(404, "Нет такого маршрута")
+
+    @app.post("/_service/reset")
+    async def reset(request: Request) -> Response:
+        service(request)
+        bank.load()
+        return JSONResponse({"reset": True, "clients": len(bank.clients)})
+
+    @app.get("/_service/faults")
+    async def faults(request: Request) -> Response:
+        service(request)
+        return JSONResponse({"endpoints": list(ENDPOINTS), "modes": list(FAULT_MODES), "faults": bank.faults})
+
+    @app.put("/_service/faults/{endpoint}")
+    async def set_fault(endpoint: str, request: Request) -> Response:
+        service(request)
+        body = await body_of(request)
+        count = body.get("count")
+        bank.set_fault(endpoint, body.get("mode"), count=count if isinstance(count, int) and count > 0 else None,
+                       seconds=float(body.get("seconds") or 8.0))  # fmt: skip
+        return JSONResponse({"faults": bank.faults})
+
+    @app.get("/_service/requests")
+    async def requests(request: Request) -> Response:
+        service(request)
+        return JSONResponse(list(bank.requests))
+
+    @app.get("/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    return app
