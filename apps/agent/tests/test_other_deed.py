@@ -68,7 +68,7 @@ def test_words_of_the_same_deed_are_a_correction(op_name: str, said: str) -> Non
 
 @pytest.mark.parametrize(
     ("op_name", "said"),
-    [("create_deposit_order", "а кредит 5000 дадут?"), ("create_certificate_request", "а депозит на 1250 можно?".replace("депозит", "лимит"))],
+    [("create_deposit_order", "а кредит 5000 дадут?"), ("create_certificate_request", "а можно лимит 500")],
 )
 def test_words_of_another_deed_are_not(op_name: str, said: str) -> None:
     assert intent.other_deed(said, op_name=op_name)
