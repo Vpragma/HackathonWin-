@@ -795,7 +795,7 @@
 .app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) .turn__foot .rate__btn:nth-child(n + 3) { display: none; }
 @media (max-width: 1023px) {
   /* признаки уходят под поле ввода плавно: строка не режется пополам */
-  .app4:has(.conv > .turn:last-of-type .sign-card[data-stop-first]) .assistant__scroll { mask-image: linear-gradient(to top, transparent 0, transparent 6px, rgb(0 0 0) 42px); }
+  .app4:has(.conv > .turn:last-of-type .sign-card[data-stop-first]) .assistant__scroll { mask-image: linear-gradient(to top, transparent 0, transparent 6px, var(--p7-text) 42px); }
 }
 @media (max-width: 375px) {
   .leaf .sign-card__actions .button--sign { font-size: 1.1875rem; white-space: nowrap; gap: 8px; padding-right: 58px; }
