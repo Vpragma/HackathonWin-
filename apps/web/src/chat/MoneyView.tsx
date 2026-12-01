@@ -74,7 +74,7 @@ export function MoneyView({ answer, activeFact, onFact, onAsk, disabled }: { ans
   }
 
   return (
-    <div className="money-view">
+    <div className="money-view p7">
       {rows.length ? (
         <figure className="money-view__chart">
           {view.chart?.title_text ? <figcaption className="money-view__caption">{view.chart.title_text}</figcaption> : null}

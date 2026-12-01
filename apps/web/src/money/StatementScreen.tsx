@@ -4,6 +4,7 @@ import { saveBlob } from "../api/money";
 import { Icon } from "../components/Icon";
 import { TxList } from "../components/TxList";
 import { formatDate } from "../format/date";
+import { shortIban } from "../format/iban";
 import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
 import { useShell } from "../shell/ShellContext";
@@ -11,6 +12,8 @@ import { AssistantSays } from "../v4/AssistantSays";
 import { BackToBank } from "../v4/BackToBank";
 import { t } from "../texts";
 import { EmptyNote } from "../v4/Art";
+import { balanceByDay, MoneyNet } from "../v7/MoneyPicture";
+import { amountStep, Paper, PaperHead } from "../v7/Paper";
 import { kop, lastMonths } from "./num";
 import { chooseAccount, FixedNote, hidden } from "./FixedNote";
 import { Loaded, monthLabel, Panel, Segmented } from "./parts";
@@ -160,7 +163,17 @@ function Statement({ preset }: { preset: Preset | null }) {
                     </p>
                   </AssistantSays>
                 ) : null}
-                <section className="flows" aria-label={t("money.statement.totals_label")}>
+                <Paper plain className="st7">
+                <PaperHead as="p" title={t("v7.bank.statement")} note={`${shortIban(st.iban)} · ${formatDate(st.date_from)} — ${formatDate(st.date_to)}`} seed={st.iban} />
+                {st.count > 1 && direction === "all" && !word && !fixed?.amount && !fixed?.payee ? (
+                  <MoneyNet
+                    days={balanceByDay(st.closing_balance, st.transactions ?? [], st.date_from, st.date_to)}
+                    items={st.transactions ?? []}
+                    label={t("v7.bank.picture", { from: formatDate(st.date_from), to: formatDate(st.date_to) })}
+                    right={formatDate(st.date_to).slice(0, 5)}
+                  />
+                ) : null}
+                <section className="flows" data-step={Math.max(amountStep(st.turnover_debit), amountStep(st.turnover_credit))} aria-label={t("money.statement.totals_label")}>
                   <button type="button" className="flow" aria-pressed={direction === "debit"} onClick={() => setDirection(direction === "debit" ? "all" : "debit")}>
                     <span className="flow__amount num" data-testid="statement-debit" data-hidden={hidden("debit", direction) ? "true" : undefined}>
                       {hidden("debit", direction) ? t("money.statement.not_shown") : formatMoney(st.turnover_debit, st.currency)}
@@ -182,6 +195,7 @@ function Statement({ preset }: { preset: Preset | null }) {
                   </h2>
                   {st.count === 0 ? <EmptyNote art="coins">{t("money.statement.empty")}</EmptyNote> : <TxList items={[...(st.transactions ?? [])].sort((a, b) => b.booked_at.localeCompare(a.booked_at))} reasons />}
                 </section>
+                </Paper>
 
                 {st.months && st.months.length > 1 ? (
                   <Panel

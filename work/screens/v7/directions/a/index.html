@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru" data-theme="dark" data-bank="vezha" data-screen="home">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Писарь — Лист</title>
+<link rel="stylesheet" href="style.css">
+<script>
+/* Тема, банк и экран — из адреса: ?screen=card&theme=light&bank=brama */
+(function () {
+  var q = new URLSearchParams(location.search), d = document.documentElement.dataset;
+  var sys = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  d.theme = q.get("theme") || sys;
+  d.bank = q.get("bank") || "vezha";
+  d.screen = q.get("screen") || "home";
+  if (q.get("still")) d.still = "1";
+})();
+</script>
+</head>
+<body>
+<div id="app"></div>
+<script src="marks.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

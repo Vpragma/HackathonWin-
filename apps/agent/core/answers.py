@@ -99,6 +99,26 @@ def amount(text: str) -> Decimal | None:
     return intent.amount_correction(text)
 
 
+# «курс доллара», «остаток», «траты на рекламу» — вопрос о своих деньгах, хоть в нём и нет ни «?», ни «какой»
+_OWN_LEAD = r"(?:(?:а|и|ну|так|кстати|ладно|погоди(?:те)?|подожди(?:те)?|стоп|слушай(?:те)?|лучше|сначала|мой|мои|мая|моя|наш\w*|текущ\w+|ближайш\w+|последн\w+|обязательн\w+)[\s,.!]+){0,3}"
+OWN_QUESTION_RE = re.compile(
+    r"^" + _OWN_LEAD + r"(?:курс\w*|остат\w*|астат\w*|баланс\w*|выписк\w*|тариф\w*|лимит(?:ы|ов)|прогноз\w*|траты|трат|расход(?:ы|ов)|доход(?:ы|ов)|поступлени[яй]|налог(?:и|ов)\s+(?:в|за|на|к|до)(?![а-яё])|истори\w*\s+операций)(?![а-яё])"
+)
+# пока ждут назначение или сумму, «расходы на рекламу» и «баланс телефона» — ответ: своим вопросом считаем только бесспорное
+OWN_QUESTION_FREE_RE = re.compile(
+    r"^" + _OWN_LEAD + r"(?:курсы?\s+(?:доллар\w*|евро|валют\w*|юан\w*|злот\w*|росс\w*|рубл\w*|usd|eur|rub|cny|pln)|остат(?:ок|ки)(?:\s+(?:денег|на\s+сч[её]т\w*|по\s+сч[её]т\w*))?"
+    r"|баланс(?:\s+(?:сч[её]т\w*|на\s+сч[её]т\w*))?|выписк\w*(?:\s+за\s+.+)?)[\s.!?]*$"
+)
+
+
+def own_question(text: str, topic: str) -> bool:
+    """Пока вопрос ждёт ответа, человек спросил о своём коротко, без «какой» и «?»: «курс доллара», «остаток», «налоги»."""
+    if topic in ("model", "period", "account") or intent.user_amounts(text) or len(text.split()) > 7:
+        return False
+    rx = OWN_QUESTION_FREE_RE if topic in ("purpose", "amount", "purpose_code") else OWN_QUESTION_RE
+    return rx.match(spoken(text).strip()) is not None
+
+
 _MONEY_OPS = frozenset({"create_payment_draft", "repeat_payment", "create_payment_batch", "schedule_payment", "create_own_transfer",
                         "create_budget_payment", "create_counterparty", "create_payment_from_file", "issue_invoice"})  # fmt: skip
 _FOR_RE = re.compile(r"^(?:" + "ну|это|а|и|да|нет" + r"|[\s,])*(?:назначени\w*|за|оплата|плата|взнос\w*|возврат|предоплата|аванс)(?![а-яё])")

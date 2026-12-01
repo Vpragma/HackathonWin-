@@ -44,7 +44,7 @@ export function CapabilitiesScreen() {
   const caps = useLoad<Capabilities>((api, token) => api.agent.capabilities(token), []);
 
   return (
-    <div className="page">
+    <div className="page caps7">
       <main className="page__main page__main--wide">
         <div className="page__head">
           <BackToBank />
@@ -57,7 +57,7 @@ export function CapabilitiesScreen() {
             const counts = countByRisk(data.operations);
             return (
               <>
-                <section className="card caps__counts" aria-label={t("capabilities.counts_label")}>
+                <section className="card caps__counts p7-scope" aria-label={t("capabilities.counts_label")}>
                   <dl className="caps__grid">
                     <div>
                       <dt>{t("capabilities.count_total")}</dt>

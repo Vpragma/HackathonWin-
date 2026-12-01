@@ -92,6 +92,7 @@ class Correction:
     purpose: str = ""
     when: str = ""
     exact: bool = False  # назначение продиктовано после «назначение -/:» — дословно
+    append: bool = False  # «добавь в назначение …»: прежнее назначение остаётся, слова — в конец
 
     def fields(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -100,7 +101,7 @@ class Correction:
         if self.recipient:
             out["recipient"] = self.recipient
         if self.purpose:
-            out["purpose"] = self.purpose
+            out["purpose_add" if self.append else "purpose"] = self.purpose
             if self.exact:
                 out["purpose_exact"] = True
         if self.when:
@@ -419,6 +420,15 @@ def find(
 ) -> Correction | None:
     """Поправка документа или None. `fresh` — документ подготовлен прошлым ходом: тогда хватает и слабого знака.
     `total` — сумма к списанию: её человек называет, когда спрашивает о комиссии, а не когда поправляет."""
+    if (added := add_purpose(text)) is not None:
+        # «пусть будет 850 и добавь в назначение „за декабрь“»: остальная поправка — без этих слов
+        said, rest = added
+        other = find(rest, current, fresh=False, total=total) if rest else None
+        amount = other.amount if other else None
+        sums = [a for a in takeback.amounts(rest) if a > 0] if rest and amount is None else []
+        if len(sums) == 1:
+            amount = sums[0]  # «допиши в назначение: за декабрь, сумму поставь 850»: сумма рядом не теряется
+        return Correction(amount=amount, recipient=other.recipient if other else "", purpose=said, append=True)
     if said := explicit_purpose(text):
         return Correction(purpose=said, exact=True)  # в явном назначении ни сумму, ни получателя не ищем: «счёт 1183» — его слова
     if EXPLAIN_RE.search(spoken(text)) and not ORDER_FIX_RE.search(spoken(text)):
@@ -442,6 +452,41 @@ def find(
     if out.purpose and out.recipient and spoken(out.recipient) in spoken(out.purpose):
         out.recipient = ""
     return out if out.fields() else None
+
+
+_ADD = r"(?:добав(?:ь|ьте|ить|им|лю)|допиш(?:и|ите|ем)|дописать|дополни(?:те|ть)?|припиш(?:и|ите)|приписать|впиш(?:и|ите)|вставь(?:те)?|дадай(?:це)?|дапиш(?:ы|ыце))"
+_SOME = r"(?:(?:ещё|еще|яшчэ|пожалуйста|там|туда|просто|слова|текст)\s+)*"
+ADD_PURPOSE_RES = (
+    re.compile(rf"(?<![а-яё]){_ADD}\s+{_SOME}(?:в|у|к|до)\s+назначени\w*(?:\s+плат\w+)?\s*{_SOME}[:,—–-]?\s*[«\"„“]?(?P<p>[^«»\"“”„\n]{{2,120}})[»\"”]?", re.IGNORECASE),
+    re.compile(rf"(?<![а-яё])(?:в|у|к|до)\s+назначени\w*(?:\s+плат\w+)?\s+{_SOME}{_ADD}\s*{_SOME}[:,—–-]?\s*[«\"„“]?(?P<p>[^«»\"“”„\n]{{2,120}})[»\"”]?", re.IGNORECASE),
+    re.compile(rf"(?<![а-яё])назначени\w*(?:\s+плат\w+)?\s+{_SOME}(?:дополни(?:те|ть)?|допиш(?:и|ите))\s*{_SOME}[:,—–-]?\s*[«\"„“]?(?P<p>[^«»\"“”„\n]{{2,120}})[»\"”]?", re.IGNORECASE),
+)
+_ADD_TAIL = re.compile(r"(?:[\s,]+(?:и|а|но)\s+|\s*[,;]\s*)(?:сумм|пусть|сдела|поставь|исправ|измен|поменя|заплат|оплат|перевед|получател|скаж|покаж).*$|[\s,]+(?:пожалуйста|плиз|спасибо|ладно|если\s+можно)[\s.!]*$", re.IGNORECASE)
+
+
+def add_purpose(text: str) -> tuple[str, str] | None:
+    """«добавь в назначение „за декабрь“» — что дописать и остальная реплика; просьбы дописать нет — None."""
+    for rx in ADD_PURPOSE_RES:
+        m = rx.search(text or "")
+        if m is None:
+            continue
+        raw = m.group("p")
+        tail = _ADD_TAIL.search(raw)
+        said = (raw[: tail.start()] if tail else raw).strip(" .,;:!—–-")
+        if "?" in raw or len(said) < 2:
+            return None
+        rest = f"{text[: m.start()]} {tail.group(0) if tail else ''} {text[m.end() :]}"
+        return said, re.sub(r"\s+", " ", rest).strip(" ,.;и")
+    return None
+
+
+def joined_purpose(old: str, add: str) -> str:
+    """Прежнее назначение и дописанное: «Оплата аренды» + «за декабрь» — «Оплата аренды за декабрь»."""
+    old, add = old.strip().rstrip(" .,;"), add.strip(" .,;")
+    if not old:
+        return add
+    space = re.match(r"(?:за|по|от|для|на|в|с|согласно|без|из)\s", add, re.IGNORECASE) and not re.search(r"\.\s", old)
+    return f"{old}{' ' if space else ', '}{add}"[:210]
 
 
 # сразу после карточки: «за доставку», «ну это за фурнитуру» — человек называет назначение, прежнего дела не меняет

@@ -88,6 +88,7 @@ class Session:
     last_counterparty_id: str | None = None
     last_document_id: str | None = None
     pending: PendingClarification | None = None
+    payroll_unknown: tuple[int, tuple[str, ...]] | None = None  # кого не нашли в ведомости: ход и имена
     known_counterparties: dict[str, tuple[Counterparty, str | None]] = field(default_factory=dict)
     drafts: dict[str, tuple[str, str | None]] = field(default_factory=dict)
     # документы этого разговора: id → вид словами («Заявка на карту», «Платёжное поручение, получатель …»)
@@ -143,6 +144,7 @@ class DocRecord:
     session_id: str
     trace_id: str
     checks: DocumentChecks
+    twins: dict[str, Any] = field(default_factory=dict)  # о каких черновиках предупреждали (tools/repeats.py)
 
 
 @dataclass
@@ -228,9 +230,11 @@ class Store:
         attachment_id: str | None = None,
         rows: list[BatchRow] | None = None,
         fraud: FraudAssessment | None = None,
+        twins: dict[str, Any] | None = None,
     ) -> None:
         with self._lock:
             self.documents[document_id] = DocRecord(
+                twins={c.text: twins[c.text] for c in checks if c.text in (twins or {})} if twins else {},
                 owner=owner,
                 user_label=user_label,
                 session_id=session_id,

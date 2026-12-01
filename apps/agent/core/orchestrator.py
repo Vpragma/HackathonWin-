@@ -39,12 +39,15 @@ from apps.agent.core import (
     foreign,
     if_signed,
     intent,
+    meanwhile,
     missing,
     money_words,
     more_deeds,
     new_payee,
+    not_here,
     papers,
     payees,
+    payroll,
     plain,
     purposes,
     references,
@@ -64,7 +67,7 @@ from apps.agent.core.prompt import (
     wrap_bank_data,
 )
 from apps.agent.core.sessions import Identity, LastAsk, PendingClarification, Session, Store
-from apps.agent.explain import answer_rules
+from apps.agent.explain import answer_rules, balance_words
 from apps.agent.explain.errors import explain_agent_error, explain_bank_error
 from apps.agent.explain.numbers import (
     misformatted_amounts,
@@ -86,6 +89,7 @@ from apps.agent.policy import fraud_batch
 from apps.agent.privacy.banned import BLOCKING, find_banned_terms
 from apps.agent.privacy.labeler import FIO_RE, INVISIBLE_RE, LABEL_RE, normalize
 from apps.agent.privacy.sanitize import sanitize_bank_text
+from apps.agent.tools import repeats as pay_repeats
 from apps.agent.tools.context import Clarification, FactBook, OpContext, OpResult, SessionView, Shown
 from apps.agent.tools.ops import cancel_target
 from apps.agent.tools.ops.counterparty import asks_requisites, near_word, option_for
@@ -439,6 +443,7 @@ class Run:
     money_words: list[tuple[str, Any]] = field(default_factory=list)  # что код понял из слов о деньгах
     rounds: int = 0  # сколько уточнений уже задано по этому запросу до этого хода
     root_message: str = ""  # первая реплика запроса: к ней возвращаемся после ответа на вопрос
+    absent_said: bool = False  # ответ этого хода — «такого в банке нет» (bank_caps)
     parent: str = ""  # ход, где задан вопрос, на который человек ответил сейчас: так видно, с чего началось дело
     qa: list[tuple[str, str]] = field(default_factory=list)  # вопросы и ответы словами — для модели
     prev_question: str = ""  # вопрос, на который человек сейчас отвечал
@@ -447,6 +452,7 @@ class Run:
     model_gave_up: bool = False  # модель не справилась дважды: ход довели встроенные правила
     extra_options: list[Option] = field(default_factory=list)  # кнопки под ответом-не-вопросом («Начать заново»)
     clarify_call: ToolCall | None = None  # вызов операции, которая задала вопрос в этом ходе
+    cant_lines: list[str] = field(default_factory=list)  # чего из той же фразы помощник не готовит (core/not_here.py)
     question_note: str = ""  # что изменилось перед повтором вопроса: «Сумму изменил: 350,00 BYN.»
     force_rules: bool = False  # модель не справилась внутри хода: дальше — встроенные правила
     scam_said: bool = False  # просьба о платеже с признаками обмана: второй попытки модели нет, сразу правила
@@ -691,12 +697,15 @@ class Orchestrator:
         try:
             sources.take(run)
             await self._run_inner(run)
+            if run.clarification is not None and (note := meanwhile.unanswered(run)):
+                run.clarification.question = f"{note} {run.clarification.question}"
             self._notes(run)
             old = run.dropped or (run.view.replacing if len(run.view.gone) == len(run.view.replacing) else [])
             if old and len(old) == len(run.drafts):
                 run.session.replaced_turn = run.turn
                 run.session.last_replaced = [(o, d.id) for o, (d, _) in zip(old, run.drafts, strict=True)]
             await self._aside_cancel(run)
+            await pay_repeats.refresh(run.gw, run.checks, run.view.twins)  # о заменённом и отменённом этим ходом карточка не предупреждает
             more_deeds.ask(run)  # «заблокируй карту, поставь лимит 500 и переведи 100 себе»: что осталось — сказано прямо
             sources.tell(run)  # «…и откуда ты это знаешь?»
         finally:
@@ -734,7 +743,7 @@ class Orchestrator:
             return False
         if await self._not_pay(run, text) or await self._back(run, text) or await self._unasked(run, text):
             return True
-        if not undo.ASKS_RE.search(intent.spoken(text)):
+        if not undo.ASKS_RE.search(intent.spoken(text)) and not undo.edge_verb(text):
             return False
         if undo.what_if(text):
             run.session.pending = None
@@ -745,6 +754,8 @@ class Orchestrator:
         fresh = ask is not None and run.turn - ask.turn == 1 and not undo.numbered(mine)
         if fresh and undo.only_asks(other) and undo.refuses(mine, fresh=True):
             other = ""  # «а сколько там процентов? убери её» сразу после карточки — отказ от неё, вопрос внутри не мешает
+        if other and undo.orders(mine) and not undo.asks_if(mine) and await self._change_or_cancel(run, mine, other):
+            return True
         if other and undo.orders(mine) and not undo.asks_if(mine) and (change.about(other) or self._correction(run) is None):
             run.said_whole = run.message
             run.aside = mine
@@ -760,14 +771,61 @@ class Orchestrator:
         if undo.asks_if(text):
             run.view.ask_cancel = "if"
             return self._cancel_by_code(run)
-        if undo.last_verb(text) and not (run.session.last_ask is not None and self._correction(run) is not None):
+        edge = undo.edge_verb(text)
+        if (undo.last_verb(text) or edge) and (edge or not (run.session.last_ask is not None and self._correction(run) is not None)):
             try:
                 named = payees.mentions(text, await payees.book(run))
             except BankError:
                 named = []
-            if named or intent.user_amounts(text):
-                return self._cancel_by_code(run)  # «стройдреву на 50 убери»
+            if named or (intent.user_amounts(text) and not edge):
+                return self._cancel_by_code(run)  # «стройдреву на 50 убери», «сними ковалёву на 50»
         return False
+
+    CHANGE_VERB_RE = re.compile(r"(?<![а-я])(?:измени|измен\w+|поменя\w*|исправ\w*|замени\w*|поправ\w*)(?![а-я])")
+
+    async def _change_or_cancel(self, run: Run, mine: str, other: str) -> bool:
+        """«измени 158 на 200 и отмени 158»: один документ и поправить, и отменить — противоречие: ничего не делаем и
+        спрашиваем двумя кнопками. True — вопрос готов."""
+        o_low, m_low = intent.spoken(other), intent.spoken(mine)
+        if not self.CHANGE_VERB_RE.search(o_low) or "?" in other:
+            return False
+        parsed = change.parse(other)
+        said = re.findall(r"(?<![\d.,])\d{2,10}(?![.,]?\d)", re.sub(r"[^\d\s]", " ", m_low))
+        number = parsed[0] if parsed else ""
+        pronoun = re.search(r"(?<![а-я])(?:его|ее|этот|эту|это)(?![а-я])", m_low) is not None
+        if number and number in said:
+            target = number
+        elif not said and pronoun and (not parsed or True):
+            last = run.session.last_draft_call
+            target = number or (str(last[1]) if last else "")
+            if not target:  # «его» — последний документ, который ещё ждёт подписи
+                try:
+                    waiting = [d for d in await run.gw.list_documents(limit=20) if d.status in EDITABLE_STATUSES]
+                except BankError:
+                    return False
+                target = waiting[0].number if waiting else ""
+        else:
+            return False
+        if not target:
+            return False
+        last = run.session.last_draft_call
+        amounts = intent.user_amounts(parsed[2] if parsed else other)
+        fix: dict[str, Any] = {"action": "other"}
+        if last is not None and str(last[1]) == target and len(amounts) == 1:
+            fix = {"action": "fix", "amount": f"{amounts[0]:.2f}"}
+        run.session.pending = None
+        run.allowed_drafts = set()
+        question = texts.t("clarify.cancel.change_or_cancel", number=target)
+        run.clarification = Clarification(
+            topic="ambiguous", question=question, reason=texts.t("clarify.cancel.change_or_cancel_why"), operation="",
+            options=[
+                Option(id="o1", label=texts.t("clarify.cancel.change_label"), payload=fix),
+                Option(id="o2", label=texts.t("clarify.cancel.cancel_label"),
+                       payload={"action": "call", "operation": "cancel_document", "args": {"number": target}}),
+            ],
+        )
+        run.ended = True
+        return True
 
     async def _not_pay(self, run: Run, text: str) -> bool:
         """«не плати ковалёву»: что ждёт подписи этому получателю — списком и вопросом; молча ничего не отменяется."""
@@ -942,6 +1000,9 @@ class Orchestrator:
                     AgentErrorCode.STEP_LIMIT.value, {"max_steps": str(self.settings.max_steps)}
                 )
             return
+        if await not_here.handle(run):  # «переведи евро в Краков и подними дневной лимит»: где это делается, сказано прямо
+            self._log_user_message(run)
+            return
         for words, value in run.money_words:
             run.assumptions.append(
                 Assumption(
@@ -1026,7 +1087,7 @@ class Orchestrator:
             if not changing and await if_signed.answer(self, run):
                 self._log_user_message(run)
                 return  # «что будет, если я подпишу 179?»: спишется, останется, кому — считает код, ничего не подписывая
-            if not changing and await plain.answer(self, run):
+            if not changing and (await payroll.answer(run) or await plain.answer(self, run)):
                 self._log_user_message(run)
                 return
             await self._unglue_names(run)
@@ -1649,8 +1710,22 @@ class Orchestrator:
         run.assumptions.append(Assumption(kind="other", text=texts.t(key, purpose=text)))
         return text
 
+    async def _own_spending(self, run: Run) -> bool:
+        """«сколько я потратил на рекламу» посреди «кому?» — о своих тратах, а не о тех, из кого выбирают (круг 4)."""
+        them = r"(?<![а-я])(?:им|ему|ей|обоим|обеим|этим|этому|перв\w+|втор\w+|последн\w+)(?![а-я])"
+        if plain.spend_category(run.message) is None or re.search(them, intent.spoken(run.message)):
+            return False
+        try:
+            return not payees.mentions(run.message, await payees.book(run))
+        except BankError:
+            return False
+
     async def _pending_answer(self, run: Run, pending: PendingClarification) -> bool | None:
         """Реплика в ответ на вопрос помощника: правка документа, вариант словами, свободный ответ. False — ход закончен."""
+        if pending.reason == texts.t("plain.not_payee_why"):
+            # «Не понял, что сделать: …» — держать нечего: следующая реплика — новая просьба, а не продолжение непонятой (круг 4)
+            run.session.pending = None
+            return None
         if change.about(run.message):
             run.session.pending = None  # «Изменить» на карточке снимает висящий вопрос: правится ровно этот документ
             return None
@@ -1659,6 +1734,11 @@ class Orchestrator:
             if not changed:
                 self._log_user_message(run)
             return changed
+        asked = None if await self._own_spending(run) else await meanwhile.paid(self, run, pending)
+        if (meantime := asked or await meanwhile.pick(self, run, pending)) is not None:
+            if not meantime:
+                self._log_user_message(run)
+            return meantime
         if again.repeated(run.message, pending.root or pending.message) and not run.qa:
             self._ask_again(run, pending, "repeat")  # «положи на депозит 1000» дважды: повтор просьбы — не ответ на «какой срок?»
             return False
@@ -1743,6 +1823,8 @@ class Orchestrator:
         named = await self._named_in_reply(run, pending, text)
         if named != "":
             return True if named == "answer" else None
+        if answers.own_question(text, pending.topic):
+            return None  # «курс доллара» в ответ на «кому выставить счёт?» — свой вопрос: ответим и вернёмся к делу (круг 4)
         free_topic = pending.topic in ("purpose", "amount")
         delegated = pending.topic == "purpose" and bool(intent.DELEGATE_RE.search(low))
         said_purpose = ""
@@ -2106,6 +2188,8 @@ class Orchestrator:
         if distance < 1 or distance > 5:
             return None
         op_name = session.last_draft_call[2]
+        if intent.other_deed(run.raw_message or run.message, fx_order=op_name == "create_fx_order"):
+            return None  # другое дело (обмен валюты, вклад, кредит, лимит, справка…): прежний документ не трогаем
         if intent.counts_only(run.message):
             return None  # «скока выйдет, если поменять 100 евро в рубли» после заявки на доллары — расчёт, а не её правка
         if op_name == "create_certificate_request" and (lang := language_fix(run.raw_message or run.message)) is not None:
@@ -2118,6 +2202,8 @@ class Orchestrator:
         total = run.session.last_total
         current = session.doc_amount or session.last_amount
         found = corrections.find(message, current, fresh=distance == 1, total=total)
+        if found is not None and found.append:
+            return found.fields()  # «пусть будет 850 и добавь в назначение „за декабрь“»
         strong = found is not None and bool(corrections.ORDER_FIX_RE.search(intent.spoken(message))) and (
             found.purpose or found.amount is not None
         )
@@ -2190,6 +2276,8 @@ class Orchestrator:
             run.allowed_drafts |= {"create_payment_draft"} if last[2] in ("create_payment_draft", "repeat_payment") else set()
             run.log.emit("verification", "system", result_brief="назван другой получатель: второй документ, прежний не трогаем")
             return None
+        if mine in everyone and re.search(r"(?<![а-я])(?:это|гэта)(?![а-я])", low):
+            fix = {**fix, "reassigned": True}
         if len(others) == 1 and (not payees.twins(others[0], book) or payees.exact_said(run.message, others[0])):
             return {**fix, "recipient": others[0].name, "recipient_id": others[0].id}  # «ой нет не бухгалтер профи а лак краске»
         if "recipient" not in fix and len(others) == 1:
@@ -2276,7 +2364,11 @@ class Orchestrator:
     def _back_to(self, run: Run) -> bool:
         """Ход ответил на чужой вопрос чтением, а прежнее дело ждёт ответа человека."""
         done = [s for s in run.steps if s.status == "ok"]
-        if run.suspended is None or run.drafts or run.session.pending is not None or not done:
+        if run.suspended is None or run.drafts or run.session.pending is not None:
+            return False
+        if run.absent_said and not run.steps:
+            return True  # «курсов в этом банке нет» — тоже ответ на свой вопрос посреди дела
+        if not done:
             return False
         return all(self._risk(s.operation) is RiskClass.READ for s in done)
 
@@ -2314,6 +2406,10 @@ class Orchestrator:
         fields = set(op.input_model.model_fields)
         new = dict(args)
         done = False
+        if fix.get("purpose_add"):
+            # «добавь в назначение „за декабрь“»: прежнее назначение — из самого документа, дописанное — в конец
+            whole = corrections.joined_purpose((doc.fields.purpose if doc.fields else "") or "", str(fix["purpose_add"]))
+            fix = {**{k: v for k, v in fix.items() if k != "purpose_add"}, "purpose": whole, "purpose_exact": True}
         if "amount" in fix and "amount" in fields:
             new["amount"] = f"{fix['amount']:.2f}"
             done = True
@@ -2379,6 +2475,16 @@ class Orchestrator:
                 run.view.resolved.pop("purpose", None)
                 if "purpose" in fix:
                     new["purpose"] = str(fix["purpose"])
+            elif "purpose" in fields and "purpose" not in fix and "counterparty_id" in fields:
+                # за что платят, сказано прежнему получателю. Назвали новое — берём его; «50 это Савицкому, а не Стройдреву» —
+                # другой платёж: чужого назначения молча не переносим, спросим, как при новом (круг 4)
+                said = purposes.from_words([run.message]) if re.search(r"(?<![а-яё])за\s+(?!\d)[а-яё]", intent.spoken(run.message)) else ""
+                if said:
+                    new["purpose"] = run.view.resolved["purpose"] = expected.purpose_text(said)[:210]
+                elif fix.get("reassigned"):
+                    new.pop("purpose", None)
+                    run.view.resolved.pop("purpose", None)
+                    run.view.human_messages = [run.message]  # «за доски» из прошлой реплики — про прежнего получателя
         # поправку делает код: ссылка и «ожидаемый платёж» этой реплики к ней не относятся
         run.expected = None
         run.view.reference = None
@@ -4216,7 +4322,7 @@ class Orchestrator:
                 candidate, facts
             )
             badly_formatted = misformatted_amounts(candidate)
-            claims = unverified_claims(candidate, facts)
+            claims = unverified_claims(candidate, facts) + balance_words.wrong(candidate, run.view.funds)
             if not run.drafts and ACTION_CLAIMS_RE.search(candidate):
                 claims.append(ACTION_CLAIMS_RE.search(candidate).group(0))
             if run.amount_fixed:
@@ -4347,6 +4453,7 @@ class Orchestrator:
                 if result.file_fields and run.view.attachment is not None
                 else None,
                 rows=result.rows,
+                twins=run.view.twins,
             )
 
         if run.reopen is not None and all(p.document_id != run.reopen.id for p in pending):
@@ -4411,6 +4518,9 @@ class Orchestrator:
             run.session.pending = None
         if kind == "answer" and run.extra_options:
             options = run.extra_options
+        if run.cant_lines:
+            # сказанное обязано остаться в тексте ответа: под документом — строкой, перед вопросом — до него
+            summary = "\n".join((*run.cant_lines, summary) if kind == "clarification" else (summary, *run.cant_lines))
         if run.after_lines and kind != "clarification":
             summary = "\n".join((summary, *run.after_lines))
         if run.after_question is not None and kind != "clarification":
@@ -4433,7 +4543,9 @@ class Orchestrator:
             old = run.suspended
             run.session.pending = old
             options = list(old.options)  # type: ignore[union-attr]
-            back = texts.t("clarify.back", question=old.base or old.question)  # type: ignore[union-attr]
+            # из «Не нашёл … среди ваших контрагентов. Кому выставить счёт?» — одна строка: сам вопрос
+            asked_last = re.split(r"(?<=[.!])\s+(?=[А-ЯЁ«])", old.base or old.question)[-1]  # type: ignore[union-attr]
+            back = texts.t("clarify.back", question=asked_last if "?" in asked_last else old.base or old.question)  # type: ignore[union-attr]
             summary = "\n".join((summary, back))
 
         state = {

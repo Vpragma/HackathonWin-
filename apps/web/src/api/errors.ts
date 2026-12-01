@@ -8,6 +8,8 @@ export class ApiError extends Error {
   readonly details: Record<string, unknown>;
   /** Отказ помощника словами для человека: что случилось и что сделать. У ошибок без разбора — пусто. */
   readonly said: string;
+  /** Что сказал сервер, слово в слово; ответа не было или он без объяснения — пусто (а не «Service Unavailable»). */
+  readonly told: string;
 
   constructor(status: number, body: Partial<BankErrorBody> | null, fallbackMessage = "") {
     super(body?.message ?? ((body as { what?: string } | null)?.what) ?? fallbackMessage ?? "");
@@ -19,6 +21,7 @@ export class ApiError extends Error {
     // с reason и attempts_left прямо в error. Читаем обе формы.
     const raw = (body ?? {}) as Record<string, unknown>;
     this.said = [raw.what, raw.next_text].filter((x) => typeof x === "string" && x).join(" ");
+    this.told = this.said || (typeof body?.message === "string" ? body.message : "");
     this.details = {
       ...((body?.details as Record<string, unknown> | undefined) ?? {}),
       ...(raw.reason !== undefined && raw.reason !== null ? { reason: raw.reason } : {}),

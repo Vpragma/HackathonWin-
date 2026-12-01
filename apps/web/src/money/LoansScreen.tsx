@@ -59,7 +59,7 @@ function LoanView({ loan }: { loan: Loan }) {
   const total = (loan.schedule ?? []).length;
   return (
     <>
-      <section className="card loan" aria-label={loan.title}>
+      <section className="card loan p7-scope" aria-label={loan.title}>
         <header className="loan__head">
           <span className="row__badge"><Duo name="percent" size={22} /></span>
           <div>
