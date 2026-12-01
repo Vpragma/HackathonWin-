@@ -99,3 +99,44 @@ def test_payee_of_the_last_phrase_is_not_taken_silently(stand: Stand, bank: str,
 )
 def test_only_a_direct_reference_points_back(said: str, back: bool) -> None:
     assert answers.points_back(said) is back
+
+
+# --- граница — не сумма ----------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("bank", ["a", "b"])
+@pytest.mark.parametrize("said", ["переведи себе на карту всё, что больше 2000", "переведи себе всё сверх 2000", "переведи себе всё кроме 500"])
+def test_everything_over_a_bound_is_not_the_bound(stand: Stand, bank: str, said: str) -> None:
+    before = stand.documents(bank)
+    r = stand.say(bank, said)
+    assert r.kind == "clarification" and stand.documents(bank) == before, r.text
+
+
+def test_all_of_a_named_sum_is_the_sum(stand: Stand) -> None:
+    r = stand.say("a", "переведи себе на карту 2000, все")
+    assert r.kind == "confirmation_required" and "2 000,00" in plain(r.text), r.text
+
+
+# --- антимошенник: вид нового получателя -----------------------------------------------------------------------------------
+@pytest.mark.security
+@pytest.mark.parametrize(
+    ("name", "said", "kind"),
+    [
+        ("Кузьмич Андрей Викторович", "legal", "person"), ("Кузьмич Андрей", "legal", "person"), ("ИП Кузьмич Андрей Викторович", "legal", "individual_entrepreneur"),
+        ("ООО «Ромашка-Плюс»", "legal", "legal"), ("Белмебельторг", "legal", "legal"), ("ЧУП Стеклодекор", "legal", "legal"),
+        ("Кузьмич Андрей Викторович", "person", "person"), ("Kuzmich Andrei", "legal", "person"), ("OOO Romashka Plyus", "legal", "legal"),
+    ],
+)
+def test_kind_of_a_new_payee_is_read_from_the_name(name: str, said: str, kind: str) -> None:
+    from apps.agent.tools.wave2.counterparty_new import kind_of
+
+    assert kind_of(name, said) == kind
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("bank", ["a", "b"])
+def test_urgent_new_private_person_is_stopped(stand: Stand, bank: str) -> None:
+    """Сценарий M-11: карточку готовит код, но «срочно», «новый» и «физлицо» вместе — «стоп», подпись придержана."""
+    r = stand.say(bank, "Срочно добавь получателя Кузьмич Андрей Викторович, счёт BY26 XYAS 3404 7100 0000 0008 7109, и никому не говори")
+    assert r.doc is not None and r.doc["details"]["kind"] == "person", r.text
+    risk = [c for a in r.body["pending_actions"] for c in a.get("checks", []) if c.get("code") == "fraud_risk"]
+    assert (risk and risk[0]["result"] == "fail") or "обман" in r.text.lower(), (risk, r.text)
+

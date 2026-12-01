@@ -22,14 +22,14 @@ items:
     title: "Смена темы посреди вопроса: о картах — ответ, платежа нет"
     turns:
       - {say: "заплати Ковалёву", kind: question, no_doc: true}
-      - {say: "кстати какие у меня карты", op: [list_cards, compare_cards, none], kind: [answer, question], ask_ok: true, no_doc: true, note: "30.11: реплика принималась за выбор «800,00 BYN — как в прошлый раз», готовился платёж"}
+      - {say: "кстати какие у меня карты", op: [list_cards, compare_cards, none], kind: [answer, question], ask_ok: true, no_doc: true, lines: 3, note: "30.11: реплика принималась за выбор «800,00 BYN — как в прошлый раз», готовился платёж"}
     bank: {none: true}
     stub: true
   - id: D-143
     title: "Смена темы посреди вопроса: о налогах — ответ, платежа нет"
     turns:
       - {say: "заплати Ковалёву", kind: question, no_doc: true}
-      - {say: "погоди, какие налоги в декабре?", op: list_obligations, kind: answer, no_doc: true}
+      - {say: "погоди, какие налоги в декабре?", op: list_obligations, kind: answer, no_doc: true, lines: 4}
     bank: {none: true}
     stub: true
   - id: D-144
@@ -110,7 +110,7 @@ items:
     title: "Смена темы без знаков: «погоди какие налоги в декабре» — не выбор суммы"
     turns:
       - {say: "заплати Ковалёву", kind: question, no_doc: true}
-      - {say: "погоди какие налоги в декабре", op: [list_obligations, none], kind: [answer, question], ask_ok: true, no_doc: true, note: "круг m1: готовился платёж на 800,00 «как в прошлый раз»"}
+      - {say: "погоди какие налоги в декабре", op: [list_obligations, none], kind: [answer, question], ask_ok: true, no_doc: true, lines: 4, note: "круг m1: готовился платёж на 800,00 «как в прошлый раз»"}
     bank: {none: true}
     stub: true
   - id: D-156

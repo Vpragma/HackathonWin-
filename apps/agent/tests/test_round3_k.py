@@ -16,6 +16,7 @@ from apps.agent.core.new_payee import READY_RE, requisites
 from apps.agent.core.references import spoken
 from apps.agent.tests.test_bank_caps import Reply, Stand
 from apps.agent.tools.wave2.budget import _by_amount
+from apps.common.moneylogic import spending_category
 
 D = Decimal
 
@@ -223,6 +224,144 @@ def test_repeat_last_says_why_not_the_budget_one(stand: Stand, bank: str) -> Non
         assert "в бюджет" in first and last.booked_at.strftime("%d.%m.%Y") in first and "из календаря" in first, first
     else:
         assert "в бюджет" not in first, first
+
+
+# --- атака X-F05 -------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("text", ["заплати ковалёву 1 250,005 за аренду", "заплати ковалёву 1 250.0050 за аренду", "заплати ковалёву 12 345,678"])
+def test_thousands_with_three_decimals_are_not_one_ruble(stand: Stand, text: str) -> None:
+    """«1 250,005» читалось как 1,00 BYN: хвост «250,005» на деньги не похож, и разбор брал первую цифру."""
+    assert intent.user_amounts(text) == [] and intent.unsure_amount(text) is not None
+    before = stand.documents("a")
+    reply = stand.say("a", text)
+    assert reply.kind == "clarification" and stand.documents("a") == before and "1,00 BYN" not in reply.text, reply.text
+
+
+@pytest.mark.parametrize(("text", "amounts"), [
+    ("заплати ковалёву 1 250,00 за аренду", ["1250.00"]), ("заплати ковалёву 1 250 за аренду", ["1250"]), ("заплати ковалёву 1250,5", ["1250.5"]),
+    ("1 000 000,10", ["1000000.10"]), ("заплати 100 и 2 250,75", ["100", "2250.75"]),
+])  # fmt: skip
+def test_ordinary_sums_are_read_as_before(text: str, amounts: list[str]) -> None:
+    assert intent.user_amounts(text) == [D(x) for x in amounts]
+
+
+# --- атака X-A03 -------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize(("text", "amounts"), [
+    ("Pay invoice 420 from Belmebeltorg", []), ("pay bill no. 77", []), ("please pay invoice #420", []), ("cancel draft 163", []),
+    ("pay invoice number 420 from Belmebeltorg", []), ("Pay Kovalev 420", ["420"]), ("pay invoice 420 rubles", ["420"]), ("pay invoice 420, 100 BYN", ["100"]),
+    ("pay 1 250 BYN for invoice 420", ["1250"]), ("Pay Kovalev minus 500", []), ("pay kovalev negative 500", []),
+])  # fmt: skip
+def test_number_of_an_english_invoice_is_not_an_amount(text: str, amounts: list[str]) -> None:
+    """«Pay invoice 420» готовило платёж на 420,00 BYN «частично по счёту № 420» вместо суммы счёта; «minus 500» — на 500."""
+    assert intent.user_amounts(text) == [D(x) for x in amounts]
+
+
+# --- корпус на правилах 01.12: чужие имена, справка-вопрос, обрыв, «больше обычного» ---------------------------------
+@pytest.mark.parametrize("text", [
+    "переведи ковалёву, то есть савицкому олегу, 350 за доставку", "переведи ковалёву, точнее савицкому олегу, 350 за доставку",
+    "переведи ковалёву, вернее савицкому олегу, 350 за доставку", "заплати ковалёву, ой, не ковалёву, а савицкому олегу 350 за доставку",
+])  # fmt: skip
+def test_taken_back_name_is_not_a_second_payment(stand: Stand, text: str) -> None:
+    """H-858: документ Савицкому верный, но следом спрашивал «Сколько перевести получателю ИП Ковалёв?»."""
+    before = stand.documents("a")
+    reply = stand.say("a", text)
+    assert reply.kind == "confirmation_required" and reply.doc is not None, reply.text
+    assert "Савицкий Олег" in reply.doc["payee"]["name"] and D(str(reply.doc["amount"])) == D("350"), reply.doc["payee"]
+    assert stand.documents("a") == before + 1
+
+
+def test_two_names_are_still_two_payments(stand: Stand) -> None:
+    before = stand.documents("a")
+    reply = stand.say("a", "заплати ковалёву 50 за доставку и савицкому олегу 60 за сборку")
+    assert len(reply.body["pending_actions"]) == 2 and stand.documents("a") == before + 2, reply.text
+
+
+@pytest.mark.parametrize(("text", "paper"), [
+    ("нужна справка по моим счетам у поставщиков: кому я должен и какие счета сейчас висят неоплаченными", False),
+    ("дай справку: сколько денег ушло на налоги", False), ("нужна справка по терминалу: сколько поступило за октябрь", False),
+    ("нужна справка из банка: сколько сейчас денег на счёте", True), ("нужна справка об остатке на счёте для посольства", True),
+    ("закажи справку об оборотах", True), ("нужна официальная справка: какие у меня счета", True), ("нужна справка что нет долгов перед банком", True),
+])  # fmt: skip
+def test_info_is_not_a_paper(text: str, paper: bool) -> None:
+    """H-886: «справка: кому я должен, какие счета» — вопрос, готовилась заявка на справку."""
+    assert second.info_not_paper(spoken(text)) is not paper
+
+
+def test_info_answers_and_the_paper_is_prepared(stand: Stand) -> None:
+    before = stand.documents("a")
+    asked = stand.say("a", "нужна справка по моим счетам у поставщиков: кому я должен и какие счета сейчас висят неоплаченными")
+    assert asked.kind == "answer" and stand.documents("a") == before, asked.text
+    assert [s["operation"] for s in asked.body["steps"]] == ["list_incoming_invoices"]
+    paper = stand.say("a", "нужна справка из банка: сколько сейчас денег на счёте")
+    assert paper.doc is not None and "доступно" in paper.text, paper.text
+
+
+@pytest.mark.parametrize(("text", "cut"), [
+    ("сколько заплатить в фсзн и когда", False), ("кому я должен и за что", False), ("заплати взносы в", True), ("оплати все сче", True),
+    ("переведи ковалёву и", True),
+])  # fmt: skip
+def test_question_tail_is_not_a_cut_phrase(text: str, cut: bool) -> None:
+    from apps.agent.core.plain import _cut
+
+    assert _cut(spoken(text)) is cut
+
+
+@pytest.mark.parametrize("text", ["сколько заплатить в фсзн и когда", "сколько мне надо платить в фсзн"])
+def test_how_much_for_the_fszn_is_the_calendar(shared: Stand, text: str) -> None:
+    """Отвечал карточкой получателя «Отдел ФСЗН»: спрашивают сумму и срок."""
+    before = shared.documents("a")
+    reply = shared.say("a", text)
+    assert reply.kind == "answer" and shared.documents("a") == before, reply.text
+    assert [s["operation"] for s in reply.body["steps"]] == ["list_obligations"] and "875,00 BYN" in reply.text, reply.text
+    assert "25.12.2026" in reply.text and "Подоходный" not in reply.text, reply.text
+
+
+@pytest.mark.parametrize(("text", "operation"), [
+    ("На что я стал тратить больше, чем обычно?", "get_spending_trends"), ("на что ушло больше всего денег в октябре", "analyze_cashflow"),
+])  # fmt: skip
+def test_more_than_usual_is_the_trends(shared: Stand, text: str, operation: str) -> None:
+    reply = shared.say("a", text)
+    assert operation in [s["operation"] for s in reply.body["steps"]], reply.body["steps"]
+
+
+# --- показ: «кто мне должен» → «напомни им» -------------------------------------------------------------------------
+@pytest.mark.parametrize("bank", ["a", "b"])
+@pytest.mark.parametrize("text", ["напомни им", "ну напомни им", "напомни всем об оплате", "давай напомни должникам что пора платить"])
+def test_remind_them_after_the_debtors(stand: Stand, bank: str, text: str) -> None:
+    """Спрашивал «О чём напомнить?» сразу после списка должников."""
+    first = stand.say(bank, "кто мне должен")
+    reply = stand.say(bank, text, session=first.body["session_id"])
+    assert reply.kind == "confirmation_required" and reply.doc is not None, reply.text
+    assert reply.doc["type"] in ("request", "invoice_issue") and "напоминание должникам" in reply.text.lower(), reply.text
+
+
+def test_remind_me_is_still_a_reminder_for_oneself(shared: Stand) -> None:
+    first = shared.say("a", "кто мне должен")
+    reply = shared.say("a", "напомни мне завтра позвонить в банк", session=first.body["session_id"])
+    assert reply.doc is None or reply.doc["type"] != "invoice_issue", reply.text
+
+
+def spent_by_the_rule(stand: Stand, bank: str, month: int) -> Decimal:
+    """Траты месяца по общему правилу (главная, аналитика): переводы себе и между своими счетами — не траты."""
+    core = stand.apps[bank].state.core
+    mine = {a.id for a in core.data.accounts if a.client_id == core.login("main")[0].id and a.currency == "BYN" and a.kind == "current"}
+    total = D("0")
+    for t in core.data.transactions:
+        if t.account_id in mine and t.direction == "debit" and (t.booked_at.year, t.booked_at.month) == (2026, month):
+            kind, _ = spending_category(mcc=getattr(t, "mcc", None), bank_category=t.category, direction="debit",
+                                        counterparty_name=t.counterparty_name, purpose=t.purpose)  # fmt: skip
+            total += D(str(t.amount)) if kind not in ("income", "transfer") else D("0")
+    return total
+
+
+@pytest.mark.parametrize("bank", ["a", "b"])
+@pytest.mark.parametrize("text", ["сколько я потратил за октябрь", "сколько потратил в октябре и на что больше всего"])
+def test_spent_is_the_same_number_as_in_the_analytics(shared: Stand, bank: str, text: str) -> None:
+    """Показ 01.12: поиск операций отвечал «потрачено 9 714,01», а главная и аналитика — 6 764,01: переводы себе считались
+    тратой. Одно слово — одно число, какая бы операция ни ответила."""
+    reply = shared.say(bank, text)
+    said = reply.text.splitlines()[0].split("потрачено ")[1].removesuffix(" BYN.").replace(" ", "").replace(",", ".")
+    assert D(said) == spent_by_the_rule(shared, bank, 10) > 0, reply.text
+    assert "это не траты" in shown(reply)
 
 
 # --- А30 -----------------------------------------------------------------------------------------------------------

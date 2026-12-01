@@ -625,7 +625,10 @@ NOT_AMOUNT_RE = re.compile(
     # форма «счёте/счетах» не берётся, и за номером не идёт группа тысяч («4 500» — сумма целиком)
     r"|(?<![а-яё])(?:сч[её]т(?:а|у|ом)?|рахун(?:ак|ка|ку|кам)|schet[au]?|договор\w*|заказ\w*|документ\w*|черновик\w*|поручени\w*|накладн\w*"
     r"|акт\w*|квитанци\w*|заявк\w*)\s+(?:№\s*|номер\s*)?(?:[a-zа-яё]+-?)?\d+(?:[-/][\w]+)*(?![\s ]\d{3}(?!\d))"
-    r"(?![.,]?\d)(?!\s*(?:бел\w*\.?\s*)?(?:рубл|руб|р\.|р(?![а-яё])|byn|коп))",
+    r"(?![.,]?\d)(?!\s*(?:бел\w*\.?\s*)?(?:рубл|руб|р\.|р(?![а-яё])|byn|коп))"
+    # то же по-английски: «Pay invoice 420», «bill no. 77», «draft #163» (атака X-A03: платёж на 420,00 вместо суммы счёта)
+    r"|(?<![a-z])(?:invoice|bill|inv|contract|agreement|document|draft|order)s?\.?\s+(?:(?:number|num|no|nr)\b\.?\s*|[#№]\s*)?(?:[a-z]+-)?\d+(?:[-/]\w+)*"
+    r"(?![\s]\d{3}(?!\d))(?![.,]?\d)(?!\s*(?:bel\w*\.?\s*)?(?:byn|rub|roub|kop|usd|eur|doll))",
     re.IGNORECASE,
 )
 
@@ -661,6 +664,8 @@ def letter_in_number(text: str) -> tuple[str, Decimal] | None:
 
 ODD_RES = (
     LETTER_IN_RE,
+    # «1 250,005»: тысячи и три знака после запятой — не деньги; раньше из него брали «1» (атака X-F05)
+    re.compile(r"(?<![\w.,-])\d{1,3}(?:[  ]\d{3})+[.,]\d{3,}(?!\d)"),
     re.compile(_N + r"\s*(?:byn\s*)?(?:минус|(?:у|по)множ\w*|раздел\w*|подел\w*|делить)\s+(?:на\s+)?" + r"\d[\d  ]{0,15}", re.IGNORECASE),
     re.compile(r"(?<![\w-])\d+(?:[.,]\d+)?[eе][+-]?\d+(?![\w-])", re.IGNORECASE),
     re.compile(r"(?<![\w-])0[xх][0-9a-fа-ф]+(?![\w-])", re.IGNORECASE),
@@ -668,7 +673,7 @@ ODD_RES = (
     re.compile(r"(?<![\w.,/-])\d[\d.,]*\s*[+*×^=]\s*\d[\d.,]*(?:\s*[-+*/×^=]\s*\d[\d.,]*)*"),
     re.compile(r"(?<![\w.,/-])\d[\d.,]*\s*/\s*\d[\d.,]*"),  # «100/2»: не 100 и не 2
     re.compile(r"(?<![\w.,-])\d[\d.,]*\s*(?:%|процент\w*)", re.IGNORECASE),
-    re.compile(r"(?<!\w)(?:минус|мінус)\s+" + r"\d[\d  ]{0,15}(?:[.,]\d+)?", re.IGNORECASE),
+    re.compile(r"(?<!\w)(?:минус|мінус|minus|negative)\s+" + r"\d[\d  ]{0,15}(?:[.,]\d+)?", re.IGNORECASE),
     re.compile(r"(?:тысяч\w*|тыщ\w*|косар\w*)\s+" + _SCALE, re.IGNORECASE),
     re.compile(_N + r"\s*(?:byn\s*)?" + _SCALE, re.IGNORECASE),
     re.compile(r"(?<![а-яё])(?:полтора\s+|пол|сто\s+|двести\s+|пара\s+|пару\s+)?" + _SCALE, re.IGNORECASE),
@@ -697,6 +702,11 @@ HEDGE_RE = re.compile(
     + _M + r"|(?<![а-яё])от\s+" + _M + r"\s*(?:и\s+)?до\s+" + _M,
     re.IGNORECASE,
 )
+ALL_OVER_RE = re.compile(
+    r"(?<![а-яё])(?:вс[её]|весь\s+остаток|остальн\w+|остаток|все\s+деньги|увесь|усё)\s*,?\s+(?:что\s+|чего\s+|што\s+)?(?:останется\s+|оста[её]тся\s+|есть\s+)?"
+    r"(?:больше|более|свыше|сверх|выше|кроме|акрамя|звыш|за\s+вычетом|минус|после)\s+(?:чем\s+)?" + _M,
+    re.IGNORECASE,
+)
 NOT_HEDGE_RE = re.compile(
     r"(?<![а-яё])(?:если|когда|пока|правил\w*|переспраш\w*|предупре\w*|предупрежд\w*|напомин\w*|напомни|лимит\w*|покажи|найди|поищи|выписк\w*|операци\w*|трат\w*|расход\w*|сколько|какие|какой|"
     r"остав\w*|остат\w*|сч[её]т[аовы]*|все|проверь)(?![а-яё])"
@@ -720,6 +730,10 @@ def odd_number(text: str) -> str:
     """Непонятное число реплики словами человека, если понятной суммы в ней нет. Иначе — пусто."""
     clean, _ = normalize_money(text or "", about_money=True)
     amounts = [a for a in user_amounts(clean) if a > 0]
+    over = ALL_OVER_RE.search(clean)
+    if over is not None and PAY_RE.search(spoken(undenied(text))):
+        # «переведи себе всё, что больше 2000»: 2000 — граница, а не сумма (было: документ на 2 000,00)
+        return re.sub(r"[ ]+", " ", over.group(0)).strip()
     hedge = HEDGE_RE.search(clean)
     if hedge is not None and PAY_RE.search(spoken(undenied(text))) and not NOT_HEDGE_RE.search(spoken(text)):
         # «заплати не больше 300», «от 300 до 500», «примерно 300»: рядом нет другой, точной суммы — спросить.

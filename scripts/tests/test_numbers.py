@@ -17,6 +17,8 @@ import yaml
 from scripts import project_numbers as pn
 
 ROOT = Path(__file__).resolve().parents[2]
+# два банка в памяти, сотни файлов YAML: на занятом компьютере общей минуты на тест мало
+pytestmark = pytest.mark.timeout(300)
 
 
 @pytest.fixture(autouse=True)
@@ -68,14 +70,21 @@ def test_scenarios_and_corpus_match_files():
     assert sum(int(n) for n in re.findall(r"— (\d+)", row.value)) == len(files)
 
     phrases = dialogs = turns = 0
-    for path in (ROOT / "evals" / "human").glob("*/*.yaml"):
+    seen: set[str] = set()
+    twice = 0
+    for path in sorted((ROOT / "evals" / "human").glob("*/*.yaml")):
         for item in (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("items") or []:
+            if item["id"] in seen:  # номер занят другой записью: загрузчик её не берёт
+                twice += 1
+                continue
+            seen.add(item["id"])
             dialogs += str(item["id"]).startswith("D-")
             phrases += not str(item["id"]).startswith("D-")
             turns += len(item["turns"]) if "turns" in item else 1
     rows = pn.corpus()
     assert (one(rows, "phrases").raw, one(rows, "dialogs").raw) == (phrases, dialogs)
     assert one(rows, "corpus_turns").raw == turns
+    assert (f"не загрузилось записей: {twice}" in one(rows, "phrases").source) == bool(twice)
 
 
 def test_second_bank_numbers_are_the_ones_the_page_shows():

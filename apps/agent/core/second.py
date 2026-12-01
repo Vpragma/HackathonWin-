@@ -108,12 +108,32 @@ NEEDS_PAPER = {
 }
 
 
+# бумагу называют: откуда, какая и для кого. «Справка: кому, какие, сколько» без этого — вопрос («дай справку» = «подскажи»)
+PAPER_SURE_RE = re.compile(
+    r"(?<![а-я])(?:(?:из|от|в|у)\s+(?:\S+\s+)?банк\w*|официальн\w*|на\s+бланке|с\s+печат\w+|закаж\w*|заказ(?:ать|ыва\w*)|замов\w*|оформ\w*|"
+    r"для\s+(?:\S+\s+)?(?:виз\w*|посольств\w*|консульств\w*|налогов\w*|имнс|суда|тендер\w*|партн[её]р\w*|контрагент\w*|арендодател\w*|лизинг\w*|нотариус\w*|"
+    r"бухгалтер\w*|кредит\w*|друг\w+\s+банк\w*|фсзн|госорган\w*)|в\s+(?:посольств\w*|консульств\w*|налогов\w*|имнс|суд|фсзн)|"
+    r"на\s+(?:английск\w*|русск\w*|белорусск\w*)|об?\s+(?:остатк\w*|оборот\w*|отсутстви\w*|движени\w*)|что\s+(?:у\s+меня\s+)?нет\s+долг\w*)(?![а-я])"
+)
+INFO_PAPER_RE = re.compile(
+    r"(?:справк|даведк)\w*\s*(?:[^.!?]{0,60}?[:—–-]\s*|(?:по|про|о|об|насч[её]т|аб|пра)\s+[^.!?]{0,80}?[\s,:—–-]\s*)"
+    r"(?:кому|кто|каму|хто|какие|какой|какая|якия|яки|сколько|скока|кольки|когда|кали|где|что|чего|на\s+что|куда)(?![а-я])"
+)
+
+
+def info_not_paper(low: str) -> bool:
+    """«Нужна справка по моим счетам у поставщиков: кому я должен и какие счета висят» — спрашивают, бумаги не просят."""
+    return bool(INFO_PAPER_RE.search(low)) and not PAPER_SURE_RE.search(low)
+
+
 def papers(text: str) -> set[str]:
     """Бумага или напоминание, о которых просят прямо: вопрос рядом («…сколько сейчас денег на счёте») их не отменяет."""
     from apps.agent.core import intent, wishes
 
     low = spoken(text)
     known = intent.allowed_drafts(text) | wishes.wished(text)
+    if info_not_paper(low):
+        known = known - {"create_certificate_request"}
     return {op for op, rx in NEEDS_PAPER.items() if op in known and rx.search(low)}
 
 
@@ -121,6 +141,8 @@ def both(text: str, read_name: str, drafts: set[str]) -> bool:
     """В реплике и прямая просьба о документе, и вопрос: чтение не отменяет просьбы («переведи 90 себе, и мои реквизиты»)."""
     from apps.agent.core import intent
 
+    if info_not_paper(spoken(text)):
+        drafts = drafts - {"create_certificate_request"}
     if any(op in drafts and rx.search(spoken(text)) for op, rx in NEEDS_PAPER.items()):
         return True
     plain = intent.draft_asked_plainly(text) & drafts
@@ -217,6 +239,12 @@ SINGLE_RE = re.compile(r"^(?:Хватит и на «|На «[^»]+» \()")
 SENTENCE_RE = re.compile(r"(?<=[а-яёA-Za-z»)\d%]{2}[.!?])\s+(?=[А-ЯЁ«])")  # «г. Минска» — не конец фразы
 
 
+ENOUGH_TAX_RE = re.compile(
+    r"(?<![а-я])(?:хватит|хватает|хопиць|останется)\s+(?:(?:ли|мне|потом|после|этого|тогда|денег|и|еще|затем)\s+){0,5}на\s+(?:\S+\s+){0,2}?"
+    r"(?:подоходн|падаходн|налог|падатк|падатак|взнос|узнос|фсзн)"
+)
+
+
 def _short(doc: Any) -> str:
     """«№ 170 — 50,00 BYN, ИП Ковалёв Сергей Михайлович»: документ одной строкой."""
     who = doc.payee.name if doc.payee is not None else doc.title or texts.t_or(f"doc_kinds.{doc.type}", texts.t("doc_kinds.other"))
@@ -306,6 +334,13 @@ def _room(line: str, heads: list[str]) -> tuple[str, list[str]]:
     return f"{said[0]} {said[-1]}", [" ".join(said[1:-1])]
 
 
+def _term_named(text: str) -> bool:
+    """Человек назвал срок прогноза: «до конца месяца», «в декабре»."""
+    from apps.agent.tools.wave2.forecast import SAID_TERM_RE
+
+    return bool(SAID_TERM_RE.search(spoken(text)))
+
+
 async def finish(orch: Orchestrator, run: Run) -> None:
     """После хода: вопросы этой же реплики, на которые ещё не ответили, — чтением. Вопрос, ошибка, отказ — не трогаем."""
     if run.error is not None or run.refusal is not None or run.clarification is not None or run.gave_up:
@@ -326,6 +361,16 @@ async def finish(orch: Orchestrator, run: Run) -> None:
         calls.insert(0, await _named_requisites(run, text))  # type: ignore[arg-type]
     # модель могла прочитать остаток перед платежом, но в ответе остались только строки документа: человек его не увидел
     shown = set(run.summary_block_ops) if run.drafts else done
+    if run.drafts and ENOUGH_TAX_RE.search(spoken(text)) and (said := [x for x in run.summary_lines if SINGLE_RE.match(x)]):
+        # «оплати счёт … и скажи, хватит ли потом на подоходный»: на вопрос ответил сам платёж — его строка встаёт сразу под
+        # документом, а прогноз до конца месяца рядом сказал бы «не хватит» о другом
+        run.summary_lines = [run.summary_lines[0], *said, *[x for x in run.summary_lines[1:] if x not in said]]
+        run.keep_template = True
+        calls = [c for c in calls if c.name != "forecast_balance"]
+    if "get_loan_info" in shown and not _term_named(text):
+        # «когда платёж по кредиту и хватит ли денег»: хватит ли — уже сказано про этот платёж; прогноз до конца месяца назвал бы
+        # рядом другую сумму
+        calls = [c for c in calls if c.name != "forecast_balance"]
     todo = [c for c in calls if not (COVERS.get(c.name, {c.name}) & shown) and orch.registry.get(c.name) is not None]
     if not todo or (len(calls) == 1 and not run.drafts and len(done) >= 2):
         return
