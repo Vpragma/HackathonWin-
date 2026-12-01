@@ -535,20 +535,25 @@ class BankCore:
 
     # --- контрагенты ----------------------------------------------------------------------------------------
     _docs_mark = 0  # сколько раз документы менялись: по этой метке пересобирается указатель ниже
-    _paid_mark: tuple[int, int, int] | None = None
-    _paid: dict[str, list[Document]] = {}
+    _payee_mark: tuple[int, int] | None = None
+    _payee_docs: dict[str, list[Document]] = {}
+    _payee_of: list[Document] | None = None  # список, по которому собран указатель: сам список, а не его адрес
 
     def _executed_to(self, counterparty_id: str) -> list[Document]:
-        """Исполненные документы получателя. Указатель собирается одним проходом и живёт, пока документы не изменились:
-        статистика получателя нужна у каждого документа списка, а документов в общем банке гостей — десятки тысяч."""
-        mark = (id(self.data.documents), len(self.data.documents), self._docs_mark)
-        if self._paid_mark != mark:
-            paid: dict[str, list[Document]] = {}
-            for d in self.data.documents:
-                if d.status == "EXECUTED" and d.counterparty_id:
-                    paid.setdefault(d.counterparty_id, []).append(d)
-            self._paid, self._paid_mark = paid, mark
-        return self._paid.get(counterparty_id, [])
+        """Исполненные документы получателя. Указатель только раскладывает документы по получателям — одним
+        проходом, пока документы не изменились: статистика нужна у каждого документа списка, а документов в общем
+        банке гостей — десятки тысяч. Исполнен ли документ, смотрим у самого документа каждый раз: число свежее,
+        кто бы его ни исполнил."""
+        docs = self.data.documents
+        mark = (len(docs), self._docs_mark)
+        if self._payee_of is not docs or self._payee_mark != mark:
+            rows: dict[str, list[Document]] = {}
+            for d in docs:
+                if d.counterparty_id:
+                    rows.setdefault(d.counterparty_id, []).append(d)
+            self._payee_docs, self._payee_of, self._payee_mark = rows, docs, mark
+        mine = self._payee_docs.get(counterparty_id, [])
+        return [d for d in mine if d.status == "EXECUTED" and d.counterparty_id == counterparty_id]
 
     def counterparty_stats(self, cp: Counterparty) -> dict[str, Any]:
         return self.stats_of(cp.id)

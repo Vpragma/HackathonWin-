@@ -220,6 +220,7 @@ class OpResult:
     # распознавание не уверено (карточка выделяет их, человек смотрит сам)
     file_fields: list[str] = field(default_factory=list)
     uncertain_fields: list[str] = field(default_factory=list)
+    keep_lines: int = 0  # сколько первых строк ответа остаются на виду, даже если ответ длиннее предела
     rows: list[BatchRow] = field(default_factory=list)  # строки ведомости для карточки пакета: вошло и нет, почему
 
 

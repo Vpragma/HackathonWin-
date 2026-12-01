@@ -886,7 +886,7 @@
       "question_issue_invoice": "Кому выставить счёт?",
       "question_unknown_issue_invoice": "Не нашёл «{name}» среди ваших контрагентов. Кому выставить счёт?",
       "question_unknown_reconcile_counterparty": "Не нашёл «{name}» среди ваших контрагентов. С кем сверить расчёты?",
-      "why_unknown": "Выберите своего контрагента или добавьте нового: «добавь контрагента», название, УНП и счёт.",
+      "why_unknown": "Искал в {place}. Выберите своего контрагента или добавьте нового: «добавь контрагента», название, УНП и счёт.",
       "question_reconcile_counterparty": "С кем сверить расчёты?",
       "question_get_tariffs_and_limits": "Кому платите? Назовите получателя — посчитаю.",
       "question_shown": "Кого из них вы имеете в виду?",
@@ -3606,6 +3606,11 @@
     "batch_waiting": "Ещё ждут вашей подписи {amount} ({numbers}) — они учтены.",
     "batch_waiting_rest": "Ещё ждут вашей подписи {amount} ({numbers}): если подписать и их, останется {rest}.",
     "batch_waiting_short": "Ещё ждут вашей подписи {amount} ({numbers}): если подписать и их, не хватит {rest}.",
+    "batch_already": "Второй раз не беру — уже ждут вашей подписи: {items}.",
+    "batch_already_pack_one": "счёт {invoices} в пакете № {number}",
+    "batch_already_pack_many": "счета {invoices} в пакете № {number}",
+    "batch_already_doc_one": "счёт {invoices} в документе № {number}",
+    "batch_already_doc_many": "счета {invoices} в документе № {number}",
     "batch_included": "В пакет: {counterparty} — {amount} по счёту № {invoice_number}, срок {due_date}.",
     "batch_excluded": "Не вошло: {counterparty} — {amount} по счёту № {invoice_number}: {reason}.",
     "repeat_other_sum": "Сумма другая, как вы сказали: {amount} вместо {was}.",
@@ -3643,7 +3648,7 @@
     "no_money": "не хватает денег с учётом суммы, которую вы просили оставить",
     "suspicious": "счёт помечен как подозрительный — оплачивайте только после проверки",
     "no_counterparty": "получатель не найден в справочнике",
-    "waiting": "документ на этот счёт уже ждёт вашей подписи"
+    "waiting": "документ № {number} на этот счёт уже ждёт вашей подписи"
   },
   "schedule_rules": {
     "monthly": "каждый месяц {day}-го числа",

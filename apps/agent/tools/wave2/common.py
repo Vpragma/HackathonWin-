@@ -309,8 +309,9 @@ async def _unknown(ctx: OpContext, name: str, operation: str) -> OpResult | None
         return None  # похожие в справочнике есть: «не нашёл» было бы неправдой
     ctx.labeler.register_counterparty(name)
     question = texts.t(key, name=name)
+    why = texts.t("clarify.counterparty.why_unknown", place=search_place("counterparty"))
     return OpResult(status="clarification", brief=question, clarification=Clarification(
-        topic="counterparty", question=question, reason=texts.t("clarify.counterparty.why_unknown"),
+        topic="counterparty", question=question, reason=why,
         options=await _usual(ctx, operation), operation=operation))  # fmt: skip
 
 

@@ -4009,6 +4009,7 @@ class Orchestrator:
             run.layout = _merge_views(run.layout, result.view)  # у справки — кнопка «Русский» рядом с карточкой
         if result.keep_template:
             run.keep_template = True
+        run.keep_lines = max(run.keep_lines, result.keep_lines)
         if result.summary_lines:
             lines = list(result.summary_lines)
             if result.card_lines and result.view is not None and run.request.channel == "web":
@@ -4113,6 +4114,7 @@ class Orchestrator:
             many = doc.type == fraud_batch.BATCH
             finding = guard.finding if many else guard.finding[:1].lower() + guard.finding[1:]
             result.summary_lines.insert(1, texts.t("registry.line_many" if many else "registry.line", finding=finding))
+            result.keep_lines += bool(result.keep_lines)
         card = doc.type == FRAUD_CARD
         if not card and (doc.type not in FRAUD_DOC_TYPES or doc.amount is None):
             return

@@ -124,7 +124,7 @@ def test_payments_to_different_payees_and_sums_are_not_asked_about(guest):
 
 
 # --- точный повтор (отчёт Б, п. 12; карта покрытия, п. 6) -----------------------------------------------------------------------------
-@pytest.mark.parametrize("said", ["выплати зарплату", "оплати все счета"])
+@pytest.mark.parametrize("said", ["выплати зарплату"])
 def test_salary_and_batch_twice_is_a_question(banks, said):
     g = Guest(banks, "a")
     had = g.waiting()
@@ -136,6 +136,30 @@ def test_salary_and_batch_twice_is_a_question(banks, said):
     g.send(said)
     more = g.send("да, ещё один")
     assert len(g.waiting() - had) == 2 and more["pending_actions"]
+
+
+def invoices_of(doc) -> list[str]:
+    return [i["invoice_id"] for i in doc.details["items"]]
+
+
+def test_second_batch_never_takes_the_same_invoices(banks):
+    """«Оплати все счета» ещё раз: счёт, на который документ уже ждёт подписи, второй раз не платят. Во втором пакете — только
+    другие счета, и ответ прямо говорит, какие уже в пакете № …. Платить больше нечего — документа нет, и это не «нет денег»."""
+    g = Guest(banks, "a")
+    number = {i.id: i.number for i in g.core.data.invoices}
+    seen: dict[str, str] = {}
+    for _ in range(6):
+        done = g.send("оплати все счета")
+        said = done["summary"] + ((done["error"] or {}).get("why") or "")
+        for invoice, pack in seen.items():
+            assert f"№ {number[invoice]}" in said and f"в пакете № {pack}" in said, said
+        if not done["pending_actions"]:
+            break
+        (doc,) = made(g, done)
+        fresh = invoices_of(doc)
+        assert fresh and not set(fresh) & set(seen), (fresh, seen, done["summary"])
+        seen |= {i: str(doc.number) for i in fresh}
+    assert len(set(seen.values())) >= 2 and not done["pending_actions"], (done["kind"], done["summary"], seen)
 
 
 def test_same_phrase_five_times_is_one_payment(guest):
