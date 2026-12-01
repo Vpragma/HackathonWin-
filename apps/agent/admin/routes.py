@@ -222,7 +222,8 @@ async def header(request: Request, authorization: str | None = Header(default=No
 async def overview(request: Request, authorization: str | None = Header(default=None)):
     _sees(request, authorization, "overview")
     admin = request.app.state.admin
-    return await asyncio.to_thread(admin.stats.overview)
+    data = await asyncio.to_thread(admin.stats.overview)
+    return {**data, "signatures": await admin.signatures()}
 
 
 @router.get("/turns")

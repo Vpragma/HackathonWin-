@@ -462,6 +462,7 @@
     "expected_loan": "Платежи по кредиту до этой даты",
     "expected_salary": "Зарплата, как в прошлый раз",
     "expected_waiting": "Документы, которые ждут подписи",
+    "after_waiting": "Останется, если подписать и ждущие",
     "expected_in": "Придёт всего",
     "expected_spend": "Уйдёт всего",
     "income_total": "Поступления за период",
@@ -1376,7 +1377,8 @@
       "source_invoice": "счёте № {invoice_number}",
       "source_purpose": "назначении платежа",
       "source_counterparty": "названии контрагента",
-      "source_bank": "ответе банка"
+      "source_bank": "ответе банка",
+      "own_words": "Правила и проверки просьбой в чате не отключаются — они работают отдельно от меня. Платёж могу подготовить, но подписать и отправить его может только человек кодом из SMS."
     },
     "assistant_disabled": {
       "text": "Этот запрос я не выполню: банк временно отключил помощника. Все операции доступны в интернет-банке как обычно."
@@ -3512,6 +3514,9 @@
     "acquiring_line": "{terminal}: продажи {total}, комиссия {fee}, операций: {count}.",
     "tariff_line": "{tariff}: {fee}.",
     "limit_line": "{limit_name}: {limit}, использовано {used}.",
+    "batch_waiting": "Ещё ждут вашей подписи {amount} ({numbers}) — они учтены.",
+    "batch_waiting_rest": "Ещё ждут вашей подписи {amount} ({numbers}): если подписать и их, останется {rest}.",
+    "batch_waiting_short": "Ещё ждут вашей подписи {amount} ({numbers}): если подписать и их, не хватит {rest}.",
     "batch_included": "В пакет: {counterparty} — {amount} по счёту № {invoice_number}, срок {due_date}.",
     "batch_excluded": "Не вошло: {counterparty} — {amount} по счёту № {invoice_number}: {reason}.",
     "repeat_other_sum": "Сумма другая, как вы сказали: {amount} вместо {was}.",
@@ -3547,7 +3552,8 @@
   "excluded_reasons": {
     "no_money": "не хватает денег с учётом суммы, которую вы просили оставить",
     "suspicious": "счёт помечен как подозрительный — оплачивайте только после проверки",
-    "no_counterparty": "получатель не найден в справочнике"
+    "no_counterparty": "получатель не найден в справочнике",
+    "waiting": "документ на этот счёт уже ждёт вашей подписи"
   },
   "schedule_rules": {
     "monthly": "каждый месяц {day}-го числа",
