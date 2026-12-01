@@ -92,9 +92,30 @@ class RepeatPaymentInput(OpInput):
     )
 
 
+# «сделай ещё один такой же платёж», «ещё такой же», «то же самое ещё раз» следом за карточкой — о ней, а не о прошлом платеже
+SAME_CARD_RE = re.compile(
+    r"(?:(?:пожалуйста|давай(?:те)?|ну|а|и|мне|плиз|можешь|можно|нужно|надо|нужен|хочу|теперь|тогда)[\s,]+)*"
+    r"(?:(?:сделай|подготовь|создай|оформи|отправь|проведи|заплати|оплати|повтори|зрабі|зраби)(?:те)?\s+)?"
+    r"(?:(?:мне|еще|яшчэ|один|раз|точно)\s+){0,4}"
+    r"(?:так(?:ой|ую|ое|и)\s+(?:же|жа|самы)|то\s+же\s+самое|тое\s+ж)(?:\s+(?:платеж|перевод|документ|плацеж|еще\s+раз|один|раз))*[\s.!]*"
+)
+
+
+def _same_as_card(run: Run) -> str:
+    """Номер только что подготовленного платежа, если просят ещё один такой же; иначе пусто."""
+    last, ask = run.session.last_draft_call, run.session.last_ask
+    if last is None or ask is None or not 1 <= run.turn - ask.turn <= 2 or last[2] not in ("create_payment_draft", NAME):
+        return ""
+    return str(last[1]) if SAME_CARD_RE.fullmatch(spoken(run.message).strip()) else ""
+
+
 async def route(run: Run) -> None:
     """«Повтори последний платёж» — без имени и без модели: какой платёж последний, решает дата в выписке."""
     text = run.message
+    if run.resume_call is None and not run.code_calls and (number := _same_as_card(run)):
+        run.resume_call = ToolCall(id=f"code_{run.turn}", name=NAME, arguments={"document_number": number})
+        run.allowed_drafts = {NAME}
+        return
     if run.resume_call is not None or run.code_calls or not LAST_RE.fullmatch(spoken(text).strip()):
         return
     from apps.agent.core import intent, payees

@@ -3022,6 +3022,33 @@ class Orchestrator:
                      result_brief="валюта в вызове не та, что назвал человек: заявки нет, спрашиваем")  # fmt: skip
         return True
 
+    def _currency_unsaid(self, run: Run, call: ToolCall) -> bool:
+        """Валюты человек не называл ни в этой реплике, ни раньше («купи 100» → «у меня кот на клавиатуре»), а в вызове она есть:
+        заявка не готовится — вопрос, какая валюта (карта покрытия c4)."""
+        from apps.agent.core import hypo
+
+        if (
+            run.direct is not None or run.request.option_id or run.view.attachment is not None or run.view.resolved.get("currency")
+            or str(call.id).startswith(("code_", "fix_", "resume_"))
+        ):  # fmt: skip
+            return False
+        chain = [run.root_message, *(a for _, a in run.qa), run.message, *(run.view.human_messages or [])[-6:]]
+        low = intent.spoken(" ".join(x for x in chain if x))
+        if hypo.DOLLAR_RE.search(low) or hypo.EURO_RE.search(low) or re.search(r"(?<![а-я])валют", low):
+            return False
+        names = {code: texts.t(f"plain.currency_{code.lower()}") for code in ("USD", "EUR")}
+        args = {k: v for k, v in call.arguments.items() if k in ("amount", "side", "amount_in")}
+        run.clarification = Clarification(
+            topic="ambiguous", question=texts.t("plain.which_currency"), reason=texts.t("plain.which_currency_why"), operation="",
+            options=[Option(id=f"o{i}", label=names[code].capitalize(), payload={
+                "action": "call", "operation": "create_fx_order", "args": {**args, "currency": code},
+                "match": "евро|eur" if code == "EUR" else "доллар|бакс|usd"}) for i, code in enumerate(("USD", "EUR"), start=1)],
+        )  # fmt: skip
+        run.clarify_call = None
+        run.log.emit("policy_check", "policy", tool="fx_from_user", status="warning", error_code="FX_NOT_FROM_USER",
+                     result_brief="валюту человек не называл: заявки нет, спрашиваем")  # fmt: skip
+        return True
+
     def _fx_from_user(self, run: Run, call: ToolCall) -> ToolCall:
         """Обмен валюты — по словам человека: что на что («поменяйте 100 долларов на рубли» — продажа) и в какой валюте названа
         сумма («поменять 300 рублей на доллары» — рубли, а не 300 долларов)."""
@@ -3682,7 +3709,7 @@ class Orchestrator:
             ), False
         if op.name == "create_fx_order":
             call = self._fx_from_user(run, call)
-            if self._other_currency(run, call):
+            if self._other_currency(run, call) or self._currency_unsaid(run, call):
                 return reply("clarification", {"question": run.clarification.question if run.clarification else ""}), True
         if op.name == "create_loan_repayment" and call.arguments.get("mode") == "full":
             # «погаси кредит 300, чтобы быстрее закрыть»: сумма названа — гасим её, а не весь кредит

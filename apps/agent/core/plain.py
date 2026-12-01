@@ -232,11 +232,20 @@ PLAN_GO_RE = re.compile(
 )
 
 
+PLAN_BETTER_RE = re.compile(
+    r"^(?:(?:а|ну|нет|не|ой|стоп|давай(?:те)?|лучше|пусть|тогда|хочу)[\s,]+){1,4}(?:на\s+)?(?:пакет\s+)?[«\"]?(?P<name>[а-я-]{4,20})[»\"]?[\s.!]*$"
+)
+
+
 async def _plan(orch: Orchestrator, run: Run, low: str) -> bool:
     """«перейди на тяжёлый» после заявки на пакет: сначала состояние прежней заявки. Исполнена — новая заявка сразу, не
     подписана — прежняя отменяется вместе с новой, пакета с таким именем нет — вопрос с теми, что есть."""
-    go, last = PLAN_GO_RE.match(low), run.session.last_draft_call
-    if go is None or last is None or last[2] != "change_tariff_plan":
+    last = run.session.last_draft_call
+    if last is None or last[2] != "change_tariff_plan":
+        return False
+    better = PLAN_BETTER_RE.match(low)  # «нет, лучше „Бизнес“»: без глагола — только если такой пакет у банка есть
+    go = PLAN_GO_RE.match(low) or better
+    if go is None:
         return False
     said = [w for w in re.findall(r"[А-Яа-яЁё-]{4,}", run.raw_message or run.message) if S(w) == go.group("name")]
     name = go.group("name")
@@ -245,6 +254,8 @@ async def _plan(orch: Orchestrator, run: Run, low: str) -> bool:
     except BankError:
         return False
     known = [p for p in plans if S(p.title)[:4] == name[:4]]
+    if not known and go is better:
+        return False
     if known:
         calls = await orch._correction_calls(run, {"product": known[0].title})
         if calls:

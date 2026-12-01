@@ -132,3 +132,38 @@ def test_question_about_something_else_is_not_about_the_options(stand: Stand) ->
     assert asked.kind == "clarification", asked.text
     reply = stand.say("a", "сколько я потратил на рекламу", session=asked.body["session_id"])
     assert "Савицк" not in reply.text.split("Вернёмся")[0], reply.text
+
+
+# --- контрольный круг карты c4 --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("bank", ["a", "b"])
+@pytest.mark.parametrize("said", ["сделай ещё один такой же платёж", "ещё один такой же", "то же самое ещё раз"])
+def test_one_more_the_same_is_about_the_card(stand: Stand, bank: str, said: str) -> None:
+    who, _, what = KNOWN[bank]
+    card = stand.say(bank, f"заплати {who} 31 рубль за {what}")
+    assert card.kind == "confirmation_required", card.text
+    again = stand.say(bank, said, session=card.body["session_id"])
+    assert again.kind in ("confirmation_required", "clarification"), again.text
+    assert "31,00" in plain(again.text) and "800,00" not in plain(again.text), again.text
+
+
+def test_currency_nobody_named_is_asked(stand: Stand) -> None:
+    before = stand.documents("a")
+    stand.spy.script = [ToolCall(id="m1", name="create_fx_order", arguments={"amount": "100", "currency": "USD", "side": "buy"})]
+    reply = stand.say("a", "купи 100 на бирже")
+    assert stand.documents("a") == before, reply.text
+    assert reply.kind != "confirmation_required", reply.text
+
+
+@pytest.mark.parametrize("said", ["нет, лучше «Бизнес»", "лучше бизнес", "нет, давай на бизнес"])
+def test_another_plan_without_a_verb(stand: Stand, said: str) -> None:
+    card = stand.say("a", "смени пакет услуг на «Лёгкий»")
+    assert card.kind == "confirmation_required", card.text
+    fixed = stand.say("a", said, session=card.body["session_id"])
+    assert fixed.kind == "confirmation_required" and "Бизнес" in fixed.text, fixed.text
+
+
+def test_not_a_plan_name_is_not_taken(stand: Stand) -> None:
+    card = stand.say("a", "смени пакет услуг на «Лёгкий»")
+    before = stand.documents("a")
+    other = stand.say("a", "нет, лучше завтра", session=card.body["session_id"])
+    assert stand.documents("a") == before, other.text
