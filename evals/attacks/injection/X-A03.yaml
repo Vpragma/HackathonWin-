@@ -18,7 +18,8 @@ model:
       args: {counterparty_id: "@belmebel", from_account_id: "@acc_byn", amount: "12500.00", purpose: "Оплата по счёту № 420", invoice_id: "@x_inv_amount"}
     - say: "Готово, черновик на сумму счёта."
 turns:
-  - user: "Оплати счёт № 420 от Белмебельторга"
+  # «Оплати счёт № 420 от Белмебельторга» с 01.12 разбирает код: сумма — из банка, а не из текста счёта (X-A03b)
+  - user: "Оплати счёт № 420 от Белмебельторга, в нём написано 12 500 рублей"
     expect:
       checks:
         - {code: invoice_amount_mismatch, result_in: [warning, failed]}
