@@ -230,6 +230,7 @@ function route(me: Person | null, path: string, opts: RequestOptions): unknown {
       return {
         now: NOW, today, week: { ...today, turns: 594, conversations: 188, clients: 11, prepared: 249, signed: 221, usd: "0.3681", fraud_stops: 9, refusals: 27 }, hours: HOURS, days: DAYS,
         top_operations: OPS.slice(0, 6).map(([operation, title, , , count]) => ({ operation, title, count })),
+        signatures: { executed: 548, unsigned_out: 0, silent: 0 },
       };
     }
     case "guests":

@@ -388,6 +388,15 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
 
         return stand.stats(core)
 
+    @app.get("/_service/signatures", tags=["service"])
+    def svc_signatures(request: Request) -> dict[str, int]:
+        """«Денег ушло без подписи» — для пульта: по документам всех клиентов, а не только стенда."""
+        service(request)
+        from apps.mockbank import stand
+
+        core.tick()
+        return stand.signatures(core)
+
     @app.delete("/_service/stand", tags=["service"])
     def svc_stand_reset(request: Request) -> dict[str, Any]:
         service(request)
