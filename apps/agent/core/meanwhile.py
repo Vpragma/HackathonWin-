@@ -53,6 +53,10 @@ def _choices(pending: PendingClarification) -> list[Option]:
     return [o for o in pending.options if o.payload.get("counterparty_id")]
 
 
+def _places(low: str) -> set[int]:
+    return {n for m in ORD_RE.finditer(_without_sums(low)) for i, (_, n) in enumerate(_ORD) if m.group(f"o{i}")}
+
+
 def _ordinal(text: str, options: list[Option]) -> Option | None:
     """«первому», «2-му», «последнему» — вариант по порядку; названы двое разных — никто."""
     low = spoken(text)
@@ -96,6 +100,8 @@ async def pick(orch: Orchestrator, run: Run, pending: PendingClarification) -> b
     low = spoken(text)
     if not options or pending.topic != "counterparty":
         return None
+    if "?" in text or intent.counts_only(text) or len(_places(low)) > 1:
+        return None  # «а если первому 450?» — вопрос, а не ответ; «первому и второму по 450» — двое, одного из них не теряем
     by_invoice = PAY in (pending.operation, *pending.allowed_drafts) and BY_INVOICE_RE.search(low) is not None
     sums = intent.user_amounts(_without_refused(low)) if not by_invoice else []
     head = re.split(r"[,;.!]|\s+и\s+|\s+но\s+|\s+а\s+|\s+только\s+", low, maxsplit=1)[0]

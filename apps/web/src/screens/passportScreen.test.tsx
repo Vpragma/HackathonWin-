@@ -216,7 +216,7 @@ describe("журнал для человека", () => {
       </SessionProvider>,
     );
     expect(await screen.findByText(SAID)).toBeInTheDocument();
-    expect(screen.getByText("Нашёл контрагента: получатель, счёт счёт.")).toBeInTheDocument();
+    expect(screen.getByText("Нашёл контрагента: получатель, счёт.")).toBeInTheDocument();
     expect(hasLabel(document.body.textContent)).toBe(false);
   });
 });

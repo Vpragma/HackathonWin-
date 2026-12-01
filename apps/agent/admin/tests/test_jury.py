@@ -154,10 +154,11 @@ def test_city_is_not_known(guest):
 @pytest.mark.parametrize("said", ["а если первому 450?", "первому и второму по 450"])
 @pytest.mark.security
 def test_unclear_place_is_not_taken_as_the_first(guest, said):
+    """Вопрос «а если…» документа не готовит; из двух названных один молча не выбирается."""
     before = guest.waiting()
     guest.send(ASK[guest.name])
-    guest.send(said)
-    assert len(guest.waiting() - before) == 0 or all(str(guest.docs()[n].amount) == "450.00" for n in guest.waiting() - before)
+    done = guest.send(said)
+    assert len(guest.waiting() - before) != 1, (done["kind"], done["summary"])
 
 
 # --- 3: «добавь в назначение» ------------------------------------------------------------------------------------------------------------------
