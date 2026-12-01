@@ -1518,4 +1518,5 @@
 .app4 .products .table-scroll .table__tag { display: block; width: max-content; margin: 0; }
 
 /* ссылка шапки лежит в тени соседнего листа: чернила на ней темнее, чтобы читались и там */
-.app4 .bb .bb-block__more { color: color-mix(in srgb, var(--p7-ink) 72%, var(--p7-text)); }
+.app4 .bb .bb-block__more,
+.app4 .tile .tile__more { color: color-mix(in srgb, var(--p7-ink) 72%, var(--p7-text)); }
