@@ -87,7 +87,7 @@ export function HomeSheet({ accounts, waiting, due, today, onAsk, onDraft }: Pro
       ) : (
         <Paper className="ph__lead" data-enter="true">
           <PaperHead as="h2" title={t("v7.home.account")} note={balanceTitle(main)} date={formatDate(today)} seed={main?.account.id ?? ""} />
-          {main?.balance ? <PaperAmount className="ph__amount" amount={main.balance.available} currency={main.balance.currency} /> : null}
+          {main?.balance ? <PaperAmount className="ph__amount" amount={main.balance.available} currency={main.balance.currency} name={`${t("v2.available")}: ${formatMoney(main.balance.available, main.balance.currency)}`} /> : null}
           <PaperStrip className="ph__go" onClick={() => onDraft(t("v2.action_ask.pay"))}>
             {t("v2.action.pay")}
           </PaperStrip>

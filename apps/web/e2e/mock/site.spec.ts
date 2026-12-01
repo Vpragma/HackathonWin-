@@ -35,10 +35,15 @@ test("вход на сайт читается, ничего не обрезан�
   expect(found, found.join("\n")).toEqual([]);
 });
 
-test("гость входит без пароля, видит своё имя и возвращается после закрытия вкладки", async ({ page, baseURL, context }) => {
+test("гость входит без пароля, видит своё имя и возвращается после закрытия вкладки", async ({ page, baseURL, context }, info) => {
   await open(page, baseURL!, "dark");
   await page.getByRole("button", { name: "Попробовать как гость" }).click();
-  await expect(page.getByText("Гость 12").first()).toBeVisible();
+  if (info.project.name.includes("mobile")) {
+    // вид v7: в шапке телефона — первые буквы имени, само имя — в меню профиля
+    await page.getByRole("button", { name: "Меню профиля" }).click();
+    await expect(page.getByRole("menu")).toContainText("Гость 12");
+    await page.keyboard.press("Escape");
+  } else await expect(page.getByText("Гость 12").first()).toBeVisible();
   const again = await context.newPage(); // новая вкладка: пропуск вкладки пуст, гость сохранён в браузере
   await again.goto(`${baseURL}/login?site=1`);
   await again.getByRole("button", { name: "Продолжить: Гость 12" }).click();
