@@ -287,19 +287,21 @@ const ROW = /^\s*\d{2}\.\d{2}\.\d{4}\s—|—\s(?:поступлений|спи�
 
 /**
  * Сколько строк в ответе. На телефоне продолжение списка — листом по «Показать всё»: человек нажимает, видит строки и закрывает
- * лист, под ответом остаётся ссылка. На компьютере строки обязаны быть в самом ответе.
+ * лист, под ответом остаётся ссылка; кнопки нет — короткий список весь в ленте. На компьютере строки — в самом ответе.
  */
 async function rowsOf(page: Page, turn: Locator, phone: boolean): Promise<number> {
   const seen = await turn.locator(".money-view__list li, .tx__row, .finding, table tbody tr").count();
+  if (seen || !phone) return seen;
+  const rows = async (box: Locator) => (await box.locator(".answer__summary p, .answer__summary li").allInnerTexts()).filter((line) => ROW.test(line)).length;
   const more = turn.locator(".answer__more", { hasText: /^Показать\sвс[её]/ });
-  if (seen || !phone || !(await more.count())) return seen;
+  if (!(await more.count())) return rows(turn);
   await more.first().click();
   const sheet = page.locator(".sheet__box");
   await expect(sheet, "«Показать всё» открывает лист").toBeVisible();
-  const lines = await sheet.locator(".answer__summary p, .answer__summary li").allInnerTexts();
+  const found = await rows(sheet);
   await page.keyboard.press("Escape");
   await expect(sheet, "лист закрыт: ссылка под ответом доступна").toHaveCount(0);
-  return lines.filter((line) => ROW.test(line)).length;
+  return found;
 }
 
 test.describe("А6: ссылка из ответа ведёт к тем же строкам", () => {
