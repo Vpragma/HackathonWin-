@@ -13,7 +13,7 @@ from pydantic import Field
 
 from apps.agent import texts
 from apps.agent.core.references import spoken
-from apps.agent.tools import repeats
+from apps.agent.tools import conditions, repeats
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.payee_match import is_latin, to_cyrillic
 from apps.agent.tools.periods import resolve_period
@@ -122,6 +122,30 @@ def _ask_again(ctx: OpContext, period: str, when: date, amount: Decimal, free: s
     return clarify("other", "salary_again", options, "create_salary_payment", **values)
 
 
+def _condition(ctx: OpContext, staff: list[tuple[str, str, Decimal]]) -> str:
+    """Что человек изменил в ведомости: ответ на «кому и сколько?» или слова рядом с «как в прошлый раз». Ничего — пусто."""
+    first, *answers = [line for line in (ctx.session.message or "").split("\n") if line.strip()] or [""]
+    said = answers[-1] if answers else ""
+    if said and (ctx.session.resolved.get("salary_change") or conditions.people(said, staff).changes):
+        return said.strip()
+    return conditions.tail(first)
+
+
+def _ask_condition(ctx: OpContext, cond: str, asked: conditions.Asked, staff: list[tuple[str, str, Decimal]], total: Decimal) -> OpResult:
+    """Условие учесть не можем: документа нет, человек решает — как в прошлый раз или с другими суммами."""
+    names = [name.split()[0] for _, name, _ in staff]
+    listed = ", ".join(names[:3]) if len(names) != 2 else wt("salary_change.and", first=names[0], second=names[1])
+    if len(names) > 3:
+        listed = wt("salary_change.more", names=listed, count=len(names) - 3)
+    ctx.facts.money(wlabel("salary_total"), total, step=ctx.step_id, event=ctx.gw.last_event_id, source="calc")
+    options = [
+        Option(id="o1", label=wt("clarify.salary_condition.as_before", total=money(total)), payload={"salary_plain": "yes"}),
+        Option(id="o2", label=wt("clarify.salary_condition.change"), payload={"salary_change": "yes"}),
+    ]
+    key = "salary_nobody" if asked.unknown else "salary_condition"
+    return clarify("other", key, options, "create_salary_payment", names=listed, who=asked.unknown[:1].upper() + asked.unknown[1:], words=cond, total=money(total))
+
+
 async def create_salary_payment(ctx: OpContext, args: SalaryInput) -> OpResult:
     result = OpResult()
     acc = await pick_account(ctx, args.from_account_id, Currency.BYN, "create_salary_payment", result)
@@ -158,11 +182,40 @@ async def create_salary_payment(ctx: OpContext, args: SalaryInput) -> OpResult:
     if not employees:
         return bank_error_result(BankError(BankErrorCode.NOT_FOUND, details={"entity": "employee"}))
     step = ctx.step_id
-    total = q(sum((e.salary for e in employees), Z))
+    before = q(sum((e.salary for e in employees), Z))
+    staff = [(e.id, e.name, e.salary) for e in employees]
+    pay: dict[str, Decimal] = {e.id: e.salary for e in employees}
+    changed: list[str] = []
+    cond = _condition(ctx, staff)
+    if cond and ctx.session.resolved.get("salary_plain"):
+        result.summary_lines.append(wt("salary_change.skipped", words=cond))  # «как в прошлый раз» выбрал человек
+    elif cond or ctx.session.resolved.get("salary_change"):
+        asked = conditions.people(cond, staff) if cond else conditions.Asked()
+        if ctx.session.resolved.get("salary_change") and not asked.clear and not (ctx.session.message or "").count("\n"):
+            return clarify("other", "salary_sums", [], "create_salary_payment", example=employees[0].name.split()[0])
+        if not asked.clear:
+            return _ask_condition(ctx, cond, asked, staff, before)
+        for e in employees:
+            new = asked.changes.get(e.id, e.salary)
+            if new == e.salary:
+                continue
+            key = "salary_change.out" if new is None else "salary_change.line"
+            changed.append(wt(key, employee=e.name, amount=money(new or Z), was=money(e.salary)))
+            pay[e.id] = new or Z
+        result.summary_lines += changed
+    employees = [e for e in employees if pay[e.id] > 0]
+    total = q(sum((pay[e.id] for e in employees), Z))
+    if changed:
+        ctx.facts.money(wlabel("salary_total"), before, step=step, event=ev, source="calc")
+        text = texts.t("checks.salary_changes.warning", words=" ".join(changed))
+        result.checks.append(Check(code="salary_changes", result="warning", text=text, source="policy"))
     for e in employees:
-        f = ctx.facts.money(wlabel("salary_line", employee=e.name), e.salary, step=step, event=ev)
+        f = ctx.facts.money(wlabel("salary_line", employee=e.name), pay[e.id], step=step, event=ev)
         result.fact_ids.append(f.id)
-        result.summary_lines.append(wt("steps.salary_line", employee=e.name, amount=money(e.salary)))
+        if pay[e.id] == e.salary:
+            result.summary_lines.append(wt("steps.salary_line", employee=e.name, amount=money(e.salary)))
+        else:
+            ctx.facts.money(wlabel("salary_before", employee=e.name), e.salary, step=step, event=ev)
     bal, ev_bal = await ctx.gw.tracked("get_balance", acc.id)
     await know_overdraft(ctx, acc, bal)
     if bal.available < total:
@@ -171,7 +224,7 @@ async def create_salary_payment(ctx: OpContext, args: SalaryInput) -> OpResult:
             details={"available": f"{bal.available:.2f}", "required": f"{total:.2f}", "fee": "0.00"},
         )
         return bank_error_result(err, account=acc.title)
-    items = [{"employee_id": e.id, "amount": f"{e.salary:.2f}"} for e in employees]
+    items = [{"employee_id": e.id, "amount": f"{pay[e.id]:.2f}"} for e in employees]
     draft = DocumentDraftInput(type="salary", from_account_id=acc.id, amount=total, currency=Currency.BYN,
                                details={"period": period, "items": items})  # fmt: skip
     try:
@@ -181,8 +234,9 @@ async def create_salary_payment(ctx: OpContext, args: SalaryInput) -> OpResult:
     f_cnt = ctx.facts.count(wlabel("employees_count"), len(items), step=step, event=ev)
     result.fact_ids.append(f_cnt.id)
     remaining_line(ctx, result, q(bal.available - (doc.total_debit or total)), doc=doc)
-    brief = texts.t("operations.create_salary_payment.brief", amount=money(total), count=len(items),
-                    period=month_name)  # fmt: skip
+    key = "briefs.salary_changed" if changed else ""
+    brief = wt(key, amount=money(total), count=len(items), period=month_name) if key else texts.t(
+        "operations.create_salary_payment.brief", amount=money(total), count=len(items), period=month_name)  # fmt: skip
     return document_result(ctx, result, doc, brief)
 
 
