@@ -810,4 +810,5 @@
 /* «Ждут подписи», шаг с кодом на телефоне: лист стоит по общему краю (12), слова и места кода — на 32, как и были */
 @media (min-width: 375px) and (max-width: 1023px) {
   .signq .leaf[data-coding] { --p7-pad: 20px; }
+  .signq .leaf[data-coding] .lf-band .p7-head__title { font-size: 0.875rem; white-space: nowrap; }
 }
