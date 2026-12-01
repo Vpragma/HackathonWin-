@@ -28,7 +28,7 @@ export function HomeScreen({ sections }: { sections?: ReactNode }) {
   const { obligations, invoices, loans, failed: extrasFailed } = useHomeExtras(refreshKey);
   const ready = overview.status === "ready" ? overview.data : null;
   const today = todayIso();
-  // речь — о текущем месяце, а пока операций в нём нет — о прошлом; то же правило у главной
+  // речь — о текущем месяце, а пока операций в нём мало — о прошлом; то же правило у главной
   const spoken = ready ? spokenMonth(today, ready.transactions) : null;
   const main = ready ? (ready.accounts.find((a) => a.account.is_default) ?? ready.accounts[0]) : undefined;
   // картина — за прошлый месяц и этот: одного месяца в первые его дни на рисунок не хватает

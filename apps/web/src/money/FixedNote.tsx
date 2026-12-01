@@ -23,7 +23,7 @@ function categoryName(key: string): string {
 }
 
 /**
- * «Отбор из ответа помощника: с … по …, только поступления, сумма 800,00» и кнопка «Вся выписка». Направление и слово — какие
+ * «Показано: с … по …, только поступления, сумма 800,00» и кнопка «Вся выписка». Направление и слово — какие
  * сейчас на экране: человек мог их сменить.
  */
 export function FixedNote({ preset, names, direction, word, onAll }: { preset: Preset; names: readonly Transaction[]; direction: Preset["direction"]; word: string; onAll: () => void }) {
