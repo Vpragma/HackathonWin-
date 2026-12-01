@@ -117,12 +117,19 @@ def build_services() -> list[tuple[str, int, object]]:
     from apps.registry.app import create_app as registry_app
 
     s = get_settings()
-    return [
+    services = [
         ("bank-a", s.port(PORT_BANK_A), bank_app(s)),
         ("bank-b", s.port(PORT_BANK_B), bank_b_app(s)),
         ("registry", s.port(PORT_REGISTRY), registry_app(s)),
         ("agent", s.port(PORT_AGENT), agent_app(s)),
     ]
+    from apps.common.settings import PORT_BANK_TZ
+    from apps.mockbank_tz.app import available as tz_available
+    from apps.mockbank_tz.app import create_app as bank_tz_app
+
+    if tz_available(s):  # банк из ТЗ (оболочка /tz): есть файлы организаторов — поднимаем
+        services.append(("bank-tz", s.port(PORT_BANK_TZ), bank_tz_app(s)))
+    return services
 
 
 def wait_ready(ports: list[int], timeout_s: float = 60.0) -> bool:

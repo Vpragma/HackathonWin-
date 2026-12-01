@@ -1,0 +1,210 @@
+// Запросы оболочки банка из ТЗ. Данные — только из имитации API организаторов (apps/mockbank_tz):
+//   /bank-tz/api/api/v1/…       — их семь запросов (клиент, остаток, контрагенты, документы, создать, заполнить, подписать);
+//   /bank-tz/api/internal/v1/…  — чего в их описании нет: вход выбором клиента, код подписи, «телефон», журнал действий.
+// Общую сессию интернет-банка (банки «Вежа» и «Брама») этот раздел не трогает: у него свой пропуск и своё хранилище.
+
+const BASE = "/bank-tz/api";
+const API = `${BASE}/api/v1`;
+const INTERNAL = `${BASE}/internal/v1`;
+const STORE = "tz.session.v1";
+
+export type Session = {
+  accessToken: string;
+  signToken: string;
+  phoneToken: string;
+  clientId: number;
+  userId: number;
+  name: string;
+};
+
+export type ClientRow = { id: number; name: string; type: string | null; accounts: number; documents: number };
+
+export type Client = {
+  id: number;
+  name: string;
+  unp: string;
+  branch?: { id?: number | null; bic?: string | null; nameBic?: string | null } | null;
+  type?: { id?: number | null; nameShort?: string | null; description?: string | null } | null;
+  lawAddress?: { address?: string | null; country?: string | null; region?: string | null; zip?: string | null } | null;
+  contacts?: { chiefName?: string | null; chiefPhone?: string | null } | null;
+  accounts: string[];
+};
+
+export type Counterparty = { counterparty_id: string; name: string; unp: string; account: string; bank: string; bic: string };
+
+export type Doc = {
+  id: number;
+  docType: string;
+  attributes: { enumName: string; value: string | null }[];
+  status: { id: number; name: string; businessDescription?: string | null; iconName?: string; statusColor?: string };
+  customerCreatorId: number;
+  serviceType: string;
+  isFavorite: boolean;
+};
+
+export type Action = { at: string; method: string; path: string; requestId: string; status: number; ms: number };
+export type PhoneMessage = { id: string; receivedAt: string; text: string; code: string; documentId: number };
+
+/** Отказ банка: код ответа и текст, который банк написал сам. */
+export class BankError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function loadSession(): Session | null {
+  try {
+    const raw = sessionStorage.getItem(STORE);
+    return raw ? (JSON.parse(raw) as Session) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSession(session: Session | null): void {
+  try {
+    if (session) sessionStorage.setItem(STORE, JSON.stringify(session));
+    else sessionStorage.removeItem(STORE);
+  } catch {
+    // хранилище недоступно — пропуск живёт только в памяти вкладки
+  }
+}
+
+function uuid(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
+  // запасной путь для старых браузеров: вид UUID версии 4
+  return "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
+}
+
+type Options = { token?: string; body?: unknown; idempotent?: boolean; signal?: AbortSignal };
+
+async function call<T>(method: string, url: string, options: Options = {}): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json", "X-Request-ID": uuid() };
+  if (options.token) headers.Authorization = `Bearer ${options.token}`;
+  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  if (options.idempotent) headers["X-Idempotency-Key"] = uuid();
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method,
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: options.signal,
+      credentials: "same-origin",
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
+    throw new BankError(0, "Нет связи с банком. Проверьте соединение и попробуйте ещё раз.");
+  }
+  let payload: unknown = null;
+  try {
+    payload = await res.json();
+  } catch {
+    payload = null;
+  }
+  if (!res.ok) {
+    const body = (payload ?? {}) as { message?: string; error?: { message?: string } | string };
+    const inner = typeof body.error === "object" && body.error ? body.error.message : undefined;
+    const text = inner || body.message || (res.status >= 500 ? "Банк сейчас не отвечает. Попробуйте ещё раз." : "Банк отклонил запрос.");
+    throw new BankError(res.status, text);
+  }
+  return payload as T;
+}
+
+export const bank = {
+  clients: (signal?: AbortSignal) => call<ClientRow[]>("GET", `${INTERNAL}/clients`, { signal }),
+  login: (clientId: number) => call<Session>("POST", `${INTERNAL}/login`, { body: { clientId } }),
+  client: (s: Session, signal?: AbortSignal) => call<Client>("GET", `${API}/clients/${s.clientId}`, { token: s.accessToken, signal }),
+  balance: (s: Session, account: string, signal?: AbortSignal) =>
+    call<{ accountNumber: string; balance: string; currency: { alphaCode: string } }>("GET", `${API}/accounts/${encodeURIComponent(account)}/balance`, {
+      token: s.accessToken,
+      signal,
+    }),
+  counterparties: (s: Session, signal?: AbortSignal) =>
+    call<Counterparty[]>("GET", `${API}/clients/${s.clientId}/counterparties`, { token: s.accessToken, signal }),
+  /** Все документы клиента: банк отдаёт страницами по сто. */
+  async documents(s: Session, signal?: AbortSignal): Promise<Doc[]> {
+    const all: Doc[] = [];
+    for (let offset = 0; offset < 5000; offset += 100) {
+      const part = await call<Doc[]>("GET", `${API}/clients/${s.clientId}/documents?limit=100&offset=${offset}`, { token: s.accessToken, signal });
+      all.push(...part);
+      if (part.length < 100) break;
+    }
+    return all;
+  },
+  create: (s: Session) =>
+    call<{ id: number }>("POST", `${API}/clients/${s.clientId}/documents`, {
+      token: s.accessToken,
+      idempotent: true,
+      body: { docType: "PAYDOCBY", serviceType: "MOBILE_CLIENT", customerCreatorId: s.userId },
+    }),
+  fill: (s: Session, id: number, attributes: Record<string, string | null>, isFavorite?: boolean) =>
+    call<Doc>("PATCH", `${API}/clients/${s.clientId}/documents/${id}`, {
+      token: s.accessToken,
+      body: {
+        ...(isFavorite === undefined ? {} : { isFavorite }),
+        attributes: Object.entries(attributes).map(([enumName, value]) => ({ enumName, value })),
+      },
+    }),
+  /** Одноразовый код уходит на «телефон» клиента; запрашивает его только пропуск подписи. */
+  otp: (s: Session, id: number) =>
+    call<{ challengeId: string; expiresAt: string; attemptsLeft: number }>("POST", `${INTERNAL}/clients/${s.clientId}/documents/${id}/otp`, {
+      token: s.signToken,
+      body: {},
+    }),
+  sign: (s: Session, id: number, code: string) =>
+    call<Doc>("POST", `${API}/clients/${s.clientId}/documents/${id}/sign`, {
+      token: s.signToken,
+      idempotent: true,
+      body: { signerId: s.userId, signType: "OTP_SMS", signature: code },
+    }),
+  phone: (s: Session) => call<PhoneMessage[]>("GET", `${INTERNAL}/phone/messages`, { token: s.phoneToken }),
+  actions: (s: Session, signal?: AbortSignal) => call<Action[]>("GET", `${INTERNAL}/actions`, { token: s.accessToken, signal }),
+};
+
+// --- реквизиты документа -------------------------------------------------------------------------------------------
+export const A = {
+  amount: "COMMON_COLUMNS_AMOUNT",
+  purpose: "PAYMENT_PURPOSE",
+  account: "COMMON_COLUMNS_CUSTOMER_ACCOUNT",
+  date: "COMMON_COLUMNS_DOC_DATE",
+  number: "COMMON_COLUMNS_DOC_NUMBER",
+  payee: "COMMON_COLUMNS_CONTRAGENT",
+  payeeUnp: "COMMON_COLUMNS_CONTRAGENT_IDENTIFICATION_NUMBER",
+  payeeAccount: "COMMON_COLUMNS_CONTRAGENT_ACCOUNT",
+  payeeBank: "CONTRAGENT_BANK_NAME",
+  payeeBic: "COMMON_COLUMNS_CONTRAGENT_BANK_BIC",
+  payeeCountry: "COMMON_COLUMNS_CONTRAGENT_BANK_COUNTRY_CODE",
+  urgency: "PAYMENT_URGENCY",
+  type: "PAYMENT_TYPE",
+  charges: "CHARGES_TYPE",
+  currency: "COMMON_COLUMNS_CUSTOMER_CURRENCY_CODE",
+  received: "COMMON_COLUMNS_DATE_RECEIVED",
+  executed: "COMMON_COLUMNS_DATE_EXECUTION",
+  reference: "COMMON_COLUMNS_DOC_REFERENCE",
+  payerUnp: "COMMON_COLUMNS_CUSTOMER_UNP",
+} as const;
+
+export function attr(doc: Doc, name: string): string {
+  return doc.attributes.find((a) => a.enumName === name)?.value ?? "";
+}
+
+/** Коды статусов: из описания API; «Черновик» и «Отклонен» узнаём и по названию. */
+export type StatusKind = "draft" | "ready" | "second" | "accepted" | "executed" | "rejected";
+
+export function statusKind(doc: Doc): StatusKind {
+  const name = doc.status.name.toLowerCase().replace("ё", "е");
+  if (doc.status.id === 17041 || name === "исполнен") return "executed";
+  if (doc.status.id === 17020 || name === "принят банком") return "accepted";
+  if (doc.status.id === 17015 || name.includes("вторую подпись")) return "second";
+  if (doc.status.id === 17010 || name === "готов к подписанию") return "ready";
+  if (name.startsWith("отклон")) return "rejected";
+  return "draft";
+}
+
+/** Черновик, из которого убрали все реквизиты: так в их API выглядит удалённый документ. */
+export function isCleared(doc: Doc): boolean {
+  return statusKind(doc) === "draft" && ![A.amount, A.purpose, A.account, A.payee, A.payeeAccount].some((n) => attr(doc, n));
+}

@@ -13,6 +13,8 @@ const bankUrl = process.env.HW_BANK_URL ?? process.env.HW_BANK_A_URL ?? local(0)
 const agentUrl = process.env.HW_AGENT_URL ?? local(1);
 const bankBUrl = process.env.HW_BANK_B_URL ?? local(2);
 const registryUrl = process.env.HW_REGISTRY_URL ?? local(3);
+// Банк из ТЗ хакатона (имитация API организаторов): с ним работает оболочка /tz.
+const bankTzUrl = process.env.HW_BANK_TZ_URL ?? local(4);
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -129,6 +131,7 @@ export default defineConfig(({ mode, command }) => ({
       ...agentProxy(agentUrl),
       ...bankProxy(bankBUrl, "/bank-b/api"),
       ...proxyTo("/registry/api", registryUrl),
+      ...proxyTo("/bank-tz/api", bankTzUrl),
     },
   },
   preview: {

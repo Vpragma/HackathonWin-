@@ -119,7 +119,7 @@ def test_profiles():
     with pytest.raises(ValueError):
         hwcommon.current_profile("nobody")
     ports = sorted(human.port(s) for s in hwcommon.SERVICES)
-    assert ports == [8100, 8101, 8102, 8103]  # порты человека из CLAUDE.md
+    assert ports == [8100, 8101, 8102, 8103, 8104]  # порты человека из CLAUDE.md; 8104 — банк из ТЗ (оболочка /tz)
 
 
 def test_service_env_has_addresses_and_stub():

@@ -53,6 +53,7 @@ SERVICES: tuple[Service, ...] = (
     Service("agent", "apps/agent", 1, "Помощник", "HW_AGENT_URL"),
     Service("mockbank-b", "apps/mockbank-b", 2, "Банк Б", "HW_BANK_B_URL"),
     Service("registry", "apps/registry", 3, "Реестры", "HW_REGISTRY_URL"),
+    Service("mockbank-tz", "apps/mockbank-tz", 4, "Банк из ТЗ", "HW_BANK_TZ_URL"),
 )
 
 WEB_DIR = "apps/web"

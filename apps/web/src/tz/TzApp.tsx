@@ -1,0 +1,342 @@
+// Оболочка банка из ТЗ: приложение по образцу демо-сборки организатора (work/tz/app/video/INDEX.md).
+// Название и знак — свои. Данные — из имитации API ТЗ; чего в API нет — окно «В прототипе не подключено».
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
+
+import { A, attr, bank, BankError, type Client, type ClientRow, type Counterparty, type Doc, isCleared, loadSession, saveSession, type Session } from "./api";
+import { Assistant } from "./Assistant";
+import { CreateList, PaymentForm } from "./Create";
+import { DocumentCard, Documents } from "./Documents";
+import { AccountSettings, Home, Requisites, Statement } from "./Home";
+import { About, ActionLog, BankDay, BankRequisites, Info, Products, Profile } from "./More";
+import { Dialog, Icon } from "./ui";
+import "./tz.css";
+
+export const BRAND = "Бизнес-кабинет";
+export const BRAND_NOTE = "Прототип для хакатона. Все данные вымышлены.";
+
+export type Balance = { amount: string } | { missing: true } | { failed: true };
+export type Prefs = { hidden: string[]; order: string[]; totalFirst: boolean };
+export type Account = { number: string; listed: boolean };
+
+type Tz = {
+  session: Session;
+  client: Client | null;
+  accounts: Account[];
+  balances: Record<string, Balance | undefined>;
+  docs: Doc[];
+  directory: Counterparty[];
+  state: "loading" | "ready" | "error";
+  error: string;
+  reload: () => Promise<void>;
+  logout: () => void;
+  enter: (clientId: number) => Promise<void>;
+  stub: (what?: string) => void;
+  toast: (text: string) => void;
+  openChat: () => void;
+  prefs: Prefs;
+  savePrefs: (prefs: Prefs) => void;
+};
+
+const Ctx = createContext<Tz | null>(null);
+
+export function useTz(): Tz {
+  const value = useContext(Ctx);
+  if (!value) throw new Error("useTz вне оболочки банка из ТЗ");
+  return value;
+}
+
+const NO_PREFS: Prefs = { hidden: [], order: [], totalFirst: false };
+
+function loadPrefs(clientId: number): Prefs {
+  try {
+    const raw = localStorage.getItem(`tz.prefs.${clientId}`);
+    return raw ? { ...NO_PREFS, ...(JSON.parse(raw) as Partial<Prefs>) } : NO_PREFS;
+  } catch {
+    return NO_PREFS;
+  }
+}
+
+/** Вход: выбор клиента из данных организаторов. Пароля нет — это учебный стенд на вымышленных данных. */
+function Login({ onEnter }: { onEnter: (clientId: number) => Promise<void> }) {
+  const [rows, setRows] = useState<ClientRow[] | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(0);
+  const load = useCallback(() => {
+    setError("");
+    setRows(null);
+    bank
+      .clients()
+      .then(setRows)
+      .catch((err: unknown) => setError(err instanceof BankError ? err.message : "Не удалось получить список клиентов."));
+  }, []);
+  useEffect(load, [load]);
+  const pick = async (id: number) => {
+    setBusy(id);
+    try {
+      await onEnter(id);
+    } catch (err) {
+      setError(err instanceof BankError ? err.message : "Не удалось войти.");
+    } finally {
+      setBusy(0);
+    }
+  };
+  return (
+    <div className="tz-login">
+      <div className="tz-login__brand">
+        <span className="tz-mark" aria-hidden="true">
+          <i />
+        </span>
+        <h1>{BRAND}</h1>
+        <p>{BRAND_NOTE}</p>
+      </div>
+      <section className="tz-card tz-login__list" aria-label="Выбор клиента">
+        <h2>Войти как</h2>
+        {error ? (
+          <div className="tz-login__error" role="alert">
+            <p>{error}</p>
+            <button type="button" className="tz-link" onClick={load}>
+              Обновить
+            </button>
+          </div>
+        ) : rows === null ? (
+          <p className="tz-muted">Загрузка клиентов…</p>
+        ) : (
+          rows.map((c) => (
+            <button key={c.id} type="button" className="tz-login__row" disabled={busy !== 0} onClick={() => void pick(c.id)}>
+              <span className="tz-avatar" aria-hidden="true">
+                {(c.type ?? "•").slice(0, 3)}
+              </span>
+              <span className="tz-login__name">
+                <strong>{c.name}</strong>
+                <small>
+                  № {c.id} · счетов: {c.accounts} · документов: {c.documents}
+                </small>
+              </span>
+              <Icon name="chevron" size={18} />
+            </button>
+          ))
+        )}
+      </section>
+    </div>
+  );
+}
+
+const TABS: [string, string, string][] = [
+  ["/tz", "home", "Главная"],
+  ["/tz/documents", "docs", "Документы"],
+  ["/tz/create", "plus", "Создать"],
+  ["/tz/products", "grid", "Продукты"],
+  ["/tz/info", "info", "Инфо"],
+];
+
+function BottomNav() {
+  return (
+    <nav className="tz-nav" aria-label="Разделы">
+      {TABS.map(([to, icon, title]) => (
+        <NavLink key={to} to={to} end={to === "/tz"} className={({ isActive }) => (isActive ? "is-on" : "")}>
+          <Icon name={icon} size={24} />
+          <span>{title}</span>
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+/** Экраны с нижним меню: пять разделов. Остальные экраны — второго уровня, меню на них нет (как в образце). */
+function Shell({ children, chat = false }: { children: ReactNode; chat?: boolean }) {
+  const tz = useTz();
+  return (
+    <div className="tz-screen">
+      <div className="tz-scroll">{children}</div>
+      {chat ? (
+        <button type="button" className="tz-fab" onClick={tz.openChat} aria-label="Чат с помощником">
+          <Icon name="chat" size={24} />
+        </button>
+      ) : null}
+      <BottomNav />
+    </div>
+  );
+}
+
+export default function TzApp() {
+  const [session, setSession] = useState<Session | null>(() => loadSession());
+  const [client, setClient] = useState<Client | null>(null);
+  const [balances, setBalances] = useState<Record<string, Balance | undefined>>({});
+  const [docs, setDocs] = useState<Doc[]>([]);
+  const [directory, setDirectory] = useState<Counterparty[]>([]);
+  const [state, setState] = useState<Tz["state"]>("loading");
+  const [error, setError] = useState("");
+  const [stubText, setStubText] = useState<string | null>(null);
+  const [toastText, setToastText] = useState("");
+  const [chat, setChat] = useState(false);
+  const [prefs, setPrefs] = useState<Prefs>(NO_PREFS);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const turn = useRef(0);
+
+  useEffect(() => {
+    document.title = BRAND;
+  }, []);
+
+  const logout = useCallback(() => {
+    saveSession(null);
+    setSession(null);
+    setClient(null);
+    setDocs([]);
+    setBalances({});
+    navigate("/tz", { replace: true });
+  }, [navigate]);
+
+  const load = useCallback(
+    async (s: Session) => {
+      const mine = ++turn.current;
+      setState("loading");
+      setError("");
+      try {
+        const [c, d, cp] = await Promise.all([bank.client(s), bank.documents(s), bank.counterparties(s)]);
+        if (mine !== turn.current) return;
+        setClient(c);
+        setDocs(d);
+        setDirectory(cp);
+        setState("ready");
+        // остатки — по одному запросу на счёт, как в описании API; нет остатка в данных — так и показываем
+        const numbers = accountsOf(c, d).map((a) => a.number);
+        setBalances({});
+        await Promise.all(
+          numbers.map(async (number) => {
+            let value: Balance;
+            try {
+              value = { amount: (await bank.balance(s, number)).balance };
+            } catch (err) {
+              value = err instanceof BankError && (err.status === 404 || err.status === 403) ? { missing: true } : { failed: true };
+            }
+            if (mine === turn.current) setBalances((prev) => ({ ...prev, [number]: value }));
+          }),
+        );
+      } catch (err) {
+        if (mine !== turn.current) return;
+        if (err instanceof BankError && err.status === 401) {
+          logout(); // пропуск истёк или банк перезапущен: на вход
+          return;
+        }
+        setError(err instanceof BankError ? err.message : "Не удалось получить данные банка.");
+        setState("error");
+      }
+    },
+    [logout],
+  );
+
+  useEffect(() => {
+    if (!session) return;
+    setPrefs(loadPrefs(session.clientId));
+    void load(session);
+  }, [session, load]);
+
+  const enter = useCallback(
+    async (clientId: number) => {
+      const next = await bank.login(clientId);
+      saveSession(next);
+      setClient(null);
+      setDocs([]);
+      setBalances({});
+      setSession(next);
+      navigate("/tz", { replace: true });
+    },
+    [navigate],
+  );
+
+  const toast = useCallback((text: string) => {
+    setToastText(text);
+    window.setTimeout(() => setToastText((cur) => (cur === text ? "" : cur)), 3200);
+  }, []);
+
+  const value = useMemo<Tz | null>(() => {
+    if (!session) return null;
+    return {
+      session,
+      client,
+      accounts: client ? accountsOf(client, docs) : [],
+      balances,
+      docs: docs.filter((d) => !isCleared(d)),
+      directory,
+      state,
+      error,
+      reload: () => load(session),
+      logout,
+      enter,
+      stub: (what) => setStubText(what ?? ""),
+      toast,
+      openChat: () => setChat(true),
+      prefs,
+      savePrefs: (next) => {
+        setPrefs(next);
+        try {
+          localStorage.setItem(`tz.prefs.${session.clientId}`, JSON.stringify(next));
+        } catch {
+          // настройки останутся до закрытия вкладки
+        }
+      },
+    };
+  }, [session, client, docs, balances, directory, state, error, load, logout, enter, toast, prefs]);
+
+  if (!session || !value) {
+    return (
+      <div className="tz-app">
+        <div className="tz-frame">
+          <Login onEnter={enter} />
+        </div>
+      </div>
+    );
+  }
+  return (
+    <Ctx.Provider value={value}>
+      <div className="tz-app" data-path={location.pathname}>
+        <div className="tz-frame">
+          <Routes>
+            <Route index element={<Shell chat><Home /></Shell>} />
+            <Route path="requisites/:account" element={<Requisites />} />
+            <Route path="statement/:account" element={<Statement />} />
+            <Route path="accounts" element={<AccountSettings />} />
+            <Route path="documents" element={<Shell><Documents /></Shell>} />
+            <Route path="documents/:id" element={<DocumentCard />} />
+            <Route path="create" element={<Shell><CreateList /></Shell>} />
+            <Route path="create/payment" element={<PaymentForm />} />
+            <Route path="products" element={<Shell><Products /></Shell>} />
+            <Route path="info" element={<Shell><Info /></Shell>} />
+            <Route path="profile" element={<Profile />} />
+            <Route path="actions" element={<ActionLog />} />
+            <Route path="bank" element={<BankRequisites />} />
+            <Route path="bank-day" element={<BankDay />} />
+            <Route path="about" element={<About />} />
+            <Route path="*" element={<Navigate to="/tz" replace />} />
+          </Routes>
+          {chat ? <Assistant onClose={() => setChat(false)} /> : null}
+          {stubText !== null ? (
+            <Dialog
+              title="В прототипе не подключено"
+              text={stubText || "Этот раздел есть в приложении-образце, но в прототипе он не подключён: в API банка для него нет данных."}
+              onClose={() => setStubText(null)}
+            />
+          ) : null}
+          {toastText ? (
+            <div className="tz-toast" role="status">
+              {toastText}
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </Ctx.Provider>
+  );
+}
+
+/** Счета клиента: из его карточки и — с пометкой — те, с которых шли платежи, но в карточке их нет. */
+export function accountsOf(client: Client, docs: Doc[]): Account[] {
+  const listed = (client.accounts ?? []).filter(Boolean);
+  const used: string[] = [];
+  for (const d of docs) {
+    const number = attr(d, A.account);
+    if (number && !listed.includes(number) && !used.includes(number)) used.push(number);
+  }
+  return [...listed.map((number) => ({ number, listed: true })), ...used.map((number) => ({ number, listed: false }))];
+}

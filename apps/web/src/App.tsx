@@ -23,6 +23,8 @@ import { useSite } from "./site/useSite";
 const AdminApp = lazy(() => import("./admin/AdminApp"));
 /** «Два банка — один помощник»: свои входы в оба банка, в обычную сессию вкладки они не попадают. */
 const TwoBanksScreen = lazy(() => import("./twobanks/TwoBanksScreen"));
+/** Оболочка банка из ТЗ хакатона: свой вход (выбор клиента из данных организаторов) и свои экраны. */
+const TzApp = lazy(() => import("./tz/TzApp"));
 
 /** Табло стенда: дома — вошедшему в банк; на сайте по ссылке — сотруднику (проверяет сервис помощника). */
 function StandRoute() {
@@ -101,6 +103,15 @@ export function AppRoutes() {
         element={
           <Suspense fallback={null}>
             <AdminApp />
+          </Suspense>
+        }
+      />
+      {/* банк из ТЗ: приложение по образцу демо-сборки организатора, общая сессия ему не нужна */}
+      <Route
+        path="/tz/*"
+        element={
+          <Suspense fallback={null}>
+            <TzApp />
           </Suspense>
         }
       />

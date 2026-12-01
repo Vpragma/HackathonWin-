@@ -121,7 +121,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
             rid = request.headers.get("x-request-id", "")
             if rid:
                 response.headers["X-Request-ID"] = rid
+            raw = request.headers.get("authorization", "")
             bank.requests.append({
+                "clientId": str(tokens.peek(raw[7:].strip()).get("sub") or ""),
                 "at": clock.now().isoformat(timespec="milliseconds"), "method": request.method, "path": path,
                 "query": str(request.url.query), "requestId": rid, "status": response.status_code,
                 "ms": round((time.perf_counter() - started) * 1000, 1),
@@ -288,6 +290,13 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         cid, did = _int(client_id, "id"), _int(document_id, "documentId")
         same_client(claims, cid)
         return JSONResponse(bank.send_code(cid, did))
+
+    @app.get(INTERNAL + "/actions")
+    async def actions(request: Request) -> Response:
+        """Журнал действий клиента: запросы к API банка от его имени — метод, путь, X-Request-ID, код, время."""
+        claims = who(request, "read")
+        mine = [x for x in bank.requests if x.get("clientId") == str(claims["sub"]) and x["path"].startswith(API)]
+        return JSONResponse(list(reversed(mine))[:200])
 
     @app.get(INTERNAL + "/phone/messages")
     async def phone(request: Request) -> Response:

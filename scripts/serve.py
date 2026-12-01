@@ -8,6 +8,7 @@
 - /agent/api/…     → помощник   (HW_AGENT_URL,    база + 1)
 - /bank-b/api/…    → банк Б     (HW_BANK_B_URL,   база + 2)
 - /registry/api/…  → реестры    (HW_REGISTRY_URL, база + 3)
+- /bank-tz/api/…   → банк из ТЗ (HW_BANK_TZ_URL,  база + 4): имитация API организаторов для оболочки /tz
 - /admin/…         → apps/admin/dist, если админ-панель собрана отдельно
 - всё остальное    → apps/web/dist; неизвестный путь без расширения — index.html (маршруты интерфейса)
 
@@ -138,6 +139,7 @@ def upstreams(env: dict[str, str] | None = None) -> dict[str, tuple[str, str]]:
         "/agent/api": (pick(("HW_AGENT_URL",), 1), "Помощник"),
         "/bank-b/api": (pick(("HW_BANK_B_URL",), 2), "Банк Б"),
         "/registry/api": (pick(("HW_REGISTRY_URL",), 3), "Реестры"),
+        "/bank-tz/api": (pick(("HW_BANK_TZ_URL",), 4), "Банк из ТЗ"),
     }
 
 

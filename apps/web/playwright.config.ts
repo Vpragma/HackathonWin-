@@ -18,6 +18,8 @@ const agentUrl = `http://127.0.0.1:${base + 1}`;
 const bankBUrl = `http://127.0.0.1:${base + 2}`;
 // Реестры для проверки получателя (пункт 4.1): база + 3.
 const registryUrl = `http://127.0.0.1:${base + 3}`;
+// Банк из ТЗ хакатона (имитация API организаторов): база + 4. С ним работает оболочка /tz (e2e/tz).
+const bankTzUrl = `http://127.0.0.1:${base + 4}`;
 const realWebPort = base + 7;
 const mockWebPort = base + 8;
 
@@ -49,6 +51,7 @@ const services: Record<string, string> = {
   HW_BANK_B_URL: bankBUrl,
   AGENT_BANK_B_URL: bankBUrl,
   HW_REGISTRY_URL: registryUrl,
+  HW_BANK_TZ_URL: bankTzUrl,
   HW_AGENT_URL: agentUrl,
   HW_WEB_URL: `http://127.0.0.1:${realWebPort}`,
   HW_BANK_SERVICE_KEY: process.env.HW_BANK_SERVICE_KEY,
@@ -57,6 +60,8 @@ const services: Record<string, string> = {
 // Сайт одним процессом (e2e/site) поднимает сервер сам: просят только его — остальные сервисы и сборки не нужны.
 const asked = process.argv.flatMap((arg, i) => (arg === "--project" ? [process.argv[i + 1] ?? ""] : arg.startsWith("--project=") ? [arg.slice(10)] : []));
 const onlySite = asked.length > 0 && asked.every((name) => name.startsWith("site-"));
+// Оболочке банка из ТЗ нужны только её банк и сборка интерфейса: остальные сервисы не поднимаем.
+const onlyTz = asked.length > 0 && asked.every((name) => name.startsWith("tz-"));
 
 const uvicorn = (module: string, port: number) => `"${python}" -m uvicorn ${module} --host 127.0.0.1 --port ${port} --no-access-log`;
 
@@ -69,6 +74,34 @@ const lightTheme = (port: number) => ({
   cookies: [],
   origins: [{ origin: `http://127.0.0.1:${port}`, localStorage: [{ name: "veza.theme", value: "light" }] }],
 });
+
+function bankTzServer() {
+  return {
+    name: "bank-tz",
+    command: uvicorn("apps.mockbank_tz.main:app", base + 4),
+    cwd: repoRoot,
+    env: services,
+    url: `${bankTzUrl}/health`,
+    reuseExistingServer: false,
+    timeout: 120_000,
+    stdout: "ignore" as const,
+    stderr: "pipe" as const,
+  };
+}
+
+function webServer() {
+  return {
+    name: "web",
+    command: `npm run build:e2e && npm run preview:e2e -- --port ${realWebPort} --strictPort`,
+    // Пульт сбоев открыт: прокси просмотра подставляет служебный ключ в /bank/api/_service/* (Р-37).
+    env: { ...(process.env as Record<string, string>), HW_PORT_BASE: String(base), HW_BANK_URL: bankUrl, HW_BANK_B_URL: bankBUrl, HW_BANK_TZ_URL: bankTzUrl, HW_AGENT_URL: agentUrl, HW_DEMO_CONSOLE: "1" },
+    url: `http://127.0.0.1:${realWebPort}/`,
+    reuseExistingServer: false,
+    timeout: 180_000,
+    stdout: "ignore" as const,
+    stderr: "pipe" as const,
+  };
+}
 
 export default defineConfig({
   testDir: "e2e",
@@ -98,10 +131,14 @@ export default defineConfig({
     { name: "real-mobile", testDir: "e2e/real", use: { ...mobile, channel, baseURL: `http://127.0.0.1:${realWebPort}` } },
     { name: "real-wide", testDir: "e2e/real", use: { ...devices["Desktop Edge"], ...wide, channel, baseURL: `http://127.0.0.1:${realWebPort}` } },
     // Публичная сборка, как на сервере: гость, кнопки под ответами, подпись, списки, печать (круг живых проверяющих 30.11).
+    // Оболочка банка из ТЗ (e2e/tz): телефон 390 и 430, на имитации API организаторов. Каждая кнопка — живая или заглушка.
+    { name: "tz-390", testDir: "e2e/tz", timeout: 240_000, use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, channel, baseURL: `http://127.0.0.1:${realWebPort}` } },
+    { name: "tz-430", testDir: "e2e/tz", timeout: 240_000, use: { viewport: { width: 430, height: 932 }, isMobile: true, hasTouch: true, channel, baseURL: `http://127.0.0.1:${realWebPort}` } },
     { name: "site-desktop", testDir: "e2e/site", timeout: 90_000, use: { ...devices["Desktop Edge"], ...desktop, channel, actionTimeout: 15_000 } },
     { name: "site-mobile", testDir: "e2e/site", timeout: 90_000, use: { ...mobile, channel, actionTimeout: 15_000 } },
   ],
-  webServer: onlySite ? [] : [
+  webServer: onlySite ? [] : onlyTz ? [bankTzServer(), webServer()] : [
+    bankTzServer(),
     {
       name: "bank-a",
       command: uvicorn("apps.mockbank.main:app", base),
@@ -146,17 +183,7 @@ export default defineConfig({
       stdout: "ignore",
       stderr: "pipe",
     },
-    {
-      name: "web",
-      command: `npm run build:e2e && npm run preview:e2e -- --port ${realWebPort} --strictPort`,
-      // Пульт сбоев открыт: прокси просмотра подставляет служебный ключ в /bank/api/_service/* (Р-37).
-      env: { ...(process.env as Record<string, string>), HW_PORT_BASE: String(base), HW_BANK_URL: bankUrl, HW_BANK_B_URL: bankBUrl, HW_AGENT_URL: agentUrl, HW_DEMO_CONSOLE: "1" },
-      url: `http://127.0.0.1:${realWebPort}/`,
-      reuseExistingServer: false,
-      timeout: 180_000,
-      stdout: "ignore",
-      stderr: "pipe",
-    },
+    webServer(),
     {
       name: "web-mock",
       command: `npm run build:mock && npm run preview:mock -- --port ${mockWebPort} --strictPort`,
