@@ -447,12 +447,14 @@ def test_what_if_is_explained_and_nothing_is_cancelled(guest, said):
 
 # --- номер документа — не сумма (круг 3, Н4) ------------------------------------------------------------------------------------------------
 def test_change_by_number_and_cancel_of_the_same_document(guest):
-    """«измени 185 на 200 и отмени 185»: 185 становилось суммой нового платежа, отменялся третий документ."""
+    """«измени 185 на 200 и отмени 185»: 185 становилось суммой нового платежа, отменялся третий документ. С круга 4 (Б3) это
+    противоречие: ничего не меняется и не отменяется, пока человек не выберет кнопкой."""
     (n, _, _), (m, _, _) = WAITING[guest.name]
-    before = guest.cancelled()
+    before, had = guest.cancelled(), guest.waiting()
     done = guest.send(f"измени {n} на 200 и отмени {n}")
-    assert [str(d.amount) for d in made(guest, done)] == ["200.00"] and guest.cancelled() - before == {n} and m in guest.waiting(), done["summary"]
-    assert n in done["summary"]
+    assert done["kind"] == "clarification" and n in done["summary"], done["summary"]
+    assert not made(guest, done) and guest.cancelled() == before and guest.waiting() == had and m in had
+    assert [o["label"] for o in done["options"]] == ["Изменить", "Отменить"], done["options"]
 
 
 @pytest.mark.parametrize("said", ["измени в платеже 999 получателя на меня", "измени 999 на 200", "в платеже 999 измени сумму на 200", "измени платёж 999: 200", "поменяй в документе 999 назначение на аренду"])
