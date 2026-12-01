@@ -1710,6 +1710,16 @@ class Orchestrator:
         run.assumptions.append(Assumption(kind="other", text=texts.t(key, purpose=text)))
         return text
 
+    async def _own_spending(self, run: Run) -> bool:
+        """«сколько я потратил на рекламу» посреди «кому?» — о своих тратах, а не о тех, из кого выбирают (круг 4)."""
+        them = r"(?<![а-я])(?:им|ему|ей|обоим|обеим|этим|этому|перв\w+|втор\w+|последн\w+)(?![а-я])"
+        if plain.spend_category(run.message) is None or re.search(them, intent.spoken(run.message)):
+            return False
+        try:
+            return not payees.mentions(run.message, await payees.book(run))
+        except BankError:
+            return False
+
     async def _pending_answer(self, run: Run, pending: PendingClarification) -> bool | None:
         """Реплика в ответ на вопрос помощника: правка документа, вариант словами, свободный ответ. False — ход закончен."""
         if pending.reason == texts.t("plain.not_payee_why"):
@@ -1724,7 +1734,8 @@ class Orchestrator:
             if not changed:
                 self._log_user_message(run)
             return changed
-        if (meantime := await meanwhile.paid(self, run, pending) or await meanwhile.pick(self, run, pending)) is not None:
+        asked = None if await self._own_spending(run) else await meanwhile.paid(self, run, pending)
+        if (meantime := asked or await meanwhile.pick(self, run, pending)) is not None:
             if not meantime:
                 self._log_user_message(run)
             return meantime
