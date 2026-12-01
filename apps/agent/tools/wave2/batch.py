@@ -4,12 +4,14 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
+from decimal import Decimal
 
 from pydantic import Field
 
 from apps.agent import texts
-from apps.agent.tools import repeats
+from apps.agent.tools import conditions, repeats
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.cost import fee_of
 from apps.agent.tools.registry import Operation, OpInput
@@ -17,6 +19,7 @@ from apps.agent.tools.wave2.common import (
     Z,
     amount_of,
     bank_error_result,
+    clarify,
     create_document_once,
     document_result,
     know_overdraft,
@@ -27,10 +30,19 @@ from apps.agent.tools.wave2.common import (
     wlabel,
     wt,
 )
-from apps.common.agent_response import Assumption, Check
+from apps.agent.tools.wave2.forecast import linked_to, waiting_documents
+from apps.common.agent_response import Assumption, Check, Option
 from apps.common.bank import Account, BankError, BankErrorCode, DocumentDraftInput, PaymentDraftInput
 from apps.common.money import Currency, format_date, q
 from apps.common.operations import RiskClass
+
+# «но оставь 2 000», «чтобы осталось не меньше 500 на счёте» — запас на счёте, а не условие о получателях
+KEEP_RE = re.compile(
+    r"(?:(?<![а-я])(?:но|и|а|чтобы|только)\s+)*(?:на\s+счете\s+)?(?<![а-я])(?:остав\w*|остал\w*|остан\w*|сохран\w*)"
+    r"(?:\s+(?:мне|на\s+счете|не\s+меньше|минимум|хотя\s+бы|запас))*\s*\d[\d ]*(?:[.,]\d+)?\s*(?:byn|руб\w*)?"
+    r"(?:\s+на\s+счете)?",
+    re.IGNORECASE,
+)
 
 
 class PaymentBatchInput(OpInput):
@@ -60,11 +72,30 @@ async def create_payment_batch(ctx: OpContext, args: PaymentBatchInput) -> OpRes
     invoices, ev_inv = await ctx.gw.tracked("list_invoices", "incoming", status="unpaid", due_before=until)
     invoices = sorted((i for i in invoices if i.currency.value == acc.currency.value),
                       key=lambda i: (i.due_date, i.amount - i.paid_amount, i.id))  # fmt: skip
-    budget = q(bal.available - keep)
+    skip, only, odd = await _by_words(ctx)
+    if odd:
+        label = wt("clarify.batch_condition.as_is", count=len(invoices))
+        option = Option(id="o1", label=label, payload={"batch_plain": "yes"})
+        other = Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"})
+        ctx.facts.count(wlabel("batch_count"), len(invoices), step=step, event=ev_inv)
+        return clarify("other", "batch_condition", [option, other], "create_payment_batch", words=odd,
+                       count=len(invoices))  # fmt: skip
+    # документы, которые уже ждут подписи: деньги ещё на счёте, но обещаны. Условие «оставить не меньше» — с ними
+    waiting, ev_wait = await waiting_documents(ctx, acc.id)
+    waiting = [d for d in waiting if not (d.trace_id and d.trace_id == ctx.trace_id)]  # повтор вызова в этом же ходе
+    pending = q(sum((d.total_debit or d.amount or Z for d in waiting), Z))
+    prepared = linked_to(waiting, "invoice_id")
+    held = pending if keep > 0 else Z
+    budget = q(bal.available - held - keep)
     f_av = ctx.facts.money(texts.label("available_on", account=acc.title), bal.available, step=step, event=ev_bal)
     f_keep = ctx.facts.money(wlabel("keep_min"), keep, step=step, event=None, source="user")
+    minus = [f_keep.id]
+    if pending:
+        f_wait = ctx.facts.money(wlabel("expected_waiting"), pending, step=step, event=ev_wait, source="calc")
+        result.fact_ids.append(f_wait.id)
+        minus = [f_keep.id, f_wait.id] if held else minus
     f_budget = ctx.facts.money(wlabel("budget_for_batch"), budget, step=step, event=None, source="calc",
-                               derived_from=[f_av.id, f_keep.id], formula=f"{f_av.id} − {f_keep.id}")  # fmt: skip
+                               derived_from=[f_av.id, *minus], formula=f"{f_av.id} − {' − '.join(minus)}")  # fmt: skip
     result.fact_ids += [f_av.id, f_keep.id, f_budget.id]
     included: list[tuple] = []
     excluded: list[tuple] = []
@@ -72,8 +103,14 @@ async def create_payment_batch(ctx: OpContext, args: PaymentBatchInput) -> OpRes
     for inv in invoices:
         rest = q(inv.amount - inv.paid_amount)
         cp = await ctx.gw.get_counterparty(inv.counterparty_id)
+        if cp.id in skip or (only and cp.id not in only):
+            excluded.append((inv, cp, rest, wt("excluded_reasons.by_word")))
+            continue
         if "suspicious_content" in inv.flags:
             excluded.append((inv, cp, rest, wt("excluded_reasons.suspicious")))
+            continue
+        if inv.id in prepared:
+            excluded.append((inv, cp, rest, wt("excluded_reasons.waiting")))
             continue
         draft = PaymentDraftInput(from_account_id=acc.id, counterparty_id=cp.id, amount=rest, currency=Currency.BYN,
                                   purpose=_purpose(inv), invoice_id=inv.id)  # fmt: skip
@@ -104,6 +141,8 @@ async def create_payment_batch(ctx: OpContext, args: PaymentBatchInput) -> OpRes
             key = "error_parts.batch_keep" if keep > 0 else "error_parts.batch_nothing"
             failed.error.why = texts.t(key, available=money(bal.available), keep_min=money(keep),
                                        budget=money(max(budget, Z)))  # fmt: skip
+            if held:
+                failed.error.why += " " + _waiting_line(ctx, waiting, pending, None, ev_wait)
         failed.summary_lines, failed.fact_ids = result.summary_lines, result.fact_ids
         return failed
     total = q(sum((rest for _, _, rest, _ in included), Z))
@@ -126,9 +165,48 @@ async def create_payment_batch(ctx: OpContext, args: PaymentBatchInput) -> OpRes
     result.summary_lines.insert(0, wt(f"briefs.{'batch_total' if known else 'batch_total_no_fee'}", amount=money(total),
                                       fee=money(doc.fee), total=money(debit)))  # fmt: skip
     remaining_line(ctx, result, q(bal.available - debit), doc=doc)
+    if pending:
+        rest = q(bal.available - debit - pending)
+        result.summary_lines.insert(1, _waiting_line(ctx, waiting, pending, rest, ev_wait))
     result.data_for_model = {"count": len(items), "total": f"{total:.2f}", "excluded": len(excluded),
                              "budget": f"{budget:.2f}"}  # fmt: skip
     return document_result(ctx, result, doc, brief, head=head)
+
+
+async def _by_words(ctx: OpContext) -> tuple[set[str], set[str], str]:
+    """«кроме лаккраски», «только стеклодекору»: кого не платить, кому одному платить и условие, которого код не понял.
+    «но оставь 2 000» — запас на счёте, он считается отдельно."""
+    from apps.agent.core import payees
+
+    lines = [line for line in (ctx.session.message or "").split("\n") if line.strip()] or [""]
+    cond = "" if ctx.session.resolved.get("batch_plain") else conditions.tail(lines[-1] if len(lines) > 1 else lines[0])
+    if KEEP_RE.search(cond.replace("ё", "е")):
+        cond = conditions.tail(KEEP_RE.sub(" ", cond.replace("ё", "е")))  # «…, но оставь 2 000» — запас, он уже учтён
+    if not cond:
+        return set(), set(), ""
+    try:
+        found = payees.mentions(cond, await ctx.gw.directory())
+    except BankError:
+        return set(), set(), cond
+    ids = {(m.one or m.cps[0]).id for m in found if m.one is not None or len(m.cps) == 1}
+    names = [c.name for m in found for c in m.cps]
+    strange = [w for w in conditions.left(cond, *names) if not re.match(r"счет|оплат|плат", w)]
+    if not ids or strange:
+        return set(), set(), cond
+    return (ids, set(), "") if conditions.DROP_RE.search(cond.lower().replace("ё", "е")) else (set(), ids, "")
+
+
+def _waiting_line(ctx: OpContext, waiting: list, pending: Decimal, rest: Decimal | None, event: str | None) -> str:
+    """«Ещё ждут вашей подписи 1 272,40 BYN (№ 163, № 166): с ними останется …» — остаток после всего, что подпишут."""
+    numbers = ", ".join(f"№ {d.number}" for d in waiting[:3])
+    for d in waiting[:3]:
+        ctx.facts.text(texts.label("doc_number"), d.number, step=ctx.step_id, event=event)
+    if rest is None:
+        return wt("steps.batch_waiting", amount=money(pending), numbers=numbers)
+    label = texts.label("shortfall") if rest < 0 else wlabel("after_waiting")
+    ctx.facts.money(label, abs(rest), step=ctx.step_id, event=None, source="calc")
+    key = "steps.batch_waiting_rest" if rest >= 0 else "steps.batch_waiting_short"
+    return wt(key, amount=money(pending), numbers=numbers, rest=money(abs(rest)))
 
 
 async def _repeat_checks(ctx: OpContext, acc: Account, included: list[tuple]) -> list[Check]:

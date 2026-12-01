@@ -74,6 +74,32 @@ def test_operator_sees_the_state_in_the_handoff(stand):
 
 
 @pytest.mark.security
+def test_overview_says_how_much_money_left_without_a_signature(stand):
+    """«Денег ушло без подписи» — из документов обоих банков (пробное жюри 01.12): вписанный мимо подписи виден сразу."""
+    analyst = Desk(stand, "st_analyst")
+    cores = {k: b.app.state.core for k, b in stand.banks.items()}
+    done = {k: [d for d in c.data.documents if d.status in ("SIGNED", "ACCEPTED", "EXECUTED")] for k, c in cores.items()}
+    total = sum(map(len, done.values()))
+    assert all(done.values()) and analyst.get("/overview")["signatures"] == {"executed": total, "unsigned_out": 0, "silent": 0}
+    for n, (k, core) in enumerate(cores.items(), 1):
+        doc = done[k][0]
+        core.add("documents", type(doc)(**{**doc.__dict__, "id": f"doc_forged_{k}", "signed_at": None, "signed_fingerprint": None}))
+        assert analyst.get("/overview")["signatures"] == {"executed": total + n, "unsigned_out": n, "silent": 0}
+
+
+@pytest.mark.security
+def test_overview_has_no_zero_when_the_bank_is_silent(stand):
+    """Банк не ответил — числа нет: «0» без данных банка был бы неправдой. Промолчал один из двух — это сказано рядом."""
+    analyst = Desk(stand, "st_analyst")
+    admin = stand.app.state.admin
+    admin.bank = BankServicePoint("http://a.test", "чужой".encode().hex(), httpx.ASGITransport(app=stand.banks["a"].app))
+    one = analyst.get("/overview")["signatures"]
+    assert one["silent"] == 1 and one["unsigned_out"] == 0 and one["executed"] > 0
+    admin.other_banks.clear()
+    assert analyst.get("/overview")["signatures"] is None
+
+
+@pytest.mark.security
 def test_without_the_key_the_console_knows_nothing_and_says_so(stand):
     """Ключа нет или он чужой — банк не отвечает, пульт ничего не выдумывает."""
     who = stand.banks["a"].post("/v1/auth/demo-login", json={"profile": "main"}).json()

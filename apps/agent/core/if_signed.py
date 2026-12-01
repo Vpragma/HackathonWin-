@@ -110,10 +110,64 @@ def _account(doc: Document) -> str | None:
     return doc.fields.from_account_id if doc.fields is not None else doc.payer.account_id if doc.payer is not None else None
 
 
+ENOUGH_RE = re.compile(r"(?<![а-я])(?:хват(?:ит|ает|ило)|хопиць|хапае|достаточно|потян(?:у|ем))(?![а-я])")
+WAITING_RE = re.compile(
+    r"(?<![а-я])(?:жд[уе]т|ждущ\w+|ожида\w+|чака\w+|висят|лежат|осталось|остались)\s+(?:\S+\s+){0,3}?(?:под|пад)пис\w*|(?<![а-я])(?:не\s*подписан\w*|непадписан\w*)|"
+    r"(?<![а-я])на\s+(?:под|пад)пис(?:ь|и|ь?у)(?![а-я])|(?<![а-я])(?:подписать|падписаць)\s+(?:все|усе|всё)(?![а-я])"
+)
+
+
+async def _enough(run: Run, low: str) -> list[str] | None:
+    """«Всё, что ждёт подписи, — хватит ли на это денег?»: сумма документов и доступное, без прогноза до конца месяца."""
+    from apps.agent.tools.wave2.common import rest_text
+    from apps.agent.tools.wave2.forecast import OUT_TYPES
+
+    if not ENOUGH_RE.search(low) or not WAITING_RE.search(low) or NUMBER_RE.search(low):
+        return None
+    docs = [d for d in await _waiting(run) if d.type in OUT_TYPES and d.amount is not None and _account(d) is not None]
+    if not docs:
+        return [texts.t("if_signed.nothing")]
+    account = _account(docs[0])
+    docs = sorted((d for d in docs if _account(d) == account and d.currency == docs[0].currency), key=lambda d: d.created_at, reverse=True)
+    currency = docs[0].currency
+    total, bal = q(sum((_debit(d) for d in docs), Decimal("0"))), await run.gw.get_balance(account)
+    event = run.gw.last_event_id
+    run.facts.money(texts.label("total"), total, currency, step=None, event=None, source="calc")
+    run.facts.money(texts.label("available"), bal.available, currency, step=None, event=event)
+    after, overdraft = q(bal.available - total), bal.overdraft or Decimal("0")
+    values = {"total": format_money(total, currency), "available": format_money(bal.available, currency)}
+    if after < 0:
+        run.facts.money(texts.label("shortfall"), -after, currency, step=None, event=None, source="calc")
+        out = [texts.t("if_signed.waiting_short", shortfall=format_money(-after, currency), **values)]
+    else:
+        run.facts.money(texts.label("own_after" if overdraft else "balance_after"), q(after - overdraft), currency, step=None, event=None, source="calc")
+        if overdraft:
+            run.facts.money(texts.label("available_after"), after, currency, step=None, event=None, source="calc")
+        out = [texts.t("if_signed.waiting_enough", rest=rest_text(after, currency, overdraft), **values)]
+    for d in docs:
+        run.facts.text(texts.label("doc_number"), d.number, step=None, event=None)
+        run.facts.money(texts.label("total"), _debit(d), currency, step=None, event=None)
+        who = d.payee.name if d.payee is not None else d.title or texts.t_or(f"doc_kinds.{d.type}", texts.t("doc_kinds.other"))
+        out.append(texts.t("if_signed.waiting_row", doc_number=d.number, total=format_money(_debit(d), currency), who=who))
+    return out
+
+
 async def answer(orch: Orchestrator, run: Run) -> bool:
     """Ответить на вопрос «что будет, если подпишу». Не такой вопрос или документ не понятен — False, дальше обычный путь."""
     low = spoken(run.message)
-    if run.resume_call is not None or run.code_calls or not IF_RE.search(low):
+    if run.resume_call is not None or run.code_calls:
+        return False
+    try:
+        lines = await _enough(run, low)
+    except BankError:
+        lines = None
+    if lines is not None:
+        run.allowed_drafts = set()
+        run.summary_lines, run.summary_key, run.keep_template = lines, "answer", True
+        run.sources_ops = ["get_document_status", "get_balances"]
+        run.log.emit("verification", "system", result_brief="«хватит ли на всё, что ждёт подписи»: сумма документов и остаток — из банка")
+        return True
+    if not IF_RE.search(low):
         return False
     if not (ASK_RE.search(low) or "?" in run.message):
         return False

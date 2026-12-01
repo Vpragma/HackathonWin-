@@ -160,6 +160,7 @@ class SessionView:
     reference: tuple[str, str, str] | None = None
     # сумма, часть которой не названа или двояка («полторы тысячи с копейками»): операция спросит, а не угадает
     unsure_amount: Any | None = None
+    obligation_hint: str | None = None  # «…и хватит ли потом на подоходный»: «tax» или «fszn»
     # строки прошлого ответа: то, что человек видел
     shown: list[Shown] = field(default_factory=list)
     # операцию зовёт чужая программа: что отменить, она называет сама (apps/agent/tools/ops/cancel_target.py)
