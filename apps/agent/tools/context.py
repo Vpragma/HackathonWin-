@@ -181,6 +181,8 @@ class SessionView:
     gone: list[str] = field(default_factory=list)  # номера прежних документов, которые заменил новый
     # документы, которые поправка заменяет новыми: их отменяет код, а не слова просьбы, и только когда новый готов
     replacing: list[str] = field(default_factory=list)
+    # предупреждения «такой же черновик уже ждёт» и о каких документах они (apps/agent/tools/repeats.py)
+    twins: dict[str, Any] = field(default_factory=dict)
     # что банк в этом ходе не дал («invoice» — счета на оплату): платёж готовится, а проверка — «не проверено»
     unchecked: set[str] = field(default_factory=set)
 
