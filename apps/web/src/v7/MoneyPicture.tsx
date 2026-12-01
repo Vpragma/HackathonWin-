@@ -121,11 +121,12 @@ export function grades(days: DayBalance[]): Grade[] {
   const span = max - min;
   if (span < 200) return [];
   const text = (v: number) => formatMoney(`${v / 100}.00`).replace(/,\d{2}$/, "");
+  // самый крупный круглый шаг, при котором делений хотя бы два: они стоят ровно и не тесно
   for (let unit = 10 ** Math.floor(Math.log10(span)); unit >= 100; unit /= 10) {
-    for (const step of [unit, unit / 2, unit / 5].filter((s) => s >= 100 && Number.isInteger(s / 100))) {
+    for (const step of [5 * unit, 2 * unit, unit].filter((s) => Number.isInteger(s / 100))) {
       const list: number[] = [];
       for (let v = Math.ceil((min + span * 0.06) / step) * step; v <= max - span * 0.06; v += step) list.push(v || 0);
-      if (list.length >= 2) return (list.length > 3 ? [list[0], list[Math.floor(list.length / 2)], list[list.length - 1]] : list).map((v) => ({ kop: v, text: text(v) }));
+      if (list.length >= 2) return (list.length > 3 ? list.filter((_, i) => i % 2 === 0) : list).map((v) => ({ kop: v, text: text(v) }));
     }
   }
   return [];

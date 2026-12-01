@@ -109,12 +109,16 @@
   transform: translateY(50%);
 }
 .m7__grade::after { position: absolute; top: 50%; left: 100%; width: 10px; border-top: 1px solid var(--p7-text2); content: ""; }
+@media (min-width: 1024px) {
+  .m7__grade { font-size: var(--p7-13); } /* читается с проектора */
+}
 .m7__mark[data-side="start"] { transform: translateX(-12px); }
 .m7__mark[data-side="end"] { transform: translateX(calc(-100% + 12px)); }
 .m7__axis {
   position: relative;
+  box-sizing: content-box; /* слова оси стоят абсолютно: поля — сверх строки, иначе они ложатся на графы ниже */
   height: 1.4em;
-  padding: 5px var(--p7-pad) 6px;
+  padding: 5px var(--p7-pad) 5px;
   border-top: 2px solid var(--p7-ink);
   color: var(--p7-text2);
   font-size: var(--p7-13);

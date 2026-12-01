@@ -75,7 +75,9 @@ test("до первой кнопки ответа — не больше пяти
     const found = await page.locator("article.turn").last().evaluate((turn) => {
       const visible = (el: Element) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && el.getBoundingClientRect().width > 2;
       const reply = turn.querySelector(".turn__body") ?? turn;
-      const buttons = Array.from(reply.querySelectorAll<HTMLElement>(".button, .option-button, .read__all, .why__link")).filter(visible);
+      // «стоп»: над приказом стоят слова человека и строка «Почему так? · Журнал» — первая кнопка здесь первая кнопка ДЕЙСТВИЯ
+      const stop = Boolean(reply.querySelector(".fraud-stop:not([data-acknowledged])"));
+      const buttons = Array.from(reply.querySelectorAll<HTMLElement>(".button, .option-button, .read__all, .why__link")).filter(visible).filter((b) => !(stop && b.matches(".why__link")));
       const first = buttons.map((b) => b.getBoundingClientRect().top).sort((a, b) => a - b)[0] ?? Infinity;
       // строка — по перекрытию по высоте: «800,00» и мелкий «BYN» на одной строке — это одна строка, а не две
       const lines: { top: number; bottom: number }[] = [];
@@ -107,9 +109,10 @@ test("до первой кнопки ответа — не больше пяти
         const card = b.closest(".sign-card, .fraud-stop, .error-block") ?? reply;
         return b.getBoundingClientRect().width < card.getBoundingClientRect().width - 48;
       });
-      return { lines: lines.length, small, mains: main.length, narrow: narrow.map((b) => b.textContent) };
+      return { lines: lines.length, limit: stop ? 6 : 5, small, mains: main.length, narrow: narrow.map((b) => b.textContent) };
     });
-    if (found.lines > 5) bad.push(`${name}: до первой кнопки ${found.lines} строк`);
+    // единственное исключение — «стоп»: слова человека и объяснение там важнее, строк до «Отменить платёж» не больше шести
+    if (found.lines > found.limit) bad.push(`${name}: до первой кнопки ${found.lines} строк`);
     for (const b of found.small) bad.push(`${name}: кнопка «${b}» ниже 44`);
     if (found.mains > 1) bad.push(`${name}: главных кнопок ${found.mains}`);
     for (const b of found.narrow) bad.push(`${name}: «${b}» не во всю ширину`);

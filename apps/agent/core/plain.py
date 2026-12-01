@@ -395,13 +395,19 @@ CUT_WORDS = (
 ).split()
 
 
+# «сколько заплатить в фсзн и когда», «кому и за что»: вопросительное слово в конце вопроса — не обрыв
+ASK_TAIL_RE = re.compile(
+    r"(?<![а-я])(?:сколько|скока|кольки|когда|кали|кому|каму|кто|хто|какой|какая|какие|что|где|куда)(?![а-я]).*(?:\s(?:и|а)\s|,\s*)(?:когда|кали|кому|каму|что|за\s+что|на\s+что|сколько|кольки)$"
+)
+
+
 def _cut(low: str) -> bool:
     """Фраза оборвалась: последним стоит предлог («взносы в») или начало слова («все сче»)."""
     words = low.rstrip(" .…").split()
     if not 2 <= len(words) <= 8 or "?" in low:
         return False
     if DANGLING_RE.search(low) and not re.search(r"(?:что|это)\s+за$", low.rstrip(" .…")):
-        return True
+        return not ASK_TAIL_RE.search(low.rstrip(" .…"))
     last = words[-1]
     return 3 <= len(last) <= 6 and last not in CUT_WORDS and any(w.startswith(last) and len(w) - len(last) >= 2 for w in CUT_WORDS) and last not in (
         "плат", "счет", "карт", "перевод", "кредит", "налог", "взнос", "документ", "лимит", "валют"
@@ -551,6 +557,12 @@ LAST_OPS_RE = re.compile(
 )
 RECON_RE = re.compile(r"(?<![а-я])(?:сверить|сверь(?:те)?|сверим|звер[ыi]ць|сделай(?:те)?\s+сверку|провести\s+сверку)\s+(?:\S+\s+){0,3}?(?:расч[её]т|взаиморасч|платеж|перевод|разлiк|разлик)")
 SPENT_MOST_RE = re.compile(r"(?<![а-я])на\s+(?:что|што|чего)\s+(?:\S+\s+){0,6}?(?:ушло|уходит|уходят|потратил\w*|трачу|тратим|трат[яи]\w*|пошло|выдатк\w*)\s+(?:\S+\s+){0,4}?(?:больше|больш|основн|денег|деньги)")
+TAX_SUM_RE = re.compile(
+    r"(?<![а-я])(?:сколько|скока|кольки|какую\s+сумму)\s+(?:(?:мне|нам|я|надо|нужно|нада|трэба|должен|должна|сейчас|ещё|еще)\s+){0,4}(?:за|о|у)?плат(?:ить|иць)\s+"
+    r"(?:(?:в|за|по|налога|взносов)\s+){0,2}(?:фсзн|налог\w*|взнос\w*|подоходн\w*|имнс|падатк\w*)"
+)
+# «на что я стал тратить больше, чем обычно» — сравнение с обычным (тренды), а не «на что ушло больше всего»
+USUAL_RE = re.compile(r"(?<![а-я])(?:обычн\w*|звычайн\w*|раньше|прежде|раней|чем\s+(?:в\s+)?(?:прошл\w*|минул\w*|всегда)|стал[аи]?\s+(?:\S+\s+)?(?:тратить|уходить|выдаткоўваць))(?![а-я])")
 NAMED_PAYEE_RE = re.compile(r"(?:получател\w*|атрымальник\w*|для|фирм\w*|компани\w*)\s+(?P<who>(?:ООО|ОАО|ЗАО|ОДО|ЧУП|ЧТУП|УП|ИП|ЧУО)\s+[«\"]?[А-ЯЁ][\w-]+(?:[\s-][А-ЯЁ][\w-]+){0,2}[»\"]?)")
 
 
@@ -578,10 +590,13 @@ async def _clear_read(orch: Orchestrator, run: Run, low: str) -> bool:
         if not hit:
             _read(run, "reconcile_counterparty", {})  # «сверить расчёты по одному из получателей»: с кем — спросит операция
             return True
+    if TAX_SUM_RE.search(low) and not intent.user_amounts(run.message) and not run.allowed_drafts - {"create_payment_draft", "create_budget_payment"}:
+        _read(run, "list_obligations", {})  # «сколько заплатить в фсзн и когда»: календарь, а не получатель и не платёж
+        return True
     if DEBTORS_RE.search(low) and not intent.user_amounts(run.message) and not run.allowed_drafts - {"create_payment_draft"}:
         _read(run, "list_debtors", {})
         return True
-    if SPENT_MOST_RE.search(low) and not intent.user_amounts(run.message) and not run.allowed_drafts - {"create_payment_draft"}:
+    if SPENT_MOST_RE.search(low) and not USUAL_RE.search(low) and not intent.user_amounts(run.message) and not run.allowed_drafts - {"create_payment_draft"}:
         _read(run, "analyze_cashflow", {"direction": "expense", "period": _period_words(run.raw_message or run.message, orch.clock.today())})
         return True
     if LAST_OPS_RE.search(low) and not re.search(r"сколько|кольки", low) and not intent.user_amounts(run.message) and run.allowed_drafts <= {"create_payment_draft", "create_own_transfer"} and not await _one_name(run):

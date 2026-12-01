@@ -90,6 +90,15 @@ async function answers(url) {
   }
 }
 
+// Тот же `python -m apps.site`, только ждёт свои службы не минуту, а десять: на занятом компьютере за минуту не успевают.
+const LAUNCH = `
+import sys
+from apps.site import __main__ as site
+ready = site.wait_ready
+site.wait_ready = lambda ports, timeout_s=60.0: ready(ports, 600.0)
+sys.exit(site.main())
+`;
+
 const ROLES = { admin: "st_admin", security: "st_security", operator: "st_operator", analyst: "st_analyst" };
 
 /**
@@ -106,7 +115,7 @@ export async function startSite({ bankDelayMs = 300, guestsMax = 400 } = {}) {
   const secrets = Object.fromEntries(Object.keys(ROLES).map((role) => [role, randomBytes(12).toString("hex")]));
   const launch = () => {
     const log = openSync(logFile, "w");
-    const child = spawn(pythonPath(), ["-m", "apps.site"], { cwd: repoRoot, stdio: ["ignore", log, log], env });
+    const child = spawn(pythonPath(), ["-c", LAUNCH], { cwd: repoRoot, stdio: ["ignore", log, log], env });
     closeSync(log);
     return child;
   };
@@ -159,12 +168,11 @@ export async function startSite({ bankDelayMs = 300, guestsMax = 400 } = {}) {
   };
   process.once("exit", stop);
   for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1));
-  // Сайт сам сдаётся, если его службы не ответили за минуту; на занятом компьютере это бывает — тогда запускаем ещё раз.
-  const deadline = Date.now() + 480_000;
+  const deadline = Date.now() + 900_000;
   let tries = 1;
   while (!(await answers(`${url}/healthz`))) {
     const gone = child.exitCode !== null;
-    if (Date.now() > deadline || (gone && tries >= 4)) {
+    if (Date.now() > deadline || (gone && tries >= 3)) {
       stop();
       throw new Error(`сайт не поднялся (попыток ${tries}): ${logFile}`);
     }
@@ -193,7 +201,7 @@ export async function openDesk(context, site, role, section = "overview", theme 
   const token = await site.staff(role);
   const page = await context.newPage();
   await page.addInitScript((value) => sessionStorage.setItem("hw.staff.v1", value), token);
-  await page.goto(`${site.url}/admin/${section}?theme=${theme}`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${site.url}/admin/${section}?theme=${theme}`, { waitUntil: "domcontentloaded", timeout: 180_000 });
   return page;
 }
 
@@ -223,7 +231,7 @@ export async function goTo(page, to) {
 
 /** Выбрать банк и войти гостем. */
 export async function enterGuest(page, site, bank = "a", theme = "dark") {
-  await page.goto(`${site.url}/login?theme=${theme}`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${site.url}/login?theme=${theme}`, { waitUntil: "domcontentloaded", timeout: 180_000 });
   const guest = page.getByRole("button", { name: /Попробовать как гость|Новый гость/ }).first();
   await guest.waitFor({ timeout: 40_000 });
   if (bank === "b") await pickBank(page, "b");

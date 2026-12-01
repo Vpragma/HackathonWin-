@@ -540,8 +540,6 @@
   .app4 .turn.p7-turn[data-sheet]:last-of-type:has(.sign-card[data-stop-first]) :is(.past, .sign-card) { grid-column: 1 / -1; grid-row: 1; max-width: none; }
   /* «стоп» занимает обе половины до самого поля: слова под ним — слева, под листом, а не под полем помощника */
   .app4 .turn.p7-turn[data-sheet]:last-of-type:has(.sign-card[data-stop-first]) :is(.assumptions, .turn__foot, .why-details, .answer__sources, .replies) { grid-column: 1; padding-left: 28px; }
-  /* рядом с «Как это работает» справа слева место свободно: слова поднимаются к листу и видны целиком */
-  .app4 .turn.p7-turn[data-sheet]:last-of-type:has(.sign-card[data-stop-first]) .past + :is(.assumptions, .turn__foot) { margin-top: -44px; }
   @container leaf (min-width: 900px) {
     .fraud-stop:not([data-acknowledged]) { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 0 56px; }
     .fraud-stop .fraud-stop__order { font-size: 112px; }
@@ -691,7 +689,7 @@
 .fraud-stop .fraud-stop__todo { margin: 0; }
 .fraud-stop .fraud-stop__todo .fraud-stop__order { display: block; }
 .fraud-stop .fraud-stop__call { display: block; font-size: var(--p7-22); line-height: 1.22; font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }
-.fraud-stop .fraud-stop__actions .button--secondary { color: var(--p7-on-ink); font-weight: 600; }
+.fraud-stop .fraud-stop__actions .button--secondary { border: 0; color: var(--p7-on-ink); font-weight: 600; } /* рамка одна — внутренняя */
 .fraud-stop .fraud-stop__from { display: block; margin-top: 2px; font-size: var(--p7-15); color: var(--p7-text2); }
 .fraud-stop .fraud-stop__signals li { padding-left: 1.5em; text-wrap: pretty; }
 .fraud-stop .fraud-stop__title + .fraud-stop__lead { margin-top: 2px; font-size: var(--p7-15); }
@@ -787,4 +785,28 @@
 @media (min-width: 1024px) and (max-height: 860px) {
   .fraud-stop .fraud-stop__order { font-size: 72px !important; }
   .fraud-stop .fraud-stop__call { font-size: var(--p7-22); }
+}
+
+/* строка под «стопом»: одна, без второго «человека» — он стоит кнопкой */
+.app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) .turn__foot { flex-wrap: nowrap; column-gap: 8px; }
+.app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) .turn__foot .why { flex-wrap: nowrap; gap: 0 12px; }
+.app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) .turn__foot .why__link { white-space: nowrap; font-size: 0.875rem; }
+.app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) .turn__foot .rate { flex: none; width: auto; margin-left: auto; }
+.app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) .turn__foot .rate__btn:nth-child(n + 3) { display: none; }
+@media (max-width: 1023px) {
+  /* признаки уходят под поле ввода плавно: строка не режется пополам */
+  .app4:has(.conv > .turn:last-of-type .sign-card[data-stop-first]) .assistant__scroll { mask-image: linear-gradient(to top, transparent 0, transparent 6px, var(--p7-text) 42px); }
+}
+@media (max-width: 375px) {
+  .leaf .sign-card__actions .button--sign { font-size: 1.1875rem; white-space: nowrap; gap: 8px; padding-right: 58px; }
+  .leaf .sign-card__actions .button--sign > span:first-child { min-width: 0; white-space: normal; }
+  .leaf .sign-card__actions .lf-go { min-width: 0; }
+  .leaf .sign-card__prepared > .fields > .p7-cell { grid-template-columns: 66px minmax(0, 1fr); gap: 0 6px; }
+  .leaf .sign-card__prepared > .fields > .p7-cell > dt { font-size: 0.75rem; }
+  .leaf .sign-card__prepared > .fields > .fields__row--wide dd { font-size: 0.84375rem; padding-right: 12px; }
+  .leaf .sign-card__prepared > .fields > .fields__row--main dd { padding-right: 14px; gap: 0 6px; }
+  .leaf .sign-card__prepared > .fields > .fields__row--main .sign-card__acc { font-size: 0.75rem; }
+}
+@media (max-width: 1023px) {
+  .leaf[data-coding] .lf-band .p7-head__sub { text-align: right; }
 }

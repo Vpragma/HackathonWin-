@@ -650,7 +650,3 @@
 
 /* подсказки под ответом: видны целиком или не видны — обрезка рамки над полем ввода нет */
 .app4 .turn .replies[data-cut] { opacity: 0; pointer-events: none; }
-/* «стоп» на телефоне: над приказом — одна строка, «Почему так?» и «Журнал»; оценка ждёт конца дела, сотрудника зовёт кнопка */
-@media (max-width: 1023px) {
-  .app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) .turn__foot .rate { display: none; }
-}

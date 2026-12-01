@@ -140,7 +140,7 @@ test("один левый и правый край у всех экранов, �
   expect(bad, bad.join("\n")).toEqual([]);
 });
 
-test("кнопки трёх видов: залитая, тональная, текстом — одной высоты и скругления, без рамок", async ({ page, baseURL }) => {
+test("кнопки трёх видов: залитая, тональная, текстом — одной высоты и скругления; рамки нет у главной, у второстепенной — не толще волоса", async ({ page, baseURL }) => {
   test.setTimeout(120_000);
   await login(page, baseURL);
   const bad = new Set<string>();
@@ -161,7 +161,9 @@ test("кнопки трёх видов: залитая, тональная, те
     for (const b of found) {
       if (!b.kind) bad.add(`${where}: «${b.text}» — не одного из трёх видов`);
       if (b.radius !== "2px" && !(b.strip && b.radius === "0px")) bad.add(`${where}: «${b.text}» — скругление ${b.radius}`);
-      if (b.border !== "0px") bad.add(`${where}: «${b.text}» — рамка ${b.border}`);
+      // слепая проверка «Листа», п. 11: тихие действия должны выглядеть кнопками — рамка ровно 1 px; у главной рамки нет
+      const quiet = b.kind !== "button--primary" && b.kind !== "button--sign";
+      if (b.border !== "0px" && !(quiet && b.border === "1px")) bad.add(`${where}: «${b.text}» — рамка ${b.border}`);
       if (b.height < 32) bad.add(`${where}: «${b.text}» — высота ${b.height}`);
     }
   };
