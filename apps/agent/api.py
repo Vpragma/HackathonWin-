@@ -191,16 +191,19 @@ async def chat(body: ChatRequest, request: Request, authorization: str | None = 
 
 
 @router.get("/assistant/mode")
-async def assistant_mode(request: Request, authorization: str | None = Header(default=None)):
+async def assistant_mode(
+    request: Request, authorization: str | None = Header(default=None), model: str | None = None
+):
     """Чем помощник отвечает этому человеку сейчас: моделью или встроенными правилами — для честной строки на экране."""
     ident = await identify(request, authorization)
     if isinstance(ident, JSONResponse):
         return ident
     svc = request.app.state.agent
-    provider = svc.orchestrator.provider
+    bank = ident.bank or None
+    general = svc.orchestrator.provider
+    provider = svc.orchestrator.choice.provider(model, general, bank) or general  # чип: выбор этого посетителя
     exhausted = getattr(provider, "exhausted", None)
     # банк с закрытым контуром (банк из ТЗ): внешняя модель заменена правилами — и об этом строка на экране
-    bank = ident.bank or None
     provider, _swapped = contour.provider_for(svc.settings, bank, provider, svc.orchestrator.fallback)
     rules = provider.name.startswith("stub") or svc.guests.rules_only(ident) or bool(exhausted and exhausted())
     note = texts.t("guest.rules_only") if rules and svc.settings.is_public else None
@@ -209,6 +212,8 @@ async def assistant_mode(request: Request, authorization: str | None = Header(de
         out["contour"] = line  # только у банка с закрытым контуром: у остальных ответ прежний
     if (shown := contour.model_line(svc.settings, bank, provider.name, rules)) is not None:
         out["model_line"] = shown  # банк из ТЗ: строка «Модель: …» на экране — всегда
+    if options := svc.orchestrator.choice.options(model, general, bank):
+        out["models"] = options
     return out
 
 

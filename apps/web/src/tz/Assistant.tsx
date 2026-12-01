@@ -32,7 +32,8 @@ type Reply = {
   refusal?: { text?: string | null } | null;
   fraud?: { level: number; advice?: string | null; signals?: { title: string; text: string }[] } | null;
 };
-type Mode = { rules_only?: boolean; model_line?: string; contour?: string; note?: string | null };
+type ModelOption = { id: string; title: string; ready: boolean; active: boolean };
+type Mode = { rules_only?: boolean; model_line?: string; contour?: string; note?: string | null; models?: ModelOption[] };
 
 type Mine = { who: "me"; text: string; file?: string };
 type Bot = {
@@ -53,6 +54,7 @@ type Bot = {
 type Message = Mine | Bot;
 
 const AGENT = "/agent/api/v1";
+const MODEL_KEY = "tz-model"; // выбор модели этого посетителя: живёт, пока открыта вкладка
 export const WHY = "Почему ты так решил?";
 export const ACCEPTED_NOTE = "принят банком. Это ещё не исполнение: дальше проверки банка и расчёт, статус обновится на «Исполнен».";
 const NOT_CONNECTED = "Помощник сейчас не подключён к этому банку. Все операции доступны в разделах приложения.";
@@ -90,6 +92,8 @@ export function Assistant({ hidden, onClose, say }: Props) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<Mode | null>(null);
+  const [model, setModel] = useState<string>(() => sessionStorage.getItem(MODEL_KEY) ?? "");
+  const [picking, setPicking] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [fileNote, setFileNote] = useState("");
   const [signing, setSigning] = useState<Doc | null>(null);
@@ -103,13 +107,13 @@ export function Assistant({ hidden, onClose, say }: Props) {
   const voice = useVoice({ field, text, setText, blocked: busy });
 
   useEffect(() => {
-    fetch(`${AGENT}/assistant/mode`, { headers: auth, credentials: "same-origin" })
+    fetch(`${AGENT}/assistant/mode${model ? `?model=${model}` : ""}`, { headers: auth, credentials: "same-origin" })
       .then((r) => (r.ok ? r.json() : null))
       .then((m: Mode | null) => setMode(m))
       .catch(() => setMode(null));
     // строка о модели: при открытии окна и после каждого ответа (модель могли переключить в пульте)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [answers]);
+  }, [answers, model]);
   useEffect(() => {
     if (!hidden) end.current?.scrollIntoView({ block: "end" });
   }, [items, busy, hidden]);
@@ -166,6 +170,7 @@ export function Assistant({ hidden, onClose, say }: Props) {
           option_id: o.optionId,
           attachment_id: attachmentId,
           voice: dictated || undefined,
+          model: model || undefined,
         }),
       });
       if (!res.ok) {
@@ -241,6 +246,12 @@ export function Assistant({ hidden, onClose, say }: Props) {
     void send(text, { attached: file });
   };
 
+  const chooseModel = (id: string) => {
+    sessionStorage.setItem(MODEL_KEY, id);
+    setModel(id);
+    setPicking(false);
+  };
+
   const lastBot = items.reduce((at, m, i) => (m.who === "bot" ? i : at), -1);
   const line = mode?.model_line ?? mode?.contour ?? "Готовит операции, подписываете вы";
   const voiceLine = voice.supported && voice.state !== "off" && voice.state !== "stopped" ? `${t(`voice.${voice.state}`)}${voice.on ? ` ${t("voice.note")}` : ""}` : "";
@@ -256,11 +267,27 @@ export function Assistant({ hidden, onClose, say }: Props) {
           <p data-testid="tz-model-line">{line}</p>
         </div>
         <div className="tz-top__right">
+          {mode?.models ? (
+            <button type="button" className="tz-model" aria-expanded={picking} aria-label="Выбрать модель" onClick={() => setPicking((v) => !v)}>
+              {mode.models.find((m) => m.active)?.title ?? "Модель"}
+            </button>
+          ) : null}
           <button type="button" className="tz-top__btn" onClick={() => leave("/tz/actions")} aria-label="Журнал действий">
             <Icon name="list" />
           </button>
         </div>
       </header>
+      {picking && mode?.models ? (
+        <div className="tz-models" role="group" aria-label="Модель для вашего разговора">
+          {mode.models.map((m) => (
+            <button key={m.id} type="button" aria-pressed={m.active} disabled={!m.ready} onClick={() => chooseModel(m.id)}>
+              {m.title}
+              {m.ready ? null : <small>не подключена</small>}
+            </button>
+          ))}
+          <p>Выбор действует только на ваш разговор.</p>
+        </div>
+      ) : null}
       <FaultStrip />
       <div className="tz-chat__list">
         {items.length === 0 ? (

@@ -21,6 +21,15 @@ def spend_file(settings: Settings) -> Path:
     return settings.data_dir / "agent" / "llm_spend.json"
 
 
+def ca_file(settings: Settings) -> str | None | bool:
+    """Файл сертификата GigaChat: путь (относительный — от папки проекта), None — не задан, False — файла нет."""
+    raw = (settings.gigachat_ca_bundle or "").strip()
+    if not raw:
+        return None
+    path = Path(raw) if Path(raw).is_absolute() else ROOT / raw
+    return str(path) if path.is_file() else False
+
+
 def make_stub(settings: Settings, cassette_dir: Path | None = None, strict_replay: bool = False) -> LLMProvider:
     rules = StubProvider()
     if settings.stub_mode == "replay":
@@ -103,13 +112,17 @@ def _make_live(
         if key is None or not key.get_secret_value().strip():
             note("LLM_NO_KEY", "Ключа GigaChat нет, отвечает заглушка")
             return fallback
+        ca = ca_file(settings)
+        if ca is False:
+            note("LLM_NOT_CONFIGURED", "Файла сертификата GigaChat нет, отвечает заглушка")
+            return fallback
         from apps.agent.llm.gigachat import GigaChatProvider
 
         giga = GigaChatProvider(
             key,
             model=settings.gigachat_model,
             scope=settings.gigachat_scope,
-            ca_bundle=settings.gigachat_ca_bundle,
+            ca_bundle=ca or None,
             timeout_s=settings.llm_timeout_s,
         )
         ledger = SpendLedger(spend_file(settings))

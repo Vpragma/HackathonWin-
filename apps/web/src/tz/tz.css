@@ -1888,3 +1888,48 @@
 .tz-empty__art [data-stroke="line"] {
   stroke: var(--tz-art-line);
 }
+
+/* чип модели в шапке помощника: выбор действует только на разговор этого посетителя */
+.tz-chat > .tz-top {
+  grid-template-columns: 44px 1fr auto;
+}
+.tz-model {
+  align-self: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
+  background: var(--tz-c22);
+  color: var(--tz-c59);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.tz-models {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 4px 16px 12px;
+}
+.tz-models button {
+  min-height: 44px;
+  border-radius: 14px;
+  background: var(--tz-c15);
+  color: var(--tz-c4);
+  font-size: 14px;
+}
+.tz-models button[aria-pressed="true"] {
+  background: var(--tz-c22);
+  color: var(--tz-c59);
+}
+.tz-models button:disabled {
+  color: var(--tz-c5);
+}
+.tz-models small {
+  display: block;
+  font-size: 11px;
+}
+.tz-models p {
+  grid-column: 1 / -1;
+  color: var(--tz-c5);
+  font-size: 12px;
+}

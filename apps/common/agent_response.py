@@ -390,6 +390,10 @@ class ChatRequest(RequestModel):
     session_id: str | None = Field(default=None, description="Диалог. Нет — сервис заведёт новый")
     option_id: str | None = Field(default=None, description="Выбранный вариант уточнения или действия")
     channel: Channel = "web"
+    model: Literal["claude", "gigachat", "rules"] | None = Field(
+        default=None,
+        description="Модель, которую выбрал этот посетитель (чип помощника банка из ТЗ). Нет — общая, как в пульте",
+    )
     attachment_id: str | None = Field(
         default=None,
         pattern=r"^att_[0-9a-f]{16}$",

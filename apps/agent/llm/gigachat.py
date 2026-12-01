@@ -18,10 +18,12 @@
 from __future__ import annotations
 
 import json
+import ssl
 import time
 import uuid
 from typing import Any
 
+import certifi
 import httpx
 from pydantic import SecretStr
 
@@ -84,8 +86,10 @@ class GigaChatProvider(OpenAICompatProvider):
     ) -> None:
         super().__init__(api_url, model, timeout_s=timeout_s, transport=transport, name=f"gigachat:{model}")
         if ca_bundle and transport is None:
-            # сертификат Минцифры — файлом; системное хранилище остаётся запасным вариантом, проверка включена всегда
-            self._client = httpx.AsyncClient(base_url=self.base_url, verify=ca_bundle)
+            # сертификат Минцифры — файлом и только для этого клиента; проверка включена всегда
+            context = ssl.create_default_context(cafile=certifi.where())
+            context.load_verify_locations(cafile=ca_bundle)
+            self._client = httpx.AsyncClient(base_url=self.base_url, verify=context)
         self._auth_key = auth_key
         self._scope = scope
         self._auth_url = auth_url

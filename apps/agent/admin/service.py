@@ -151,12 +151,14 @@ class AdminService:
     # --- модель ------------------------------------------------------------------------------------------------
     def ready_models(self) -> list[str]:
         """Какие модели можно включить в этом запуске: настроены в `.env` и запуску разрешена настоящая модель."""
+        from apps.agent.llm.factory import ca_file
+
         s = self.settings
         out: list[str] = []
         if s.live_llm_allowed and s.has_claude_key:
             out += list(ALLOWED_CLAUDE_MODELS)
         key = s.gigachat_auth_key
-        if s.live_llm_allowed and key is not None and key.get_secret_value().strip():
+        if s.live_llm_allowed and key is not None and key.get_secret_value().strip() and ca_file(s) is not False:
             out.append("gigachat")
         if s.live_llm_allowed and (s.openai_compat_url or "").strip() and (s.openai_compat_model or "").strip():
             out.append("local")

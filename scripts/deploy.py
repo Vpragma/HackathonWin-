@@ -51,7 +51,7 @@ PARTS: tuple[tuple[str, str], ...] = (
 )
 FILES = ("apps/__init__.py", "scripts/serve.py", "conftest.py", "pyproject.toml")
 SUFFIXES = {".py", ".json", ".yaml", ".yml", ".txt", ".xsd", ".ttf", ".otf", ".woff2", ".md", ".pdf", ".png", ".jpg",
-            ".jpeg", ".csv", ".svg", ".toml", ".html"}  # fmt: skip
+            ".jpeg", ".csv", ".svg", ".toml", ".html", ".pem"}  # fmt: skip
 SKIP_DIRS = {"__pycache__", ".cache", "node_modules", "tests", "dist", "data", "logs"}
 SKIP_NAMES = {".env"}
 BIG = 3 * 1024 * 1024  # файл больше трёх мегабайт на сервере не нужен

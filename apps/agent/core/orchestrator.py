@@ -84,6 +84,7 @@ from apps.agent.gateway.names import abbreviations
 from apps.agent.llm import contour
 from apps.agent.llm.base import LLMError, LLMMessage, LLMProvider, LLMRequest, LLMResponse, ToolCall, ToolSpec
 from apps.agent.llm.budget import STAND_SPEND, estimated_usage
+from apps.agent.llm.choice import ModelChoice, kind_of
 from apps.agent.llm.stub import StubProvider
 from apps.agent.obs.journal import Journal, TraceLog, new_event_id, new_trace_id
 from apps.agent.policy import fraud as antifraud
@@ -532,6 +533,8 @@ class Orchestrator:
         self.journal = journal
         self.provider = provider
         self.fallback: LLMProvider = StubProvider()
+        self.choice = ModelChoice(settings, self.fallback, lambda p: journal.emit(
+            trace_id="system", session_id="system", user="system", **p))  # fmt: skip
         self.registry = registry
         self.connector = connector
         self.store = store
@@ -622,9 +625,13 @@ class Orchestrator:
         )
         # Контур банка (ТЗ, раздел 5): данные банка из ТЗ не уходят во внешнюю модель — отвечают правила или
         # модель внутри контура. Решает код по банку входа, а не настройка по умолчанию и не текст сообщения.
-        run.provider, swapped = contour.provider_for(self.settings, ident.bank or None, self.provider, self.fallback)
+        # Модель выбирает посетитель (чип банка из ТЗ) — только для своих реплик; контур проверяет и её.
+        chosen = self.choice.provider(getattr(req, "model", None), self.provider, ident.bank or None)
+        run.provider, swapped = contour.provider_for(
+            self.settings, ident.bank or None, chosen or self.provider, self.fallback
+        )
         if not swapped:
-            run.provider = None
+            run.provider = chosen
         else:
             log.emit("policy_check", "policy", tool="bank_contour", status="ok",
                      result_brief="контур банка закрыт: внешняя модель не вызывается, отвечают встроенные правила")  # fmt: skip
@@ -3509,13 +3516,13 @@ class Orchestrator:
         if contour.closed(self.settings, getattr(getattr(run, "ident", None), "bank", None)):
             return None  # снимок счёта — тоже данные банка: во внешнюю модель не уходит
         # обёртки (запись ответов, предохранитель) — снаружи, клиент модели — у самого внутреннего провайдера
-        chain = [self.provider]
+        chain = [getattr(run, "provider", None) or self.provider]
         while getattr(chain[-1], "inner", None) is not None and len(chain) < 5:
             chain.append(chain[-1].inner)
         inner = chain[-1]
         client, model = getattr(inner, "_client", None), getattr(inner, "model", None)
-        if client is None or not model:
-            return None
+        if client is None or not model or kind_of(inner) == "gigachat":
+            return None  # снимок читает только Claude: у GigaChat клиент другого вида
         guard = next((p for p in chain if callable(getattr(p, "exhausted", None))), None)
         if guard is not None and guard.exhausted():
             return None
