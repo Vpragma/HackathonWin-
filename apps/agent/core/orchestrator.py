@@ -1488,6 +1488,13 @@ class Orchestrator:
         if several:
             return False
         ambiguous = dialog.ambiguous_topic(run.message)
+        credits_here = "get_loan_info" not in bank_caps.absent_ops(run)
+        if ambiguous is not None and ambiguous.key == "credits" and not credits_here:
+            ambiguous = None  # кредитов в этом банке нет: выбирать не из чего, об этом скажет bank_caps
+        if credits_here and not run.allowed_drafts and dialog.own_credit(run.message):
+            run.resume_call = ToolCall(id=f"code_{run.turn}", name="get_loan_info", arguments={})
+            run.code_only = True
+            return False
         # «какие карты доступны? нужен удобный payment» — слово о платеже без суммы и получателя вопроса не отменяет
         weak = {"create_payment_draft", "create_own_transfer"} if ambiguous is not None and await expected.weak_payment(run) else set()
         if ambiguous is not None and not (run.allowed_drafts - {"order_card", "create_credit_request"} - weak):
@@ -1765,6 +1772,8 @@ class Orchestrator:
             return None  # «кому — какое назначение»: разберёт change.several_purposes, как первую реплику
         if pending.operation == "create_counterparty" and (got := missing.payee_answer(run, pending)) is not None:
             return got  # недостающие реквизиты нового получателя
+        if pending.operation == "search_transactions" and pending.topic == "reference" and (found := await missing.find_answer(self, run, pending)) is not None:
+            return found  # «Найти платёж» → «Какой?» → «800», «ковалёву», «вчера»
         op = self.registry.get(pending.operation)
         if pending.topic == "reference" and op is not None and op.risk is RiskClass.READ and "number" in op.input_model.model_fields:
             number = missing.number_answer(run.message)

@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from apps.agent import texts
@@ -19,6 +20,8 @@ from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification
 from apps.agent.tools.ops.cancel_target import option
 from apps.agent.tools.ops.payment import ALL_MONEY_RE
+from apps.agent.tools.periods import DATE_RE, resolve_period
+from apps.common.agent_response import Option
 from apps.common.bank import BankError
 
 if TYPE_CHECKING:
@@ -42,10 +45,69 @@ STRANGER_RE = re.compile(
 )
 
 
+# «Найти платёж» — подсказка первого экрана: ни суммы, ни получателя, ни дня
+FIND_PAYMENT_RE = re.compile(
+    r"^(?:(?:пожалуйста|можешь|можно|помоги|помогите|хочу|надо|нужно|мне|а)[\s,]+)*(?:найди(?:те)?|найти|поищи(?:те)?|поискать|отыщи(?:те)?|отыскать|ищу|знайсци|знайдзи(?:це)?)\s+"
+    r"(?:(?:мне|пожалуйста|какой-?(?:то|нибудь)?|один|нужный|старый|мой|свой)\s+)*(?:плат[её]ж\w*|перевод\w*|операци\w*|списани\w*|транзакци\w*|оплат\w*|плацеж\w*)(?:[\s,]+пожалуйста)?[\s.!?]*$"
+)
+FIND_DAYS = 365  # названы сумма или получатель, а день — нет: ищем за год
+
+
+def _find_payment(run: Run) -> bool:
+    run.allowed_drafts = set()
+    run.clarification = Clarification(
+        topic="reference", question=texts.t("missing.find"), reason=texts.t("missing.find_why"),
+        options=[Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"})], operation="search_transactions",
+    )  # fmt: skip
+    run.clarify_call = ToolCall(id=f"ask_{run.turn}", name="search_transactions", arguments={})
+    return True
+
+
+async def find_answer(orch: Orchestrator, run: Run, pending: Any) -> bool | None:
+    """Ответ на «какой платёж найти?»: сумма, получатель или день — ищем по ним. None — это не ответ, а другая просьба."""
+    from apps.agent.core import answers
+
+    text = run.raw_message or run.message
+    if intent.stops(text) or answers.pay_command(text) or intent.allowed_drafts(text) or answers.kind(text, "reference") is not None:
+        return None
+    today = orch.clock.today()
+    period = resolve_period(text, today)
+    amounts = [a for a in intent.user_amounts(DATE_RE.sub(" ", text)) if a > 0]
+    try:
+        named = payees.distinct(payees.mentions(text, await payees.book(run)))
+        words = re.sub(r"[^\wа-яё\s«»\"-]", " ", text).strip()
+        if not named and not amounts and not period.explicit and 0 < len(words.split()) <= 3:
+            named = [m.counterparty for m in await run.gw.search_counterparties(words) if m.score >= 0.6][:1]
+    except BankError:
+        return None
+    args: dict[str, Any] = {"direction": "debit"}
+    if period.explicit:
+        args |= {"date_from": period.date_from.isoformat(), "date_to": period.date_to.isoformat()}
+    if len(amounts) == 1:
+        args["amount"] = f"{amounts[0]:.2f}"
+    if len(named) == 1:
+        run.session.labeler.register_counterparty(named[0].name, named[0].unp, named[0].iban)
+        args["query"] = named[0].name
+    elif not amounts and not period.explicit:
+        if "?" in text or not 0 < len(words.split()) <= 3 or intent.new_request(text, free_topic=True):
+            return None
+        orch._ask_again(run, pending, "")  # «ромашке», «абракадабра»: такого получателя нет — тот же вопрос, а не общая справка
+        return False
+    if "date_from" not in args:
+        args |= {"date_from": (today - timedelta(days=FIND_DAYS)).isoformat(), "date_to": today.isoformat()}
+    run.session.pending = None
+    run.allowed_drafts, run.code_only = set(), True
+    run.resume_call = ToolCall(id=f"code_{run.turn}", name="search_transactions", arguments=args)
+    run.log.emit("clarification", "user", input={"answer": text[:120], "topic": pending.topic}, result_brief=text[:120])
+    return True
+
+
 async def fill(orch: Orchestrator, run: Run) -> bool:
     """True — вопрос задан, ход закончен. False — обычный путь (возможно, с готовым вызовом, который спросит сам)."""
     if run.code_calls or run.resume_call is not None or run.qa or run.view.attachment is not None or run.reference_span is not None:
         return False
+    if FIND_PAYMENT_RE.match(spoken(run.message).strip()):
+        return _find_payment(run)
     if await _all_money(run):
         return False
     name = expected.wanted(run) if "?" not in run.message else None
