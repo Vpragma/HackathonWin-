@@ -437,7 +437,7 @@ test("карточка обмана на телефоне — указание, 
   await expect(page.locator("button.proc").last()).toHaveText(/Остановил/);
   if (!info.project.name.includes("mobile")) return;
   // вид v7: «стоп» — плакат. Всё, что делать, и остановленный документ — до поля; признаки и «Почему так?» — следом, прокруткой
-  for (const part of [".fraud-stop__order", ".fraud-stop__lead", ".fraud-stop__paper"]) expect(await aboveField(page, part), part).toBeGreaterThanOrEqual(0);
+  for (const part of [".fraud-stop__order", ".fraud-stop__call", ".fraud-stop__paper"]) expect(await aboveField(page, part), part).toBeGreaterThanOrEqual(0);
   const cancel = page.locator(".fraud-stop").last().getByRole("button", { name: "Отменить платёж" });
   await expect(cancel).toBeInViewport({ ratio: 1 });
   expect(await aboveField(page, ".fraud-stop .button--primary"), "кнопка отмены").toBeGreaterThanOrEqual(8);
