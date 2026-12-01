@@ -455,3 +455,6 @@ html, body, .app4 {
   .app4 .side .p7-papers { display: none; }
 }
 
+
+/* «стоп»: рамка поля — светом на красном, а не чернильной */
+:root:has(.sign-card[data-stop-first]) .app4 .composer .composer__box { border-color: color-mix(in srgb, var(--p7-on) 55%, transparent); }
