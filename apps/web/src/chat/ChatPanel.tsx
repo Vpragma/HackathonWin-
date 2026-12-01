@@ -7,7 +7,7 @@ import { t, tList } from "../texts";
 import { useSession } from "../session/SessionProvider";
 import { HandoffFeed, useHandoff } from "./Feedback";
 import { DEFAULT_LIMIT, LengthNote, lengthOf } from "./limit";
-import { ReplyHint, replyTo, usedButtons, UsedButtons, type ReplyTo } from "./replyTo";
+import { ReplyHint, replyTo, SayLabelled, usedButtons, UsedButtons, type ReplyTo } from "./replyTo";
 import { TurnView } from "./TurnView";
 import { NOT_SENT, type ChatTurn } from "./useChat";
 import { useVoice } from "../voice/useVoice";
@@ -18,7 +18,7 @@ interface ChatPanelProps {
   turns: ChatTurn[];
   busy: boolean;
   /** NOT_SENT — реплика не принята: текст остаётся в поле. */
-  send: (text: string, optionId?: string, file?: File, voice?: boolean) => Promise<void> | void;
+  send: (text: string, optionId?: string, file?: File, voice?: boolean, label?: string) => Promise<void> | void;
   onBankChanged: () => void;
   suggestions?: string[];
   /** Над полем ввода, пока разговора нет: приветствие. */
@@ -166,8 +166,9 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
 
   /** Нажали кнопку с репликой, а ответ ещё идёт: реплика встаёт в поле, а не пропадает. */
   const say = useCallback(
-    (value: string) => {
-      if (send(value) === NOT_SENT) prefill(value);
+    (value: string, label?: string) => {
+      const taken = label ? send(value, undefined, undefined, undefined, label) : send(value);
+      if (taken === NOT_SENT) prefill(value);
     },
     [send, prefill],
   );
@@ -296,20 +297,22 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
             </div>
           ) : (
             turns.map((turn, i) => (
-              <UsedButtons key={turn.key} value={usedButtons(turns, i)}>
+              <SayLabelled key={turn.key} value={say}>
+              <UsedButtons value={usedButtons(turns, i)}>
               <TurnView
                 turn={turn}
                 busy={busy}
                 past={i < last}
                 withReplies={i === last && !disabled && human.state.status === "none"}
                 onChoose={choose}
-                onAsk={say}
+                onAsk={(value) => say(value)}
                 onPrefill={prefill}
                 onBankChanged={onBankChanged}
-                onRetry={(failed) => void send(failed.text, failed.optionId, undefined, failed.voice)}
+                onRetry={(failed) => void send(failed.text, failed.optionId, undefined, failed.voice, failed.label)}
                 onCallHuman={human.state.status === "none" || human.state.status === "closed" ? human.call : undefined}
               />
               </UsedButtons>
+              </SayLabelled>
             ))
           )}
           {empty ? null : <HandoffFeed chat={human} />}

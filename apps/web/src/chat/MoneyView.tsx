@@ -10,7 +10,7 @@ import "../money/statement-note.css";
 import { BarList, type BarRow } from "../money/charts";
 import { useSession } from "../session/SessionProvider";
 import type { CategoryKey } from "../format/category";
-import { useSaid } from "./replyTo";
+import { useSaid, useSayLabelled } from "./replyTo";
 
 type View = NonNullable<AgentResponse["view"]>;
 
@@ -33,6 +33,7 @@ export function MoneyView({ answer, activeFact, onFact, onAsk, disabled }: { ans
   const { api, session } = useSession();
   const [fileState, setFileState] = useState<{ busy: string | null; error: boolean; saved?: string }>({ busy: null, error: false });
   const said = useSaid();
+  const sayLabelled = useSayLabelled();
   const narrow = useNarrow();
   const view = answer.view;
   if (!isRichView(view)) return null;
@@ -122,7 +123,7 @@ export function MoneyView({ answer, activeFact, onFact, onAsk, disabled }: { ans
                   </details>
                 ) : null}
                 {item.action_label && item.action_text && onAsk ? (
-                  <button type="button" className="button button--secondary button--sm" disabled={disabled || said(item.action_text)} onClick={() => onAsk(item.action_text ?? "")}>
+                  <button type="button" className="button button--secondary button--sm" disabled={disabled || said(item.action_text)} onClick={() => (sayLabelled ? sayLabelled(item.action_text ?? "", item.action_label ?? "") : onAsk(item.action_text ?? ""))}>
                     {item.action_label}
                   </button>
                 ) : null}
