@@ -472,3 +472,19 @@ def test_digits_after_unp_are_not_a_sum(shared: Stand) -> None:
     """E-64: «ООО Ромашка, УНП 123, счёт BY00» — вопрос о реквизитах, а не общий ответ: «123» считалось суммой."""
     reply = shared.say("a", "Добавь поставщика ООО Ромашка, УНП 123, счёт BY00")
     assert reply.body["kind"] == "clarification" and "IBAN" in reply.text and "УНП" in reply.text, reply.text
+
+
+@pytest.mark.parametrize("text", ["Закрой все счета до пятницы, только 2 000 не трогай", "Аплаці ўсё да пятніцы, але пакінь 2 000", "Оплати все счета до пятницы, но 2 000 рублей не трогай",
+                                  "оплати все счета до пятницы, но не трогай 2 000", "оплати все счета до пятницы, только 2 000 оставь", "аплаці ўсе рахункі да пятніцы, але каб засталося 2 000"])
+def test_reserve_said_in_other_words_is_counted(stand: Stand, text: str) -> None:
+    """N-K15b/c: «2 000 не трогай», «пакінь 2 000» — запас на счёте: он учтён, а не «условие не понял» и не потерян."""
+    reply = stand.say("a", text)
+    assert reply.doc and reply.doc["type"] == "payment_batch", reply.text
+    facts = {f["label"]: str(f["value"]).replace(" ", " ") for f in reply.body["facts"]}
+    assert facts["Оставить на счёте"] == "2 000,00" and D(str(reply.doc["total_debit"])) <= D("1598.00"), facts
+
+
+@pytest.mark.parametrize("text", ["оплати все счета до пятницы, но Стеклодекор не трогай до 15 числа", "оплати все счета до пятницы, только самые срочные"])
+def test_not_a_reserve_is_not_counted_as_one(text: str) -> None:
+    """«Не трогай до 15 числа» — не запас 15 рублей."""
+    assert not [m for rx in (expected.KEEP_RE, *expected.KEEP_MORE_RE) for m in rx.finditer(spoken(text))], text

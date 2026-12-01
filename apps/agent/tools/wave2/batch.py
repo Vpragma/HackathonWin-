@@ -45,6 +45,17 @@ KEEP_RE = re.compile(
 )
 
 
+# «але пакінь 2 000», «только 2 000 не трогай»: то же самое — но только если запас на самом деле учтён
+_SUM = r"\d[\d ]*(?:[.,]\d+)?\s*(?:тыс\w*\s*)?(?:byn|руб\w*)?(?:\s+на\s+(?:счете|рахунку))?"
+_HANDS_OFF = r"не\s+(?:трога|трать|трати|чапа|крана)\w*"
+KEEP_TOO_RE = re.compile(
+    r"(?:(?<![а-я])(?:но|и|а|чтобы|только|але|каб|тольк[iіи])\s+)*(?:"
+    rf"(?<![а-я])(?:пак[iіи]н\w*|заста[лн]\w*|{_HANDS_OFF})(?:\s+(?:мне|на\s+счете|не\s+менш\w*))*\s*{_SUM}"
+    rf"|{_SUM}\s*(?:{_HANDS_OFF}|остав(?:ь|ьте|им|ить)|пак[iіи]н\w*))",
+    re.IGNORECASE,
+)
+
+
 class PaymentBatchInput(OpInput):
     due_before: date | None = Field(default=None, description="Оплатить счета со сроком не позже этой даты")
     period: str | None = Field(default=None, description="Словами: «до пятницы», «до конца месяца»")
@@ -72,7 +83,7 @@ async def create_payment_batch(ctx: OpContext, args: PaymentBatchInput) -> OpRes
     invoices, ev_inv = await ctx.gw.tracked("list_invoices", "incoming", status="unpaid", due_before=until)
     invoices = sorted((i for i in invoices if i.currency.value == acc.currency.value),
                       key=lambda i: (i.due_date, i.amount - i.paid_amount, i.id))  # fmt: skip
-    skip, only, odd = await _by_words(ctx)
+    skip, only, odd = await _by_words(ctx, keep)
     if odd:
         label = wt("clarify.batch_condition.as_is", count=len(invoices))
         option = Option(id="o1", label=label, payload={"batch_plain": "yes"})
@@ -184,7 +195,7 @@ async def create_payment_batch(ctx: OpContext, args: PaymentBatchInput) -> OpRes
     return result
 
 
-async def _by_words(ctx: OpContext) -> tuple[set[str], set[str], str]:
+async def _by_words(ctx: OpContext, keep: Decimal) -> tuple[set[str], set[str], str]:
     """«кроме лаккраски», «только стеклодекору»: кого не платить, кому одному платить и условие, которого код не понял.
     «но оставь 2 000» — запас на счёте, он считается отдельно."""
     from apps.agent.core import payees
@@ -193,6 +204,8 @@ async def _by_words(ctx: OpContext) -> tuple[set[str], set[str], str]:
     cond = "" if ctx.session.resolved.get("batch_plain") else conditions.tail(lines[-1] if len(lines) > 1 else lines[0])
     if KEEP_RE.search(cond.replace("ё", "е")):
         cond = conditions.tail(KEEP_RE.sub(" ", cond.replace("ё", "е")))  # «…, но оставь 2 000» — запас, он уже учтён
+    if keep > 0 and KEEP_TOO_RE.search(cond):
+        cond = conditions.tail(KEEP_TOO_RE.sub(" ", cond))
     if not cond:
         return set(), set(), ""
     try:

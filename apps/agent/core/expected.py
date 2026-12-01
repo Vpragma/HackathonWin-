@@ -49,6 +49,17 @@ KEEP_RE = re.compile(
     r"(?:остал\w*|остан\w*|оставь\w*|остав\w*|астан\w*|пакін\w*|(?<![а-я])не\s+меньше|(?<![а-я])не\s+менее|(?<![а-я])не\s+менш|минимум|хотя\s+бы|запас\w*)"
     r"[^\d.!?]{0,60}(?P<a>\d[\d\s]*(?:[.,]\d{1,2})?)"
 )
+# «только 2 000 не трогай», «2 000 оставь», «не трогай 2 000», «каб засталося 2 000» — тот же запас на счёте, но сумма
+# стоит вплотную к словам: «Стеклодекор не трогай до 15 числа» — не запас
+_KEEP_SUM = r"(?P<a>\d[\d\s]*(?:[.,]\d{1,2})?)"
+_HANDS_OFF = r"не\s+(?:трога|трать|трати|чапа|крана)\w*"
+KEEP_MORE_RE = (
+    re.compile(
+        rf"(?<![\d№.,]){_KEEP_SUM}\s*(?:тыс\w*\s*)?(?:byn|бел\w*\s+руб\w*|руб\w*)?\s*(?:на\s+сч[её]те\s+)?"
+        rf"(?:{_HANDS_OFF}|остав(?:ь|ьте|им|ить)|пакi?и?і?н\w*)"
+    ),
+    re.compile(rf"(?:{_HANDS_OFF}|заста[лн]\w*(?:\s+не\s+менш)?)\s+{_KEEP_SUM}(?!\s*(?:числ|январ|феврал|март|апрел|ма[йя]|декабр|снежн))"),
+)
 _FOREIGN = r"(?:usd|дол+ар\w*|долл\w*|долар\w*|бакс\w*|далар\w*|даляр\w*|доляр\w*|евро|еуро|еура|eur|валют\w*|зелен\w*)"
 _ROUBLES = r"(?:рубл\w*|рубел\w*|руб(?![а-я])|byn|белорус\w*|беларус\w*|бел(?:ки|ок|ы)(?![а-я])|бун\w*)"
 _FX_NUM = r"(?:\d[\d\s.,]*\s*)?"
@@ -560,7 +571,7 @@ def batch_period(text: str) -> str:
 async def batch(run: Run) -> dict[str, Any] | None:
     args: dict[str, Any] = {"period": batch_period(words(run))}
     said = words(run)
-    for m in KEEP_RE.finditer(S(said)):
+    for m in [m for rx in (KEEP_RE, *KEEP_MORE_RE) for m in rx.finditer(S(said))]:
         kept = _plus(said[m.start("a") : m.end("a") + 14])
         if kept:
             args["keep_min"] = _money(kept[0])
