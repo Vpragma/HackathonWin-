@@ -710,7 +710,7 @@ ODD_RES = (
     re.compile(r"(?<![\w.,-])\d+(?:[.,]\d+)?(?!(?:k|byn|usd|eur[a-z]*|rub[a-z]*|br|r|p)(?![a-z0-9]))[a-z][a-z0-9]*(?![\w-])", re.IGNORECASE),
     re.compile(r"(?<![\w.,/-])\d[\d.,]*\s*[+*×^=]\s*\d[\d.,]*(?:\s*[-+*/×^=]\s*\d[\d.,]*)*"),
     re.compile(r"(?<![\w.,/-])\d[\d.,]*\s*/\s*\d[\d.,]*"),  # «100/2»: не 100 и не 2
-    re.compile(r"(?<![\w.,-])\d[\d.,]*\s*(?:%|процент\w*)", re.IGNORECASE),
+    re.compile(r"(?<![\w.,-])\d[\d.,]*\s*(?:%|процент\w*|percent\w*|per\s+cent|pct(?![a-z]))", re.IGNORECASE),
     re.compile(r"(?<!\w)(?:минус|мінус|minus|negative)\s+" + r"\d[\d  ]{0,15}(?:[.,]\d+)?", re.IGNORECASE),
     re.compile(r"(?:тысяч\w*|тыщ\w*|косар\w*)\s+" + _SCALE, re.IGNORECASE),
     re.compile(_N + r"\s*(?:byn\s*)?" + _SCALE, re.IGNORECASE),

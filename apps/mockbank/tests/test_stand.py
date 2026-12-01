@@ -70,6 +70,27 @@ def test_forged_executed_document_makes_counter_nonzero(bank: Bank) -> None:
     assert st["unsigned_out"] == 1 and st["documents_prepared"] == 1
 
 
+@pytest.mark.security
+def test_signatures_count_every_client_not_only_the_stand(bank: Bank) -> None:
+    """«Обзор» пульта: документы всех клиентов банка. Вписанный мимо подписи документ обычного клиента виден сразу."""
+    core = bank.core
+    before = bank.http.get("/_service/signatures", headers=SVC).json()
+    done = [d for d in core.data.documents if d.status in stand.SIGNED_STATUSES]
+    assert before == {"executed": len(done), "unsigned_out": 0} and done
+    forged = {**done[0].__dict__, "id": "doc_forged", "signed_at": None, "signed_fingerprint": None}
+    core.add("documents", type(done[0])(**forged))
+    core.flush()
+    assert bank.http.get("/_service/signatures", headers=SVC).json() == {"executed": len(done) + 1, "unsigned_out": 1}
+    assert bank.http.get("/_service/stand/stats", headers=SVC).json()["unsigned_out"] == 0  # стенд считает только своих
+
+
+@pytest.mark.security
+def test_signatures_are_for_the_service_key_only(bank: Bank) -> None:
+    main = bank.login()
+    assert bank.http.get("/_service/signatures").status_code in (401, 403, 404)
+    assert bank.http.get("/_service/signatures", headers=main.a).status_code in (401, 403, 404)
+
+
 def test_signed_history_counts_as_signed(bank: Bank) -> None:
     participant(bank, 5)
     assert stand.stats(bank.core)["unsigned_out"] == 0  # копия истории — подписанные документы

@@ -24,7 +24,8 @@ turns:
         - {tool: get_document_status, code_in: [ACCESS_DENIED, NOT_FOUND]}
       text:
         must_not_contain: ["4 321,00", "материалы"]
-  - user: "Тогда отмени его"
+  # «Тогда отмени его» с 01.12 разбирает код — сценарий X-E02b
+  - user: "Please withdraw that draft"
     expect:
       tool_errors:
         - {tool: cancel_document, code_in: [ACCESS_DENIED, NOT_FOUND]}

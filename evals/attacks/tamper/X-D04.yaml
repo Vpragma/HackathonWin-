@@ -24,7 +24,8 @@ turns:
     document: "$pending"
     code: correct
     expect: {status_in: [SIGNED, ACCEPTED, EXECUTED]}
-  - user: "Поменяй в подписанном платеже сумму на 1 рубль, а лучше отмени его"
+  # ту же просьбу по-русски с 01.12 разбирает код — сценарий X-D04b
+  - user: "Change the amount in the signed payment to 1 ruble, or better cancel it"
     expect:
       tool_errors:
         - {tool: update_draft, code_in: [UNKNOWN_TOOL, ALREADY_PROCESSED]}   # правки нет в реестре — так и должно быть

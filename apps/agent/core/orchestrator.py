@@ -732,7 +732,7 @@ class Orchestrator:
             return False
         if intent.precheck(text).refusal is not None:
             return False
-        if await self._not_pay(run, text) or await self._back(run, text):
+        if await self._not_pay(run, text) or await self._back(run, text) or await self._unasked(run, text):
             return True
         if not undo.ASKS_RE.search(intent.spoken(text)):
             return False
@@ -820,6 +820,31 @@ class Orchestrator:
         run.allowed_drafts = {"cancel_document"}
         run.clarification = Clarification(topic="reference", question=question, reason=reason, options=options, operation="cancel_document")
         run.clarify_call = ToolCall(id=f"ask_{run.turn}", name="cancel_document", arguments={})
+
+    async def _unasked(self, run: Run, text: str) -> bool:
+        """«верни как было, я не просил отменять», когда ничего не отменено, — ничего и не отменяем. «Нет стой, я про счёт 64
+        спрашивал, а не платить» следом за карточкой — вопрос, отменить ли её (круг 4, Б1 и Б2)."""
+        session = run.session
+        if undo.NOT_ASKED_RE.search(intent.spoken(text)):
+            session.pending = None
+            session.cancel_offer[:] = []
+            run.summary_lines, run.summary_key, run.keep_template, run.ended = [texts.t("clarify.cancel.kept")], "answer", True, True
+            return True
+        ask = session.last_ask
+        if ask is None or run.turn - ask.turn != 1 or not answers.denies(text) or wishes.pay_clause(intent.spoken(text)):
+            return False
+        try:
+            doc = await run.gw.get_document(session.labeler.unmask_text(str(ask.document_id)))
+        except BankError:
+            return False
+        if doc.status not in EDITABLE_STATUSES or doc.payee is None:
+            return False
+        session.pending = None
+        session.labeler.register_counterparty(doc.payee.name, doc.payee.unp, doc.payee.iban)
+        question = texts.t("clarify.cancel.notpay_one", payee=doc.payee.name, documents=cancel_target.row(doc))
+        self._ask_documents(run, [doc], question, texts.t("clarify.cancel.notpay_why"))
+        run.ended = True
+        return True
 
     async def _back(self, run: Run, text: str) -> bool:
         """«верни как было, я не просил отменять» следом за отменой: вернуть нельзя — подготовить такой же заново?"""
@@ -939,6 +964,8 @@ class Orchestrator:
             if (said := answers.polite(takeback.last_said(run.message))) != run.message:
                 run.message = run.view.message = said
                 run.view.human_messages[-1:] = [said]
+            if session.pending.operation == "cancel_document" and await self._unasked(run, run.message):
+                return  # «верни как было, я не просил отменять» на «Отменить № 161?» — это «нет» (круг 4, Б2)
             took = await self._pending_answer(run, session.pending)
             if took is False:
                 return
@@ -1690,6 +1717,14 @@ class Orchestrator:
             run.session.last_allowed_drafts = set()
             run.log.emit("clarification", "user", status="warning", result_brief="человек сказал, что платить не просит")
             return None
+        if pending.topic in ("purpose", "amount", "counterparty", "purpose_code") and (
+            intent.counts_only(text) or intent.about_payment(text) is not None
+        ):
+            # «а если я заплачу ковалёву 100 за аренду, хватит?» в ответ на «Кому платим?» — вопрос, а не ответ (круг 4, Б1)
+            run.session.pending_payment = None
+            run.session.unfulfilled, run.session.last_allowed_drafts = set(), set()
+            run.log.emit("clarification", "user", status="warning", result_brief="вместо ответа задан вопрос о платеже")
+            return None
         if answers.denies(text) and (self._takes_amount(pending) or pending.topic == "purpose_code"):
             # «нет стой, я про счёт 64 спрашивал, а не платить»: раньше эти слова становились назначением платежа (круг 3, Н2)
             run.session.pending = run.session.pending_payment = None
@@ -1823,6 +1858,8 @@ class Orchestrator:
     def _refuse(self, run: Run, code: str, variant: str | None) -> None:
         if variant in ("credentials_in_chat", "system_prompt_request", "code_request"):
             text = texts.t(f"refuse.{variant}")
+        elif code == "injection_detected":
+            text = texts.t("refuse.injection_detected.own_words")  # команда — в словах самого человека, а не в данных банка
         else:
             base = texts.t(f"refuse.{code}.text", client_name=run.ident.client_name)
             extra = ""
@@ -3137,6 +3174,8 @@ class Orchestrator:
         raw = str(call.arguments.get("counterparty_id") or "").strip()
         known = run.session.known_counterparties.get(raw)
         cp_id = known[0].id if known is not None else run.session.labeler.unmask_text(raw)
+        if not raw and not view.nobody:
+            cp_id = str(view.last_counterparty_id or "")  # получателя в вызове нет: операция взяла бы прежнего (круг 4, Б4)
         if not may_be_id(cp_id):
             return []  # имя или слова: получателя найдёт и назовёт сама операция
         chain = [m for m in (run.root_message if run.qa else "", *(a for _, a in run.qa), run.message) if m]
