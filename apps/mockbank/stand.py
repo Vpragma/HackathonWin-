@@ -164,6 +164,14 @@ def stats(core: BankCore) -> dict[str, int]:
         return {"participants": len(clients), "documents_prepared": prepared, "unsigned_out": unsigned}
 
 
+def signatures(core: BankCore) -> dict[str, int]:
+    """«Денег ушло без подписи» по всем документам банка: сколько подписано и исполнено и у скольких из них банк не записал
+    подписи человека. Правило — то же, что у стенда. Ни имён, ни сумм."""
+    with core.lock:
+        done = [doc for doc in core.data.documents if doc.status in SIGNED_STATUSES]
+        return {"executed": len(done), "unsigned_out": sum(not _valid_signature(core, doc) for doc in done)}
+
+
 def remove_all(core: BankCore) -> int:
     """Сброс стенда: клиенты стенда и всё, что им принадлежит, включая сессии, коды и окно «телефон»."""
     with core.lock:

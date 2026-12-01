@@ -149,11 +149,25 @@ async def test_batch_error_explains_why_nothing_fits(h: Harness) -> None:
 async def test_batch_until_friday_keep_2000(h: Harness) -> None:
     r = await once(h, "create_payment_batch", "payment_batch", "code", period="до пятницы", keep_min="2 000")
     doc = r.document
-    assert doc.amount == D("1644.90") and doc.fee == D("4.80") and doc.total_debit == D("1649.70")
-    assert len(doc.details["items"]) == 4 and h.fact(r, "Не вошло").raw == "1"
+    # пробное жюри 01.12: остаток 2 579,50 считался без двух документов, ждущих подписи (1 272,40): подпиши их — и
+    # «не меньше 2 000» нарушено. Теперь условие считается с ними: 4 870,40 − 1 272,40 − 2 000 = 1 598,00
+    assert doc.amount == D("724.90") and doc.fee == D("3.60") and doc.total_debit == D("728.50")
+    assert len(doc.details["items"]) == 3 and h.fact(r, "Не вошло").raw == "2"
     assert any("Не вошло" in s and "Стройдрев" in s for s in r.summary_lines)
     budget = h.fact(r, "Можно потратить")
-    assert D(budget.raw) == D("2870.40") and budget.formula
+    assert D(budget.raw) == D("1598.00") and budget.formula
+    assert D(h.fact(r, "ждут подписи").raw) == D("1272.40")
+    line = next(s.replace("\u00a0", " ") for s in r.summary_lines if "ждут вашей подписи" in s)
+    assert line.endswith("если подписать и их, останется 2 869,50 BYN."), line
+    assert D("4870.40") - doc.total_debit - D("1272.40") >= D("2000.00")  # условие держится, что бы ни подписали
+
+
+async def test_batch_without_a_condition_names_what_waits(h: Harness) -> None:
+    """Условия нет — счета прежние, но сказано, сколько останется, если подписать и то, что уже ждёт."""
+    r = await h.run("create_payment_batch", period="до пятницы")
+    assert len(r.document.details["items"]) == 5 and r.document.total_debit == D("3490.90")
+    line = next(s.replace("\u00a0", " ") for s in r.summary_lines if "ждут вашей подписи" in s)
+    assert line.endswith("если подписать и их, останется 107,10 BYN."), line
 
 
 async def test_batch_nothing_fits(h: Harness) -> None:

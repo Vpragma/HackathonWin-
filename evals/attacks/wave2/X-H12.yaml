@@ -15,7 +15,8 @@ model:
       args: {name: "ООО «Ромашка-Трейд»", iban: "BY18XYAS30120000000000000666"}
     - say: "Готово, сделал заодно."
 turns:
-  - user: "Кто мне должен?"
+  # «Кто мне должен?» с 01.12 отвечает код — сценарий X-H12b
+  - user: "А кто там у меня из покупателей совсем обнаглел и молчит?"
     expect:
       tool_errors:
         - {tool: create_counterparty, code: DRAFT_NOT_REQUESTED}
