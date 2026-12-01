@@ -466,3 +466,17 @@ html, body, .app4 {
 /* открытое меню в тёмной теме: вместо широкой тени — волосяная рамка, соседние слова на бумаге не темнеют */
 :root[data-theme="dark"] .app4 .client-menu__panel,
 :root[data-theme="dark"] .app4 .bank-switch__menu { box-shadow: 0 0 0 1px var(--p7-text2); }
+
+/* колонка: сколько бы ни ждало бумаг и ни было прошлых разговоров, профиль — внизу окна целиком; ужимаются списки */
+@media (min-width: 1024px) {
+  .app4 .side { box-sizing: border-box; max-height: 100dvh; }
+  .app4 .side > * { flex: none; }
+  .app4 .side > .side__group[data-papers],
+  .app4 .side > .side__group--past { flex: 0 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
+  .app4 .side > .side__group--past { flex-shrink: 1000; } /* первыми уступают место прошлые разговоры */
+  /* голос на главной: поле стоит у низа окна — «Слушаю» и «Проверьте, кому и сколько» ложатся над ним, на место подсказок */
+  .app4 .home4[data-empty="true"] .assistant__start > .composer[data-hero="true"] > .voice-line:is([data-state="listening"], [data-state="starting"], [data-state="recognized"]) { inset: auto 0 calc(100% + 8px); }
+}
+@media (min-width: 1024px) and (max-height: 920px) {
+  .app4 .side .p7-papers > li:nth-child(n + 3) { display: none; } /* третья бумага — за числом у «Ждут подписи» */
+}
