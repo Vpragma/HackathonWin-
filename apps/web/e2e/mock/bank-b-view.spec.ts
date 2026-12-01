@@ -123,7 +123,8 @@ test("второй банк: разделы — из его возможност
 
 test("второй банк: карточка счёта — остаток, полоса овердрафта и крупно «Доступно»", async ({ page, baseURL }, info) => {
   await enter(page, baseURL!, info);
-  await expect(page.getByText("Доступно с овердрафтом")).toBeVisible();
+  // на телефоне строка делит ширину с тратами: коротко, чтобы не заходить на соседа
+  await expect(page.getByText(isMobile(info) ? "С овердрафтом" : "Доступно с овердрафтом", { exact: true }).first()).toBeVisible();
   await go(page, "/bank");
   const card = page.getByRole("region", { name: "Текущий счёт BYN" });
   await expect(card.getByLabel("9 412,30 BYN")).toBeVisible();
@@ -247,7 +248,7 @@ test("главная на телефоне: край бумаг с длинны�
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(400);
     const field = (await page.locator(".composer__box").last().boundingBox())!;
-    for (const [name, part] of [["кнопка", page.locator(".ph__go")], ["край бумаг", page.locator(".p7-edge")], ["остаток", page.locator(".ph__rows a[href='/bank']")], ["траты", page.locator(".ph__rows button")]] as const) {
+    for (const [name, part] of [["кнопка", page.locator(".ph__go")], ["край бумаг", page.locator(".p7-edge")], ["остаток", page.locator(".ph__rows a[href='/bank']")], ["траты", page.locator(".ph__rows [data-row='spend'] .ph__row")]] as const) {
       const r = (await part.boundingBox())!;
       expect(r.y + r.height, `${width}×${height}: ${name} над полем`).toBeLessThanOrEqual(field.y + 1);
       expect(r.x + r.width, `${width}×${height}: ${name} в окне`).toBeLessThanOrEqual(width);

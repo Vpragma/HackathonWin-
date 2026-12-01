@@ -6,7 +6,7 @@ import { shortIban } from "../format/iban";
 import { formatMoney } from "../format/money";
 import { buildInsights, useHomeExtras } from "../home/Dashboard";
 import { AccountsTiles, AwaitingTile, QuickActions, RecentTile, SpendingTile, UpcomingTile } from "../home/Widgets";
-import { kop, monthsBack, todayIso } from "../money/num";
+import { kop, monthsBack, spokenMonth, todayIso } from "../money/num";
 import { useLoad } from "../money/useLoad";
 import { useSession } from "../session/SessionProvider";
 import { useShell } from "../shell/ShellContext";
@@ -28,20 +28,23 @@ export function HomeScreen({ sections }: { sections?: ReactNode }) {
   const { obligations, invoices, loans, failed: extrasFailed } = useHomeExtras(refreshKey);
   const ready = overview.status === "ready" ? overview.data : null;
   const today = todayIso();
-  const monthStart = `${today.slice(0, 7)}-01`;
+  // речь — о текущем месяце, а пока операций в нём мало — о прошлом; то же правило у главной
+  const spoken = ready ? spokenMonth(today, ready.transactions) : null;
   const main = ready ? (ready.accounts.find((a) => a.account.is_default) ?? ready.accounts[0]) : undefined;
   // картина — за прошлый месяц и этот: одного месяца в первые его дни на рисунок не хватает
   const since = monthsBack(today, 2);
   const statement = useLoad(async (api, token) => (main ? api.money.statement(token, main.account.id, { from: since, to: today }) : null), [main?.account.id, since, today, refreshKey]);
-  const spending = useLoad((api, token) => api.money.spending(token, monthStart, today, "category"), [monthStart, today, refreshKey]);
+  const spending = useLoad(async (api, token) => (spoken ? api.money.spending(token, spoken.from, spoken.to, "category") : null), [spoken?.from, spoken?.to, refreshKey]);
   const insights = useMemo(() => (ready ? buildInsights(ready.documents, invoices, obligations, { drafts: false }) : []), [ready, invoices, obligations]);
   const due = nearestDue(obligations, today);
   const st = statement.state.status === "ready" ? statement.state.data : null;
   const days = useMemo(() => (st ? balanceByDay(st.closing_balance, st.transactions ?? [], since, today) : []), [st, since, today]);
   if (!session) return null;
 
-  const month = st?.months?.find((m) => m.month === today.slice(0, 7));
-  const monthIn = tList("v2.months_in")[Number(today.slice(5, 7)) - 1] ?? "";
+  const month = st?.months?.find((m) => m.month === spoken?.key);
+  const monthIn = tList("v2.months_in")[spoken?.index ?? Number(today.slice(5, 7)) - 1] ?? "";
+  // подпись «Траты в …» — по самому отчёту: пока новый не пришёл, прежние числа не называются другим месяцем
+  const report = spending.state.status === "ready" ? spending.state.data : null;
   // «больше» — только рядом с числами: они стоят на листе в графах «Пришло» и «Ушло»
   const voice = month ? t(kop(month.credit) >= Math.abs(kop(month.debit)) ? "v7.bank.more_in" : "v7.bank.more_out", { month: monthIn }) : t("v7.bank.quiet", { month: monthIn });
 
@@ -106,11 +109,11 @@ export function HomeScreen({ sections }: { sections?: ReactNode }) {
         {ready ? <AccountsTiles accounts={ready.accounts} /> : null}
         {ready ? (
           <SpendingTile
-            report={spending.state.status === "ready" ? spending.state.data : null}
+            report={report}
             failed={spending.state.status === "error"}
             onRetry={spending.reload}
             onAsk={ask}
-            monthIndex={Number(today.slice(5, 7)) - 1}
+            monthIndex={report ? Number(report.date_from.slice(5, 7)) - 1 : (spoken?.index ?? 0)}
           />
         ) : null}
         {ready ? <RecentTile transactions={ready.transactions} /> : null}

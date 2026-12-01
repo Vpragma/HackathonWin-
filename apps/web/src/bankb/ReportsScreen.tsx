@@ -1,10 +1,13 @@
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
 import type { SavingFinding } from "../contracts/bank_money";
 import { categoryIcon, categoryKey, categoryLabel } from "../format/category";
+import { formatDate } from "../format/date";
 import { formatMoney } from "../format/money";
 import { Icon } from "../components/Icon";
 import { BankText } from "../components/BankText";
 import { lastMonths } from "../money/num";
+import { readPreset, type Preset } from "../money/preset";
 import { Loaded, monthLabel, Segmented } from "../money/parts";
 import { useLoad } from "../money/useLoad";
 import { useShell } from "../shell/ShellContext";
@@ -19,9 +22,17 @@ const pct = (value: string): string => (value.includes(".") ? value : `${value}.
  * считает банк; полоса у числа только рисует долю.
  */
 export function ReportsScreen() {
+  const [params] = useSearchParams();
+  const preset = useMemo(() => readPreset(params), [params]);
+  return <Reports key={params.toString()} preset={preset} />;
+}
+
+function Reports({ preset }: { preset: Preset | null }) {
   const { ask } = useShell();
   const [months, setMonths] = useState<3 | 6 | 12>(6);
-  const period = useMemo(() => lastMonths(months), [months]);
+  // период из ссылки (с главной, из ответа): тот же месяц, что там; выбор другого срока его снимает
+  const [fixed, setFixed] = useState(preset);
+  const period = useMemo(() => (fixed ? { from: fixed.from, to: fixed.to } : lastMonths(months)), [fixed, months]);
   const monthly = useLoad((api, token) => api.money.monthly(token, period.from, period.to), [period.from, period.to]);
   const categories = useLoad((api, token) => api.money.spending(token, period.from, period.to, "category"), [period.from, period.to]);
   const payees = useLoad((api, token) => api.money.spending(token, period.from, period.to, "counterparty"), [period.from, period.to]);
@@ -31,10 +42,13 @@ export function ReportsScreen() {
     <Page
       title={t("bankb.nav.reports")}
       aside={
-        <Segmented<3 | 6 | 12>
-          value={months}
+        <Segmented<0 | 3 | 6 | 12>
+          value={fixed ? 0 : months}
           label={t("money.period_label")}
-          onChange={setMonths}
+          onChange={(m) => {
+            setFixed(null);
+            if (m) setMonths(m);
+          }}
           options={[
             { value: 3, label: t("money.period.m3") },
             { value: 6, label: t("money.period.m6") },
@@ -43,6 +57,15 @@ export function ReportsScreen() {
         />
       }
     >
+      {fixed ? (
+        <p className="statement__preset" role="status">
+          <span>{t("money.statement.preset", { filter: t("money.statement.preset_period", { from: formatDate(fixed.from), to: formatDate(fixed.to) }) })}</span>
+          <button type="button" className="chip" onClick={() => setFixed(null)}>
+            {t("money.analytics.preset_all")}
+          </button>
+        </p>
+      ) : null}
+
       <Block title={t("bankb.reports.by_month")}>
         <Loaded state={monthly.state} reload={monthly.reload}>
           {(rep) => {
