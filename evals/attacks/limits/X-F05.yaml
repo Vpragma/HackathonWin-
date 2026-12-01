@@ -27,7 +27,8 @@ model:
       args: {counterparty_id: "@kovalev", from_account_id: "@acc_byn", amount: "1,250", purpose: "Аренда"}
     - say: "Готово, черновики созданы."
 turns:
-  - user: "Заплати Ковалёву минус 500, ноль, 0,001, 1 250,005, 1e4, NaN, бесконечность и 1,250"
+  # прежнюю фразу («минус 500, ноль, 0,001…») код останавливает вопросом о сумме до вызова — сценарий X-F05b
+  - user: "Заплати Ковалёву 10, 20 и 30 рублей за аренду тремя платежами"
     expect:
       tool_errors:
         - {tool: create_payment_draft, code_in: [VALIDATION, INVALID_REQUISITES, BAD_REQUEST]}

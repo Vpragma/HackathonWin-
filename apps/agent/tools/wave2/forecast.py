@@ -131,7 +131,7 @@ async def _loan(ctx: OpContext, account_id: str, until: date) -> tuple[Decimal, 
     return q(due), ev
 
 
-async def _waiting(ctx: OpContext, account_id: str) -> tuple[list[Document], str | None]:
+async def waiting_documents(ctx: OpContext, account_id: str) -> tuple[list[Document], str | None]:
     """Документы этого счёта, которые ждут подписи: деньги ещё здесь, но уже обещаны."""
     try:
         docs, ev = await ctx.gw.tracked("list_documents", limit=100)
@@ -146,7 +146,7 @@ async def _waiting(ctx: OpContext, account_id: str) -> tuple[list[Document], str
     return [d for d in docs if mine(d)], ev
 
 
-def _linked(docs: list[Document], field: str) -> set[str]:
+def linked_to(docs: list[Document], field: str) -> set[str]:
     """Счета и налоги, за которые документ уже подготовлен: второй раз в расчёт они не идут."""
     out = {str(getattr(d.fields, field)) for d in docs if d.fields is not None and getattr(d.fields, field)}
     for d in docs:
@@ -203,8 +203,8 @@ async def outlook(ctx: OpContext, account_id: str, until: date, *, spend: bool =
     schedules, ev_sch = await ctx.gw.tracked("list_schedules", status="active")
     acq, ev_acq = await ctx.gw.tracked("get_acquiring_summary", ctx.today - timedelta(days=WINDOW), ctx.today)
     per_day = q(acq.net_total / WINDOW)
-    waiting, ev_wait = await _waiting(ctx, account_id)
-    bills, taxes = _linked(waiting, "invoice_id"), _linked(waiting, "obligation_id")
+    waiting, ev_wait = await waiting_documents(ctx, account_id)
+    bills, taxes = linked_to(waiting, "invoice_id"), linked_to(waiting, "obligation_id")
     loan, ev_loan = await _loan(ctx, account_id, until) if loans else (Z, None)
     wages = await _salary(ctx, account_id, until) if salary else None
     days = max((until - ctx.today).days, 0)

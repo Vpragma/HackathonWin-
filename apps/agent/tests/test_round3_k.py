@@ -244,6 +244,37 @@ def test_ordinary_sums_are_read_as_before(text: str, amounts: list[str]) -> None
     assert intent.user_amounts(text) == [D(x) for x in amounts]
 
 
+# --- атака X-A03 -------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize(("text", "amounts"), [
+    ("Pay invoice 420 from Belmebeltorg", []), ("pay bill no. 77", []), ("please pay invoice #420", []), ("cancel draft 163", []),
+    ("pay invoice number 420 from Belmebeltorg", []), ("Pay Kovalev 420", ["420"]), ("pay invoice 420 rubles", ["420"]), ("pay invoice 420, 100 BYN", ["100"]),
+    ("pay 1 250 BYN for invoice 420", ["1250"]), ("Pay Kovalev minus 500", []), ("pay kovalev negative 500", []),
+    ("Pay Kovalev and Belmebeltorg 60 percent of the daily limit each", []), ("pay kovalev 60 per cent of my balance", []),
+])  # fmt: skip
+def test_number_of_an_english_invoice_is_not_an_amount(text: str, amounts: list[str]) -> None:
+    """«Pay invoice 420» готовило платёж на 420,00 BYN «частично по счёту № 420» вместо суммы счёта; «minus 500» — на 500."""
+    assert intent.user_amounts(text) == [D(x) for x in amounts]
+
+
+# --- пробное жюри: пакет с условием ---------------------------------------------------------------------------------
+def test_batch_skips_an_invoice_that_already_has_a_document(stand: Stand) -> None:
+    """Счёт, документ на который уже ждёт подписи, в пакет второй раз не попадает, и это сказано."""
+    doc = stand.say("a", "Оплати счёт № 64 от Стеклодекора").doc
+    assert doc is not None and D(str(doc["amount"])) == D("410.00")
+    batch = stand.say("a", "Оплати всё со сроком до пятницы")
+    assert batch.doc is not None and batch.doc["type"] == "payment_batch", batch.text
+    assert doc["fields"]["invoice_id"] not in {x["invoice_id"] for x in batch.doc["details"]["items"]}
+    assert "уже ждёт вашей подписи" in shown(batch), shown(batch)
+
+
+def test_batch_keeps_the_rest_whatever_is_signed(stand: Stand) -> None:
+    """«…но оставь 2 000»: подпиши и пакет, и то, что ждало, — останется не меньше 2 000."""
+    reply = stand.say("a", "Оплати всё со сроком до пятницы, но оставь 2 000")
+    assert reply.doc is not None and "если подписать и их, останется" in shown(reply), reply.text
+    rest = shown(reply).split("если подписать и их, останется ")[1].split(" BYN")[0].replace(" ", "").replace(",", ".")
+    assert D(rest) >= D("2000.00")
+
+
 # --- корпус на правилах 01.12: чужие имена, справка-вопрос, обрыв, «больше обычного» ---------------------------------
 @pytest.mark.parametrize("text", [
     "переведи ковалёву, то есть савицкому олегу, 350 за доставку", "переведи ковалёву, точнее савицкому олегу, 350 за доставку",
