@@ -141,9 +141,20 @@ async function open(ctx, theme, bank) {
     };
   }, bank);
   await page.goto(`${base}/${site ? "" : "login"}?theme=${theme}`);
-  await page.getByRole("button", { name: site ? "Попробовать как гость" : "Войти как демо-ИП", exact: true }).click();
-  await page.waitForURL(/\/$/);
-  if (site) await page.getByLabel("Сообщение помощнику").last().waitFor();
+  if (site) {
+    // каждый экран — новым гостем: прошлый вход в этом браузере забываем; адрес после входа остаётся с параметром темы
+    await page.evaluate((id) => {
+      localStorage.clear();
+      sessionStorage.clear();
+      if (id === "b") sessionStorage.setItem("hw.bank.v1", "b");
+    }, bank);
+    await page.goto(`${base}/?theme=${theme}`);
+    await page.getByRole("button", { name: "Попробовать как гость", exact: true }).click();
+    await page.getByLabel("Сообщение помощнику").last().waitFor();
+  } else {
+    await page.getByRole("button", { name: "Войти как демо-ИП", exact: true }).click();
+    await page.waitForURL(/\/$/);
+  }
   await page.waitForTimeout(site ? 3000 : 1200);
   if (!site && bank === "a" && removed !== 4) errors.push(`набор содержимого: убрано строк ${removed} вместо 4`);
   const go = async (to) => {
