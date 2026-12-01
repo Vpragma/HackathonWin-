@@ -3,6 +3,7 @@ import type { AgentApi, ChatStreamEvent } from "../api/agent";
 import { ApiError } from "../api/errors";
 import type { AgentResponse, PlanStep, RequestState, StepRecord, StreamError, TurnRecord } from "../contracts/agent_response";
 import { plainSpaces } from "../format/typo";
+import { t } from "../texts";
 import { DEFAULT_LIMIT, isTooLong, tooLongText } from "./limit";
 
 /**
@@ -51,11 +52,18 @@ export interface PastDialog {
   turns: ChatTurn[];
 }
 
+/** Ответ `send`, когда реплика НЕ принята: текст обязан остаться у человека. */
+export const NOT_SENT: Promise<void> = Promise.resolve();
+
 const PAST_MAX = 8;
 const SESSION_KEY = "hw.chat.session.v1";
+/** Реплика, на которую ещё нет ответа: переживает перезагрузку страницы. Файл и код варианта в ней не лежат. */
+const PENDING_KEY = "hw.chat.pending.v1";
 const DEFAULT_DELAYS = [700, 1000, 1500, 2000, 3000, 3000, 5000, 5000, 5000];
 
 let localSeq = 0;
+/** Сколько реплик этой загрузки страницы ещё ждут ответа: переход внутри приложения их не прерывает. */
+let inFlight = 0;
 
 function upsertStep(steps: StepRecord[], step: StepRecord): StepRecord[] {
   const i = steps.findIndex((s) => s.id === step.id);
@@ -104,13 +112,27 @@ function fromRecord(r: TurnRecord): ChatTurn {
   };
 }
 
+function takePending(storage: Storage): { text: string; askedAt: string } | null {
+  try {
+    const raw = JSON.parse(storage.getItem(PENDING_KEY) ?? "null") as { text?: unknown; askedAt?: unknown } | null;
+    storage.removeItem(PENDING_KEY);
+    return raw && typeof raw.text === "string" && raw.text ? { text: raw.text, askedAt: String(raw.askedAt ?? "") } : null;
+  } catch {
+    return null;
+  }
+}
+
 export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverDelaysMs = DEFAULT_DELAYS, storage = sessionStorage, maxMessage = DEFAULT_LIMIT }: UseChatOptions) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(() => storage.getItem(SESSION_KEY));
   const [past, setPast] = useState<PastDialog[]>([]);
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
+  // ход, который занимает разговор: освобождает его только он сам
+  const busyKey = useRef<string | null>(null);
   const alive = useRef(true);
+  // что осталось без ответа от прошлой загрузки страницы: читается один раз
+  const unsent = useRef<{ text: string; askedAt: string } | null | undefined>(undefined);
   const callbacks = useRef({ onUnauthorized, onAnswer });
   callbacks.current = { onUnauthorized, onAnswer };
 
@@ -119,6 +141,18 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
     return () => {
       alive.current = false;
     };
+  }, []);
+
+  const hold = useCallback((key: string) => {
+    busyRef.current = true;
+    busyKey.current = key;
+    setBusy(true);
+  }, []);
+  const release = useCallback((key: string) => {
+    if (busyKey.current !== key) return;
+    busyRef.current = false;
+    busyKey.current = null;
+    if (alive.current) setBusy(false);
   }, []);
 
   const update = useCallback((key: string, fn: (t: ChatTurn) => ChatTurn) => {
@@ -154,6 +188,7 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
           if (answer) {
             update(key, (t) => applyEvent(t, { type: "answer", data: answer }));
             rememberSession(answer.session_id);
+            release(key);
             callbacks.current.onAnswer?.(answer);
             return;
           }
@@ -166,22 +201,42 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
       }
       update(key, (t) => ({ ...t, phase: "lost" }));
     },
-    [agent, accessToken, recoverDelaysMs, update, rememberSession, handleError],
+    [agent, accessToken, recoverDelaysMs, update, rememberSession, release, handleError],
   );
 
+  /** Последняя реплика истории ещё без ответа («Работаю»): пока он не пришёл, разговор занят, как и при обычном ходе. */
+  const resume = useCallback(
+    (restored: ChatTurn[]) => {
+      const last = restored[restored.length - 1];
+      for (const turn of restored) {
+        if (turn.phase !== "recovering" || !turn.traceId) continue;
+        const main = turn === last && !busyRef.current;
+        if (main) hold(turn.key);
+        void recover(turn.key, turn.traceId).finally(() => release(turn.key));
+      }
+    },
+    [recover, hold, release],
+  );
+
+  /**
+   * Отправить реплику. `NOT_SENT` — она НЕ принята (идёт ответ, пусто): тот, кто звал, обязан оставить текст у человека.
+   * Принята — реплика уже стоит в ленте, дальше с ней разбирается разговор.
+   */
   const send = useCallback(
-    async (text: string, optionId?: string, file?: File, voice?: boolean) => {
+    (text: string, optionId?: string, file?: File, voice?: boolean): Promise<void> => {
       const message = plainSpaces(text).trim(); // неразрывные пробелы подсказок — только для показа
-      if ((!message && !optionId && !file) || busyRef.current) return;
-      busyRef.current = true;
-      setBusy(true);
+      if ((!message && !optionId && !file) || busyRef.current) return NOT_SENT;
+      const key = `t${++localSeq}`;
+      hold(key);
       // «Повторить» после неудачи: та же реплика встаёт на место не ушедшей, а не второй раз
       setTurns((all) => all.filter((x) => x.failure?.kind !== "long" && !(x.failure?.kind === "send" && x.text === message && x.optionId === optionId)));
-      const key = `t${++localSeq}`;
       const shown = file ? { name: file.name, size: file.size, type: file.type } : undefined;
       const turn: ChatTurn = { key, text: message, file: shown, optionId, voice: voice || undefined, askedAt: new Date().toISOString(), plan: [], steps: [], phase: "streaming", recoverTries: 0 };
       setTurns((all) => [...all, turn]);
+      if (message && !file) storage.setItem(PENDING_KEY, JSON.stringify({ text: message, askedAt: turn.askedAt }));
 
+      inFlight += 1;
+      const run = async () => {
       let traceId: string | undefined;
       let answered = false;
       let serviceError = false;
@@ -204,6 +259,9 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
             answered = true;
             traceId = e.data.trace_id;
             rememberSession(e.data.session_id);
+            // ответ на экране — кнопки под ним живые сразу, не дожидаясь, пока сервер закроет соединение
+            storage.removeItem(PENDING_KEY);
+            queueMicrotask(() => release(key));
             callbacks.current.onAnswer?.(e.data);
           }
           if (e.type === "error") serviceError = true;
@@ -222,20 +280,33 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
           else if (isTooLong(err) && !file) update(key, (t) => ({ ...t, phase: "failed", failure: { kind: "long", text: tooLongText(message, maxMessage) } }));
           // отказ с объяснением (файл не подошёл, гостю таблицы нельзя) — его словами, а не «проверьте соединение»
           else if (said) update(key, (t) => ({ ...t, phase: "failed", failure: { kind: "refused", text: said } }));
+          // сервер ответил, что банк молчит: его словами; про соединение — только когда ответа не было вовсе
+          else if (err instanceof ApiError && err.told) update(key, (t) => ({ ...t, phase: "failed", failure: { kind: "send", text: err.told } }));
           else update(key, (t) => ({ ...t, phase: "failed", failure: { kind: "send" } }));
         }
       } finally {
-        busyRef.current = false;
-        if (alive.current) setBusy(false);
+        inFlight -= 1;
+        if (busyKey.current === key) storage.removeItem(PENDING_KEY);
+        release(key);
       }
+      };
+      return run();
     },
-    [agent, accessToken, sessionId, update, recover, rememberSession, handleError, maxMessage],
+    [agent, accessToken, sessionId, storage, update, recover, rememberSession, hold, release, handleError, maxMessage],
   );
 
   /** После перезагрузки страницы — история диалога; незаконченные реплики дочитываем по trace_id. */
   useEffect(() => {
     const id = storage.getItem(SESSION_KEY);
-    if (!id) return;
+    // страницу перезагрузили раньше ответа: сервер такой ход прекращает. Реплику не теряем и сами второй раз не шлём
+    if (unsent.current === undefined) unsent.current = inFlight > 0 ? null : takePending(storage);
+    const lost = unsent.current;
+    const orphan: ChatTurn | null = lost ? { ...lost, key: `t${++localSeq}`, plan: [], steps: [], phase: "failed" as const, recoverTries: 0, failure: { kind: "send" as const, text: t("v7_sign.reloaded") } } : null;
+    const keepOrphan = (restored: ChatTurn[]) => (orphan && !restored.some((r) => r.text === orphan.text && r.askedAt >= orphan.askedAt) ? [...restored, orphan] : restored);
+    if (!id) {
+      if (orphan) setTurns((now) => (now.length ? now : [orphan]));
+      return;
+    }
     let cancelled = false;
     const known = new Set(turns.map((x) => x.key)); // что было на экране до запроса истории — она и заменит
     agent.getSession(accessToken, id).then(
@@ -244,16 +315,18 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
         if (cancelled || storage.getItem(SESSION_KEY) !== id) return;
         const restored = (history.turns ?? []).map(fromRecord);
         setTurns((now) => {
-          const fresh = now.filter((x) => !known.has(x.key));
-          return [...restored.filter((r) => !fresh.some((x) => x.traceId && x.traceId === r.traceId)), ...fresh];
+          // реплика, на которую ответ ещё идёт, на экране остаётся всегда
+          const fresh = now.filter((x) => !known.has(x.key) || x.phase === "streaming");
+          return [...keepOrphan(restored).filter((r) => !fresh.some((x) => x.traceId && x.traceId === r.traceId)), ...fresh];
         });
-        for (const t of restored) if (t.phase === "recovering" && t.traceId) void recover(t.key, t.traceId);
+        resume(restored);
       },
       (err: unknown) => {
         if (cancelled || handleError(err)) return;
         // Диалог не нашёлся (например, другой вход) — начинаем новый.
         storage.removeItem(SESSION_KEY);
         setSessionId(null);
+        if (orphan) setTurns((now) => (now.length ? now : [orphan]));
       },
     );
     return () => {
@@ -297,7 +370,11 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
       const here = () => alive.current && storage.getItem(SESSION_KEY) === id;
       agent.getSession(accessToken, id).then(
         (history) => {
-          if (here()) setTurns((history.turns ?? []).map(fromRecord));
+          if (!here()) return;
+          const restored = (history.turns ?? []).map(fromRecord);
+          // пока история шла, человек уже мог написать: его реплика остаётся под ней
+          setTurns((now) => [...restored.filter((r) => !now.some((x) => x.traceId && x.traceId === r.traceId)), ...now]);
+          resume(restored);
         },
         (err: unknown) => {
           if (!here() || handleError(err)) return;
@@ -306,7 +383,7 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
         },
       );
     },
-    [agent, accessToken, past, storage, keep, handleError],
+    [agent, accessToken, past, storage, keep, resume, handleError],
   );
 
   return { turns, busy, send, sessionId, newDialog, past, openDialog };
@@ -323,4 +400,5 @@ export function rememberChatSession(id: string, storage: Storage = sessionStorag
 
 export function clearChatSession(storage: Storage = sessionStorage): void {
   storage.removeItem(SESSION_KEY);
+  storage.removeItem(PENDING_KEY);
 }

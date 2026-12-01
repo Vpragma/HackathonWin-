@@ -650,3 +650,6 @@
 
 /* подсказки под ответом: видны целиком или не видны — обрезка рамки над полем ввода нет */
 .app4 .turn .replies[data-cut] { opacity: 0; pointer-events: none; }
+/* строка варианта — одна кнопка: надпись, пояснение и стрелка щелчка не перехватывают */
+.app4 .option-button > *,
+.app4 .option-button .option-button__text > * { pointer-events: none; }
