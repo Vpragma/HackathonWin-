@@ -72,7 +72,8 @@
   .home7-pile { gap: 12px; }
 }
 @container p7home (max-height: 640px) {
-  .home7[data-lead="sign"] .home7-rows > li[data-row="photo"] { display: none; }
+  .home7[data-lead="sign"] .home7-rows > li[data-row="photo"],
+  .home7[data-lead="due"] .home7-rows > li[data-row="photo"] { display: none; } /* в публичной сборке над листом строка «учебный банк»: ряд срезался полем; снимок счёта — скрепкой */
 }
 @container p7home (max-height: 590px) {
   .p7-hello { padding-block: 2px 8px; }
