@@ -25,7 +25,8 @@ from apps.common.bank_caps import CAPS_READ_METHODS, BankCapabilities
 from apps.common.bank_money import MONEY_READ_METHODS
 from apps.common.bank_wave2 import WAVE2_READ_METHODS
 
-ALL_READ = READ_METHODS | WAVE2_READ_METHODS | MONEY_READ_METHODS | CAPS_READ_METHODS
+# payee_variants — все известные счета контрагента (банк из ТЗ, apps/agent/gateway/bank_tz.py): только чтение
+ALL_READ = READ_METHODS | WAVE2_READ_METHODS | MONEY_READ_METHODS | CAPS_READ_METHODS | {"payee_variants"}
 # Вызовы с платежом: обязательные поля банка дополняет ход (apps/agent/core/bank_caps.py), операции о них не знают
 COMPLETED = frozenset({"precheck_payment", "create_payment_draft"})
 NOT_IN_API = "not_in_api"  # переходник: такой точки у банка нет (adapter_kit.not_in_api) — повторять незачем
@@ -230,6 +231,30 @@ class JournaledGateway:
             return default, self.last_event_id, False
         return result, event, True
 
+    def _http_requests(self, name: str) -> None:
+        """Запросы к API банка — каждый отдельной записью журнала: метод, путь, `X-Request-ID`, код ответа, время.
+        Список ведёт переходник (банк из ТЗ: `exchanges`); в пути — шаблон без номеров клиента и счёта."""
+        taken = getattr(self._inner, "exchanges", None)
+        if not taken:
+            return
+        rows, taken[:] = list(taken), []
+        for x in rows:
+            status = int(x.get("status") or 0)
+            ok = 200 <= status < 400
+            self._log.emit(
+                "bank_response",
+                "bank",
+                tool="http_request",
+                step=self.step,
+                parent_id=self.parent_id,
+                input={"method": x.get("method"), "path": x.get("route"), "request_id": x.get("request_id"),
+                       "http_status": status, "operation": name},
+                status="ok" if ok else "error",
+                error_code=None if ok else (f"HTTP_{status}" if status else "NO_ANSWER"),
+                duration_ms=int(x.get("ms") or 0),
+                result_brief=f"{x.get('method')} {x.get('route')} → {status if status else 'нет ответа'}",
+            )  # fmt: skip
+
     async def directory(self) -> list[Any]:
         """Справочник клиента целиком — чтобы код нашёл имя получателя в самой реплике (apps/agent/core/payees.py).
         Имена таблица меток не заучивает: иначе опечатка («Кавалёву») сама стала бы меткой Ковалёва и вопрос
@@ -298,6 +323,7 @@ class JournaledGateway:
                 raise
             finally:
                 OPERATION.reset(mark)
+                self._http_requests(name)
             ms = int((time.perf_counter() - started) * 1000)
             if name == "search_counterparties" and args:
                 # банк мог «уверенно» найти не того по одному общему слову — такие совпадения отбрасываем

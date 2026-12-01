@@ -64,6 +64,7 @@ def create_app(
     transport: httpx.AsyncBaseTransport | None = None,
     bank_transport: httpx.AsyncBaseTransport | None = None,
     bank_b_transport: httpx.AsyncBaseTransport | None = None,
+    bank_tz_transport: httpx.AsyncBaseTransport | None = None,
     read_backoff_s: tuple[float, ...] = (0.2, 0.6),
     payee_registry: PayeeRegistry | None = None,
 ) -> FastAPI:
@@ -77,8 +78,9 @@ def create_app(
     clock = clock or SystemClock()
     journal = journal or Journal.for_settings(settings, clock=clock)
     connector = BankConnector(
-        settings, memory_bank=memory_bank, transport=transport, transport_b=bank_b_transport, clock=clock
-    )
+        settings, memory_bank=memory_bank, transport=transport, transport_b=bank_b_transport,
+        transport_tz=bank_tz_transport, clock=clock,
+    )  # fmt: skip
     store = Store()
     store.assistant_enabled = settings.assistant_enabled
     if payee_registry is None:

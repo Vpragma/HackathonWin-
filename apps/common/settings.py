@@ -122,6 +122,9 @@ class Settings(BaseSettings):
     )
     # Данные банка из ТЗ нельзя отправлять во внешнюю модель и внешние сервисы без разрешения организаторов
     # (ТЗ, раздел 5). Включает только человек после слова «разрешили»; по умолчанию и в коде — выключено.
+    # Файлы организаторов. Нет файлов (сервер сайта) — банка из ТЗ в этом запуске нет. HW_BANK_TZ=0 выключает явно.
+    tz_data_dir_raw: str = Field(default="work/tz/data", validation_alias="HW_TZ_DATA_DIR")
+    bank_tz: bool | None = Field(default=None, validation_alias="HW_BANK_TZ")
     tz_cloud_model: bool = Field(default=False, validation_alias="HW_TZ_CLOUD_MODEL")
     tz_telegram: bool = Field(default=False, validation_alias="HW_TZ_TELEGRAM")
     registry_url_raw: str | None = Field(
@@ -198,12 +201,12 @@ class Settings(BaseSettings):
     # переключает служебная точка сервиса помощника /_service/assistant (по служебному ключу).
     assistant_enabled: bool = Field(default=True, validation_alias="AGENT_ASSISTANT_ENABLED")
 
-    @field_validator("public", "guests_open", "stand", "telegram_bot", "notify", mode="before")
+    @field_validator("public", "guests_open", "stand", "telegram_bot", "notify", "bank_tz", mode="before")
     @classmethod
     def _empty_is_default(cls, value: object, info: ValidationInfo) -> object:
         """Пустая строка в настройках — «не задано», а не ошибка запуска."""
         if isinstance(value, str) and not value.strip():
-            return None if info.field_name in ("telegram_bot", "notify") else False
+            return None if info.field_name in ("telegram_bot", "notify", "bank_tz") else False
         return value
 
     # --- производные ------------------------------------------------------------------------------
@@ -236,6 +239,21 @@ class Settings(BaseSettings):
     @property
     def bank_tz_url(self) -> str:
         return (self.bank_tz_url_raw or self.url(PORT_BANK_TZ)).rstrip("/")
+
+    @property
+    def tz_data_dir(self) -> Path:
+        path = Path(self.tz_data_dir_raw)
+        return path if path.is_absolute() else ROOT / path
+
+    @property
+    def bank_tz_on(self) -> bool:
+        """Подключён ли банк из ТЗ: есть файлы организаторов и запуск не публичный. Явная настройка главнее.
+        В тестах сам не подключается (стенд подключает его явно): иначе итог зависел бы от того, лежат ли на этом
+        компьютере файлы организаторов."""
+        have = (self.tz_data_dir / "clients.json").is_file()
+        if self.bank_tz is not None:
+            return self.bank_tz and have
+        return have and not self.is_public and not is_testing()
 
     @property
     def registry_url(self) -> str:

@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import secrets
 import time
 import uuid
@@ -31,15 +30,15 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from apps.common.clock import Clock
-from apps.common.settings import ROOT, Settings, get_settings
+from apps.common.settings import Settings, get_settings
 from apps.mockbank_tz import tokens
 from apps.mockbank_tz.store import ENDPOINTS, FAULT_MODES, ApiError, TzBank
 
-DATA_DIR = ROOT / "work" / "tz" / "data"  # файлы организаторов; другой каталог — переменная HW_TZ_DATA_DIR
 API = "/api/v1"
 INTERNAL = "/internal/v1"
 TOKEN_TTL = timedelta(hours=12)
-SCOPE_ACCESS, SCOPE_SIGN, SCOPE_PHONE = "read draft", "sign", "phone"
+# пропуск подписи карточку клиента, остаток и справочник не читает — только документ, который подписывает
+SCOPE_ACCESS, SCOPE_SIGN, SCOPE_PHONE = "read docs draft", "docs sign", "phone"
 REASONS = {400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 409: "Conflict",
            422: "Unprocessable Entity", 500: "Internal Server Error", 502: "Bad Gateway",
            504: "Gateway Timeout"}  # fmt: skip
@@ -47,15 +46,9 @@ BALANCE_CODES = {401: "UNAUTHORIZED", 403: "ACCESS_DENIED", 502: "ABS_UNAVAILABL
 HEADER_SERVICE_KEY = "x-service-key"
 
 
-def data_dir_of(settings: Settings) -> Path:
-    raw = os.environ.get("HW_TZ_DATA_DIR", "").strip()
-    path = Path(raw) if raw else DATA_DIR
-    return path if path.is_absolute() else ROOT / path
-
-
 def available(settings: Settings | None = None) -> bool:
     """Есть ли данные организаторов на этом компьютере. На сервере сайта их нет — и банка из ТЗ там нет."""
-    return (data_dir_of(settings or get_settings()) / "clients.json").is_file()
+    return ((settings or get_settings()).tz_data_dir / "clients.json").is_file()
 
 
 def _is_uuid(value: str | None) -> bool:
@@ -94,7 +87,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
     settings = settings or get_settings()
     clock = clock or settings.make_clock()
     delay = settings.bank_processing_delay_ms if processing_delay_ms is None else processing_delay_ms
-    bank = TzBank(data_dir or data_dir_of(settings), clock, processing_delay_ms=delay)
+    bank = TzBank(data_dir or settings.tz_data_dir, clock, processing_delay_ms=delay)
     secret = secret or secrets.token_bytes(32)
     service_key = service_key if service_key is not None else settings.service_key
     app = FastAPI(title=f"{settings.bank_tz_name} — API по описанию организаторов (имитация)", version="1.0")
@@ -214,7 +207,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
 
     @app.get(API + "/clients/{client_id}/documents")
     async def get_documents(client_id: str, request: Request) -> Response:
-        claims = who(request, "read")
+        claims = who(request, "docs")
         cid = _int(client_id, "id")
         same_client(claims, cid)
         q = request.query_params
@@ -284,7 +277,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         }
         return JSONResponse({
             "accessToken": tokens.issue(secret, {**base, "scope": SCOPE_ACCESS}),
-            "signToken": tokens.issue(secret, {**base, "scope": f"read {SCOPE_SIGN}"}),
+            "signToken": tokens.issue(secret, {**base, "scope": SCOPE_SIGN}),
             "phoneToken": tokens.issue(secret, {**base, "scope": SCOPE_PHONE}),
             "expiresAt": expires.isoformat(), "clientId": cid, "userId": bank.user_id, "name": client.get("name", ""),
         })  # fmt: skip

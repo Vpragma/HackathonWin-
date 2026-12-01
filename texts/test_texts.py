@@ -189,11 +189,12 @@ CATALOG_LAST = 50
 CATALOG = AGENT["catalog"]
 CATALOG_OPS = CATALOG["operations"]
 FILE_OPS = {"51", "52"}  # ведомость из файла и платёжка на бумаге (docs/20, часть 2, п. 4 и 5)
+TZ_OPS = {"53", "54", "55", "56"}  # банк из ТЗ хакатона: остатки с итогом, платежи контрагенту, прогноз, платёж
 SNAKE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
 def test_catalog_has_all_numbers():
-    assert set(CATALOG_OPS) == {str(n) for n in range(1, CATALOG_LAST + 1)} | FILE_OPS
+    assert set(CATALOG_OPS) == {str(n) for n in range(1, CATALOG_LAST + 1)} | FILE_OPS | TZ_OPS
 
 
 @pytest.mark.parametrize("no", sorted(CATALOG_OPS, key=int))

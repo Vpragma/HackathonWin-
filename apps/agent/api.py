@@ -204,8 +204,10 @@ async def assistant_mode(request: Request, authorization: str | None = Header(de
     provider, _swapped = contour.provider_for(svc.settings, bank, provider, svc.orchestrator.fallback)
     rules = provider.name.startswith("stub") or svc.guests.rules_only(ident) or bool(exhausted and exhausted())
     note = texts.t("guest.rules_only") if rules and svc.settings.is_public else None
-    return {"rules_only": rules, "note": note, "max_message": svc.guests.max_message(ident),
-            "contour": contour.line(svc.settings, bank, provider.name)}  # fmt: skip
+    out = {"rules_only": rules, "note": note, "max_message": svc.guests.max_message(ident)}
+    if (line := contour.line(svc.settings, bank, provider.name)) is not None:
+        out["contour"] = line  # только у банка с закрытым контуром: у остальных ответ прежний
+    return out
 
 
 class OperationRequest(BaseModel):

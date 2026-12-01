@@ -90,7 +90,7 @@ class WireLog:
         self._lock = threading.Lock()
 
     def add(self, trace_id: str | None, *, api: str, at: datetime, ms: float, method: str, url: str, params: Any,
-            request: Any, status: int, response: Any) -> None:  # fmt: skip
+            request: Any, status: int, response: Any, request_id: str = "") -> None:  # fmt: skip
         if not trace_id:
             return
         parts = urlsplit(str(url))
@@ -122,6 +122,8 @@ class WireLog:
                     "status": status,
                     "response": got,
                     "truncated": cut_a or cut_b,
+                    # номер запроса, который банк пишет в свой журнал (X-Request-ID): есть не у каждого банка
+                    **({"request_id": request_id} if request_id else {}),
                 }
             )
 

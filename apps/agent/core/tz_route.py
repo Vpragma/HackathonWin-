@@ -1,0 +1,319 @@
+"""Банк из ТЗ: фразы семи операций понятны коду целиком (work/tz/TZ-ANALYSIS.md, разделы 5 и 7).
+
+Внешней модели у этого банка нет (контур закрыт, `apps/agent/llm/contour.py`), поэтому просьбы приёмки разбирает
+код: какая операция нужна и с какими аргументами. Операцию он вызывает сам — так же, как это делает модель: через
+реестр, с шагами, фактами и журналом. Чего код не понял, идёт обычным путём.
+
+Здесь же ответ на «почему ты так решил?»: три блока всегда в одном порядке — что получил из банка, что из этого
+вывел, что предположил и чего не знает. После сбоя — что не смог и почему, после вопроса — почему спросил.
+"""
+
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи
+
+from __future__ import annotations
+
+import re
+from typing import TYPE_CHECKING, Any
+
+from apps.agent import texts
+from apps.agent.core import intent, payees
+from apps.agent.llm.base import ToolCall
+from apps.agent.tools.context import Clarification
+from apps.common.agent_response import AgentResponse, Option
+from apps.common.bank import EDITABLE_STATUSES, BankError
+from apps.common.money import format_money
+
+if TYPE_CHECKING:
+    from apps.agent.core.orchestrator import Orchestrator, Run
+
+BANK = "tz"
+A = r"(?<![а-я])"
+Z = r"(?![а-я])"
+WHY_RE = re.compile(
+    A + r"(?:почему\s+(?:ты\s+)?(?:так|именно)|почему\s+(?:он|она|это|такой|такая|столько|не\s+хватит|хватит|спросил|спрашиваешь|отказал)|"
+    r"объясни\w*\s+(?:сво[еи]\s+)?(?:решение|ответ|расч[её]т|выбор)|поясни\w*|обоснуй\w*|"
+    r"как\s+(?:ты\s+)?(?:это\s+)?(?:посчитал|решил|понял|получил|нашел|определил)|"
+    r"откуда\s+(?:ты\s+)?(?:эт\w+\s+)?(?:взял|знаешь|цифр\w*|числ\w*|данны\w*|сумм\w*)|на\s+основании\s+чего|из\s+чего\s+(?:это\s+)?следует)"
+)
+MONEY_RE = re.compile(
+    A + r"(?:сколько\s+(?:у\s+меня\s+|сейчас\s+|всего\s+)*(?:денег|средств|на\s+сч[её]т\w*)|остат(?:ок|ки|ка)|баланс\w*|что\s+на\s+сч[её]т\w*|какие\s+у\s+меня\s+счета)"
+)
+FORECAST_RE = re.compile(A + r"(?:хват(?:ит|ает)\s+ли|хватит\s+(?:мне\s+)?денег|останется\s+ли|сколько\s+останется|уйду\s+ли\s+в\s+минус|прогноз\w*)")
+REPEAT_RE = re.compile(A + r"(?:повтор\w*|продублир\w*|то\s+же\s+самое|как\s+в\s+прошлый\s+раз|так(?:ой|ую)\s+же|так\s+же|еще\s+раз|снова|опять)")
+FIND_RE = re.compile(A + r"(?:найди|найти|покажи|показать|выведи|посмотри|какой|какие|когда|был[аи]?\s+ли|есть\s+ли|ищи|поиск|история|список)" + Z)
+PAYMENT_RE = re.compile(A + r"(?:плат[её]ж\w*|оплат\w*|перевод\w*|операци\w*|списани\w*|платил\w*)")
+PAID_RE = re.compile(
+    A + r"(?:сколько\s+(?:я\s+|мы\s+)?(?:всего\s+)?(?:за|у|вы|пере|от|о)?плати(?:л|ла|ли)|сколько\s+(?:я\s+|мы\s+)?(?:всего\s+)?(?:ушло|перечисл\w+|перев[её]л\w*|отправ\w+)|на\s+какую\s+сумму)"
+)
+PAY_RE = re.compile(A + r"(?:(?:за|о|у)?плати(?:те|ть)?|переведи(?:те)?|перевести|перечисли(?:те)?|перечислить|отправь(?:те)?|кинь|скинь)" + Z)
+# «создай платёжку», «подготовь платёж», «сделай оплату» — тоже просьба заплатить
+CREATE_RE = re.compile(A + r"(?:созда\w+|подготов\w+|сделай\w*|сформир\w+|оформ\w+|выстав\w+)\s+(?:\S+\s+){0,2}?(?:плат[её]ж\w*|оплат\w+|перевод\w*)")
+# слово, после которого человек называет получателя: «платежи омеге», «заплати омеге», «повтори омеге»
+BEFORE_NAME_RE = re.compile(r"плат[её]ж\w*|оплат\w*|(?:за|о)?плати\w*|повтор\w*|перевед\w*|перев[её]л\w*|переводил\w*|перечисл\w*|отправ\w*|ушло|операци\w*|продублир\w*")
+LEGAL_FORMS = frozenset("ооо оао зао одо ип уп чуп чтуп куп руп ао пао".split())
+LAST_RE = re.compile(A + r"(?:последн\w+|крайн\w+|свеж\w+)")
+EVERY_RE = re.compile(A + r"(?:мои|все|всю|любые|вообще)" + Z)
+GENERIC_RE = re.compile(A + r"(?:поставщик\w*|контрагент\w*|партн[её]р\w*|подрядчик\w*|получател\w*|кому-нибудь|кому-то)")
+# о документе по номеру или о его судьбе — это общий путь (статус, отмена, печать), а не поиск платежей контрагенту
+ABOUT_DOC_RE = re.compile(A + r"(?:статус\w*|состояни\w*|исполн\w*|прош[её]л\w*|дош[её]л\w*|уш[её]л\w*|отмен\w*|удал\w*|распечат\w*|измени\w*|исправ\w*)|№\s*\d|\d{7,}")
+NEGATIVE_RE = re.compile(r"(?:^|\s)[-−–]\s?\d")
+# ответ словами на карточку документа: «да» — к коду подписи, «нет» — оставить или удалить черновик
+YES_RE = re.compile(r"(?:да|ага|угу|ок|окей|хорошо|верно|вс[её]\s+верно|согласен|согласна|давай|подтверждаю|подтверди\w*|отправляй\w*|отправь\w*|отправить|подписываю|подписать|подпиши)(?:[\s,.!]+(?:да|отправляй|подтверждаю|пожалуйста))*[\s.!]*")
+NO_RE = re.compile(r"(?:нет|неа|не\s+надо|не\s+нужно|не\s+отправляй\w*|не\s+подтверждаю|отмена|отмени\w*|отбой|стоп|передумал\w*|не\s+хочу)(?:[\s,.!]+(?:нет|не\s+надо|спасибо))*[\s.!]*")
+MONTHS = (
+    ("январ", "в январе"), ("феврал", "в феврале"), ("март", "в марте"), ("апрел", "в апреле"), ("ма[йяе]", "в мае"),
+    ("июн", "в июне"), ("июл", "в июле"), ("август", "в августе"), ("сентябр", "в сентябре"),
+    ("октябр", "в октябре"), ("ноябр", "в ноябре"), ("декабр", "в декабре"),
+)  # fmt: skip
+PERIOD_RE = re.compile(
+    A + r"(?:(?:в|за)\s+(?:прошл\w+|эт\w+|текущ\w+)\s+(?:месяц\w*|недел\w*|год\w*|квартал\w*)|за\s+(?:вс[её]\s+время|неделю|месяц|год)|вчера|сегодня|позавчера)"
+)
+STOP = frozenset(
+    "мой моя мои моё мне меня нам наш наши все всех всю всего вообще последний последние последнего последнему платеж платежи "
+    "платежа платежей платёж оплата оплату перевод переводы денег деньги сумму сумма рублей руб byn за на по в и или ли же бы "
+    "этот этому тот тому пожалуйста срочно быстро еще ещё раз снова опять как прошлый прошлом прошлого ноябре ноября ноябрьские "
+    "найди покажи повтори заплати оплати переведи сколько я заплатил заплатила платил".split()
+)
+
+
+def T(key: str, **values: Any) -> str:  # noqa: N802
+    return texts.t(f"tz.{key}", **values)
+
+
+def low_of(text: str) -> str:
+    return text.lower().replace("ё", "е").strip()
+
+
+def period_words(low: str) -> str | None:
+    for stem, phrase in MONTHS:
+        if re.search(A + stem + r"\w*", low):
+            return phrase
+    found = PERIOD_RE.search(low)
+    return found.group(0) if found else None
+
+
+def said_name(message: str) -> str | None:
+    """Как человек назвал контрагента, которого в данных банка не нашлось: слово с большой буквы (не первое)
+    или слово после «платёж», «заплати», «повтори»."""
+    words = re.findall(r"[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё-]{2,}", message)
+    words = [w for w in words if low_of(w) not in LEGAL_FORMS]
+    named = [w for w in words[1:] if w[0].isupper() and low_of(w) not in STOP and not GENERIC_RE.search(low_of(w))]
+    if named:
+        return named[0]
+    for i, word in enumerate(words):
+        if not BEFORE_NAME_RE.fullmatch(low_of(word)):
+            continue
+        for nxt in words[i + 1 : i + 4]:
+            low = low_of(nxt)
+            if low in STOP or BEFORE_NAME_RE.fullmatch(low) or any(re.match(stem, low) for stem, _ in MONTHS):
+                continue
+            return None if GENERIC_RE.search(low) or FIND_RE.search(low) else nxt
+    return None
+
+
+async def payee_args(run: Run) -> dict[str, Any]:
+    """Кто назван в реплике: один контрагент из данных банка — его номер; иначе — слово человека."""
+    try:
+        book = await payees.book(run)
+    except BankError:
+        book = []
+    found = payees.distinct(payees.mentions(run.message, book))
+    if len(found) == 1:
+        return {"counterparty_id": found[0].id}
+    if GENERIC_RE.search(low_of(run.message)) and not found:
+        return {}
+    name = said_name(run.message)
+    return {"query": name} if name else {}
+
+
+def call(run: Run, name: str, **args: Any) -> ToolCall:
+    clean = {k: v for k, v in args.items() if v not in (None, "")}
+    return ToolCall(id=f"code_{run.turn}", name=name, arguments=clean)
+
+
+def ask(run: Run, key: str, operation: str, options: list[Option], args: dict[str, Any], topic: str = "counterparty") -> None:
+    run.clarification = Clarification(topic=topic, question=T(f"ask.{key}.question"), reason=T(f"ask.{key}.why"),
+                                      options=options, operation=operation)  # fmt: skip
+    run.clarify_call = ToolCall(id=f"ask_{run.turn}", name=operation, arguments=args)
+    run.allowed_drafts = {operation}
+
+
+async def pick(orch: Orchestrator, run: Run) -> ToolCall | bool | None:
+    """Операция для реплики (вызовет код), True — ответ уже дан, None — реплику разбирает общий путь."""
+    if (run.ident.bank or "") != BANK or run.view.attachment is not None:
+        return None
+    low = low_of(run.message)
+    if WHY_RE.search(low):
+        explain(orch, run)
+        return True
+    if await card_reply(run, low):
+        return True
+    if ABOUT_DOC_RE.search(low):
+        return None
+    period = period_words(low)
+    amounts = [a for a in intent.user_amounts(run.message) if a > 0]
+    pays = bool(PAY_RE.search(low) or CREATE_RE.search(low))
+    if FORECAST_RE.search(low):
+        if len(amounts) == 1:
+            # «хватит ли денег заплатить Альфе 5000?» — вопрос, а не просьба: считаем, документ не готовим
+            return call(run, "tz_forecast", mode="amount", amount=f"{amounts[0]:.2f}")
+        whole = bool(REPEAT_RE.search(low) or (period and PAYMENT_RE.search(low)))
+        return call(run, "tz_forecast", mode="repeat_period" if whole else "regular", period=period if whole else None)
+    if PAID_RE.search(low):
+        return call(run, "tz_payments", mode="total", period=period, **await payee_args(run))
+    if REPEAT_RE.search(low) and (PAYMENT_RE.search(low) or pays or len(low.split()) <= 4):
+        amount = f"{amounts[0]:.2f}" if len(amounts) == 1 else None
+        return call(run, "tz_payment", repeat=True, amount=amount, **await payee_args(run))
+    if PAYMENT_RE.search(low) and not pays:
+        who = await payee_args(run)
+        if not who and EVERY_RE.search(low) and not GENERIC_RE.search(low):
+            return call(run, "tz_payments", mode="list", everyone=True, period=period)
+        if who or FIND_RE.search(low) or LAST_RE.search(low):
+            # «последний платёж альфе», «платежи гамме» — глагола нет, а просьба понятна
+            return call(run, "tz_payments", mode="latest" if LAST_RE.search(low) else "list", period=period, **who)
+    if pays:
+        who = await payee_args(run)
+        if NEGATIVE_RE.search(run.raw_message or run.message) and not amounts:
+            ask(run, "amount", "create_payment_draft", [], dict(who) if "counterparty_id" in who else {}, topic="amount")
+            return True
+        if not who and not amounts:
+            # «переведи денег»: ни получателя, ни суммы — один вопрос сразу о том и другом, получатели — кнопками
+            try:
+                book = await payees.book(run)
+            except BankError:
+                book = []
+            options = [
+                Option(id=f"o{i}", label=cp.name, payload={"action": "call", "operation": "tz_payment",
+                                                         "args": {"counterparty_id": cp.id, "repeat": False}})
+                for i, cp in enumerate(book, start=1)
+            ]  # fmt: skip
+            ask(run, "who", "tz_payment", options, {"repeat": False})
+            run.allowed_drafts = {"tz_payment", "create_payment_draft"}
+            return True
+        if who:
+            slots = await _slots(run)
+            one = slots[0] if len(slots) == 1 else None
+            purpose = one.purpose if one is not None and one.purpose else None
+            # «оплати Альфе 1200 по договору 5»: сумма — та, что разобрал общий разбор платежа, а не каждое число фразы
+            amount = f"{one.amount:.2f}" if one is not None and one.amount else (f"{amounts[0]:.2f}" if len(amounts) == 1 else None)
+            return call(run, "tz_payment", repeat=False, amount=amount, purpose=purpose, **who)
+        return None
+    if MONEY_RE.search(low) and not PAYMENT_RE.search(low):
+        return call(run, "tz_money")
+    return None
+
+
+async def card_reply(run: Run, low: str) -> bool:
+    """«да» или «нет» словами после карточки документа. «Да» не отправляет платёж: отправку подтверждает код, который
+    человек вводит в карточке; здесь — только запись «подтверждено человеком» и карточка снова перед глазами."""
+    asked = run.session.last_ask
+    yes, no = YES_RE.fullmatch(low), NO_RE.fullmatch(low)
+    if asked is None or not (yes or no) or not 1 <= run.turn - asked.turn <= 4 or run.session.pending is not None:
+        return False
+    try:
+        doc = await run.gw.get_document(run.session.labeler.unmask_text(str(asked.document_id)))
+    except BankError:
+        return False
+    run.summary_key, run.keep_template = "answer", True
+    if doc.status not in EDITABLE_STATUSES:
+        status = texts.t_or(f"doc_status.{doc.status.value}.label", doc.status.value)
+        run.summary_lines = [T("card.gone", number=doc.number, status=status)]
+        return True
+    amount = format_money(doc.amount, doc.currency) if doc.amount is not None else ""
+    payee = doc.payee.name if doc.payee is not None else ""
+    if yes:
+        run.reopen = doc
+        run.summary_lines = [T("card.yes", number=doc.number, amount=amount, counterparty=payee)]
+        run.log.emit("clarification", "user", tool="human_confirmation", document_id=doc.id,
+                     input={"document_id": doc.id, "number": doc.number, "amount": f"{doc.amount:.2f}" if doc.amount is not None else None},
+                     result_brief=f"подтверждено человеком словами: документ № {doc.number}, {amount}; дальше — код подписи")  # fmt: skip
+        return True
+    options = [
+        Option(id="o1", label=T("card.no.keep"), payload={"action": "kept"}),
+        Option(id="o2", label=T("card.no.drop"),
+               payload={"action": "call", "operation": "cancel_document", "args": {"document_id": doc.id}}),
+    ]  # fmt: skip
+    run.clarification = Clarification(topic="reference", question=T("card.no.question", number=doc.number),
+                                      reason=T("card.no.why"), options=options, operation="cancel_document")  # fmt: skip
+    run.allowed_drafts = {"cancel_document"}
+    run.log.emit("clarification", "user", tool="human_refusal", document_id=doc.id,
+                 result_brief=f"человек отказался от отправки документа № {doc.number}")  # fmt: skip
+    return True
+
+
+async def _slots(run: Run) -> list[Any]:
+    from apps.agent.core import expected
+
+    try:
+        return await expected.payments(run)
+    except BankError:
+        return []
+
+
+# --- «почему ты так решил?» --------------------------------------------------------------------------------------
+MAX_LINES = 8
+
+
+def _values(formula: str, response: AgentResponse) -> str:
+    """«f1 + f2» → «24 950,00 + 19 830,00»: формула числами, как её прочтёт человек."""
+    by_id = {f.id: f.value for f in response.facts}
+    return re.sub(r"f\d+", lambda m: by_id.get(m.group(0), m.group(0)), formula)
+
+
+def explain(orch: Orchestrator, run: Run) -> None:
+    """Объяснение прошлого ответа из того, что записано о нём: запросы к банку, факты, шаги, допущения."""
+    turns = [t for t in run.session.turns if t.response is not None and not WHY_RE.search(low_of(t.user_message or ""))]
+    run.summary_key, run.keep_template = "answer", True
+    if not turns:
+        run.summary_lines = [T("why.none")]
+        return
+    prev = turns[-1]
+    r: AgentResponse = prev.response
+    # ответ кнопкой — без слов: объясняем просьбу, с которой всё началось
+    asked = next((t.user_message.strip() for t in reversed(turns) if (t.user_message or "").strip()), "…")
+    lines = [T("why.about", question=asked), T("why.got")]
+    wire = orch.connector.wire_log.turn(r.trace_id) or {}
+    seen: list[tuple[str, str, int]] = []
+    for x in wire.get("exchanges", []):
+        key = (str(x.get("method")), str(x.get("path")), int(x.get("status") or 0))
+        if key not in seen:
+            seen.append(key)
+    for method, path, status in seen[:MAX_LINES]:
+        lines.append(T("why.request", method=method, path=path, status=str(status) if status else "нет ответа"))
+    if len(seen) > MAX_LINES:
+        lines.append(T("why.requests_more", count=str(len(seen) - MAX_LINES)))
+    bank_facts = [f for f in r.facts if f.source == "bank"]
+    for f in bank_facts[:MAX_LINES]:
+        lines.append(T("why.fact", label=f.label, value=f"{f.value} {f.unit}" if f.unit else f.value))
+    if not seen and not bank_facts:
+        lines.append(T("why.got_nothing"))
+    lines.append(T("why.derived"))
+    derived = 0
+    for s in r.steps:
+        if s.brief and s.status in ("ok", "clarification", "error"):
+            lines.append(T("why.step", title=s.title or s.operation, brief=s.brief))
+            derived += 1
+    for f in (f for f in r.facts if f.source == "calc" and f.formula):
+        lines.append(T("why.calc", label=f.label, value=f"{f.value} {f.unit}" if f.unit else f.value,
+                       formula=_values(f.formula or "", r)))  # fmt: skip
+        derived += 1
+    if not derived:
+        lines.append(T("why.derived_nothing"))
+    lines.append(T("why.assumed"))
+    for a in r.assumptions:
+        lines.append(T("why.item", text=a.text))
+    if not r.assumptions:
+        lines.append(T("why.assumed_nothing"))
+    if r.error is not None:
+        lines.append(T("why.failed", what=r.error.what, why=r.error.why))
+        lines += [T("why.tried", done=d) for d in r.error.done]
+    if r.kind == "clarification" and r.clarification_reason:
+        lines.append(T("why.asked", reason=r.clarification_reason))
+    if r.refusal is not None:
+        lines.append(T("why.refused", text=r.refusal.text))
+    if r.pending_action is not None:
+        lines.append(T("why.not_sent"))
+    run.summary_lines = lines
+    run.keep_lines = len(lines)
+    run.log.emit("verification", "system", tool="explain_previous",
+                 result_brief=f"объяснение ответа {r.trace_id}: запросов {len(seen)}, фактов {len(r.facts)}, допущений {len(r.assumptions)}")  # fmt: skip

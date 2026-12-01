@@ -20,6 +20,7 @@ import httpx
 
 from apps.agent.gateway.bank_a import BankAGateway
 from apps.agent.gateway.bank_b import BankBGateway
+from apps.agent.gateway.bank_tz import BankTzGateway, TzMemory
 from apps.agent.gateway.memory import MemoryBank, MemoryGateway
 
 try:  # чтение второй волны пишет dev-bank (Р-45); нет пакета — работают базовые адаптеры
@@ -81,6 +82,7 @@ class BankConnector:
         memory_bank: MemoryBank | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         transport_b: httpx.AsyncBaseTransport | None = None,
+        transport_tz: httpx.AsyncBaseTransport | None = None,
         clock: Clock | None = None,
     ) -> None:
         self.settings = settings
@@ -90,6 +92,9 @@ class BankConnector:
         self.memory_bank: MemoryBank | None = None
         self.http: httpx.AsyncClient | None = None
         self.http_b: httpx.AsyncClient | None = None
+        self.http_tz: httpx.AsyncClient | None = None  # банк из ТЗ хакатона: подключён, если есть файлы организаторов
+        self.tz_memory = TzMemory()
+        self.clock = clock
         if self.adapter == "memory":
             if memory_bank is None:
                 from apps.agent.gateway.demo_data import build_demo_bank
@@ -104,6 +109,8 @@ class BankConnector:
             # оба банка подключены сразу; настройка называет только банк по умолчанию
             self.http = httpx.AsyncClient(base_url=settings.bank_url, transport=transport, limits=LIMITS)
             self.http_b = httpx.AsyncClient(base_url=settings.bank_b_url, transport=transport_b, limits=LIMITS)
+            if settings.bank_tz_on or transport_tz is not None:
+                self.http_tz = httpx.AsyncClient(base_url=settings.bank_tz_url, transport=transport_tz, limits=LIMITS)
         else:
             raise BankError(BankErrorCode.BANK_UNAVAILABLE, f"Адаптер банка «{self.adapter}» ещё не подключён")
 
@@ -118,7 +125,9 @@ class BankConnector:
     @property
     def banks(self) -> list[str]:
         """Банки, с которыми помощник умеет работать в этом запуске."""
-        return ["memory"] if self.memory_bank is not None else ["a", "b"]
+        if self.memory_bank is not None:
+            return ["memory"]
+        return ["a", "b", "tz"] if self.http_tz is not None else ["a", "b"]
 
     @property
     def known_names(self) -> frozenset[str]:
@@ -138,12 +147,13 @@ class BankConnector:
 
     def client_of(self, bank: str) -> httpx.AsyncClient:
         """HTTP-клиент банка — для адаптера подписи (signing_adapters.py)."""
-        client = self.http_b if bank == "b" else self.http
+        client = {"b": self.http_b, "tz": self.http_tz}.get(bank, self.http)
         assert client is not None
         return client
 
     def display_name(self, bank: str | None = None) -> str:
-        return self.settings.bank_b_name if self.pick(bank) == "b" else self.settings.bank_name
+        names = {"b": self.settings.bank_b_name, "tz": self.settings.bank_tz_name}
+        return names.get(self.pick(bank), self.settings.bank_name)
 
     def gateway(self, access_token: str, *, trace_id: str | None = None, channel: str = "agent",
                 bank: str | None = None) -> BankGateway:  # fmt: skip
@@ -154,7 +164,12 @@ class BankConnector:
             "read_timeout_s": self.settings.bank_read_timeout_s,
             "write_timeout_s": self.settings.bank_write_timeout_s,
         }
-        if self.pick(bank) == "b":
+        picked = self.pick(bank)
+        if picked == "tz":
+            assert self.http_tz is not None
+            gw = BankTzGateway(self.http_tz, access_token, trace_id=trace_id, channel=channel, memory=self.tz_memory,
+                               bank_name=self.settings.bank_tz_name, clock=self.clock, **timeouts)  # fmt: skip
+        elif picked == "b":
             gw = BankBGateway(self.http_b, access_token, trace_id=trace_id, channel=channel, **timeouts)
         else:
             gw = BankAGatewayMoney(self.http, access_token, trace_id=trace_id, channel=channel, **timeouts)
@@ -179,6 +194,6 @@ class BankConnector:
         return caps
 
     async def aclose(self) -> None:
-        for client in (self.http, self.http_b):
+        for client in (self.http, self.http_b, self.http_tz):
             if client is not None:
                 await client.aclose()

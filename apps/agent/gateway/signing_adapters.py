@@ -10,11 +10,12 @@ from typing import Any
 
 from apps.agent.gateway.bank_a_signing import BankASigningGateway
 from apps.agent.gateway.bank_b_signing import BankBSigningGateway
+from apps.agent.gateway.bank_tz_signing import BankTzSigningGateway
 from apps.agent.gateway.factory import BankConnector
 from apps.agent.gateway.memory_signing import MemorySigningGateway
 from apps.common.bank import SigningGateway
 
-ADAPTERS: dict[str, Any] = {"a": BankASigningGateway, "b": BankBSigningGateway}
+ADAPTERS: dict[str, Any] = {"a": BankASigningGateway, "b": BankBSigningGateway, "tz": BankTzSigningGateway}
 
 
 def signing_adapter(connector: BankConnector, sign_token: str, *, trace_id: str | None = None) -> SigningGateway:

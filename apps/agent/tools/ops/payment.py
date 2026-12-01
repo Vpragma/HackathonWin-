@@ -710,10 +710,10 @@ async def _after_payment_calendar(
     await ctx.begin_phase("check_calendar")
     try:
         items, ev = await ctx.gw.tracked("list_obligations", ctx.today, ctx.today + timedelta(days=90))
-    except BankError:
-        await ctx.end_phase(
-            texts.t("honesty.not_checked", reason=texts.t("honesty.not_checked_reasons.bank_unavailable"))
-        )
+    except BankError as err:
+        # календаря в API банка нет (банк из ТЗ) — это не «банк не ответил»: говорим как есть
+        why = "not_in_api" if (err.details or {}).get("reason") == "not_in_api" else "bank_unavailable"
+        await ctx.end_phase(texts.t("honesty.not_checked", reason=texts.t(f"honesty.not_checked_reasons.{why}")))
         return None
     upcoming = sorted((o for o in items if o.status != "paid"), key=lambda o: o.due_date)
     if hint and any(o.kind == hint for o in upcoming):

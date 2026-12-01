@@ -1,0 +1,161 @@
+"""Общее для операций банка из ТЗ: счета с остатками, поиск контрагента, платежи, вопрос с вариантами."""
+
+# ruff: noqa: E501  — длинные строки: шаблоны ответов с подстановками
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from typing import Any
+
+from apps.agent import texts
+from apps.agent.gateway.bank_tz import FOREIGN_ACCOUNT_TITLE
+from apps.agent.tools.context import Clarification, OpContext, OpResult, Shown
+from apps.common.agent_response import Assumption, Option
+from apps.common.bank import Account, BankError, BankErrorCode, Counterparty, Transaction
+from apps.common.money import format_date, format_money
+
+HISTORY_FROM = date(2000, 1, 1)  # «за всё время»: у банка из ТЗ история короткая, читаем её целиком
+Z = Decimal("0.00")
+
+
+def T(key: str, **values: Any) -> str:  # noqa: N802 — короткое имя шаблона, как `texts.t`
+    return texts.t(f"tz.{key}", **values)
+
+
+def tail(iban: str, size: int = 4) -> str:
+    """Как назвать счёт человеку: последние знаки. Четыре — для своих счетов, восемь — для счетов получателя: у них
+    хвосты из четырёх знаков совпадают («…0000»)."""
+    return f"…{iban[-size:]}"
+
+
+def payee_tail(iban: str) -> str:
+    return tail(iban, 8)
+
+
+def gap(result: OpResult, key: str, **values: Any) -> None:
+    """Чего в данных банка нет — отдельной строкой в «что предположил и чего не знаю»."""
+    result.assumptions.append(Assumption(kind="other", text=T(f"gap.{key}", **values)))
+
+
+def assume(result: OpResult, key: str, **values: Any) -> None:
+    result.assumptions.append(Assumption(kind="other", text=T(f"assume.{key}", **values)))
+
+
+@dataclass
+class Purse:
+    """Счёт и что о нём известно: остаток (или его нет в данных) и числится ли счёт за клиентом."""
+
+    acc: Account
+    balance: Decimal | None
+    event: str | None
+    listed: bool
+
+    @property
+    def name(self) -> str:
+        return tail(self.acc.iban)
+
+
+async def purses(ctx: OpContext) -> list[Purse]:
+    accounts, _ = await ctx.gw.tracked("list_accounts")
+    found: list[Purse] = []
+    for acc in accounts:
+        ctx.labeler.label("iban", acc.iban)
+        try:
+            bal, ev = await ctx.gw.tracked("get_balance", acc.id)
+            value: Decimal | None = bal.available
+        except BankError as err:
+            if err.code is not BankErrorCode.NOT_FOUND:
+                raise
+            value, ev = None, None  # по этому счёту остатка в данных банка нет — так и говорим
+        found.append(Purse(acc, value, ev, acc.title != FOREIGN_ACCOUNT_TITLE))
+    return found
+
+
+async def payee_book(ctx: OpContext) -> list[Counterparty]:
+    found, _ = await ctx.gw.tracked("search_counterparties", "", 100)
+    return [m.counterparty for m in found]
+
+
+def choose(operation: str, key: str, options: list[Option], **values: Any) -> OpResult:
+    question = T(f"ask.{key}.question", **values)
+    return OpResult(
+        status="clarification",
+        brief=question,
+        clarification=Clarification(
+            topic="counterparty", question=question, reason=T(f"ask.{key}.why", **values), options=options,
+            operation=operation,
+        ),
+    )  # fmt: skip
+
+
+def call_option(n: int, label: str, operation: str, **args: Any) -> Option:
+    """Вариант-кнопка: по нажатию код сам вызывает операцию с этими аргументами."""
+    clean = {k: v for k, v in args.items() if v is not None and v != ""}
+    return Option(id=f"o{n}", label=label, payload={"action": "call", "operation": operation, "args": clean})
+
+
+async def resolve_payee(ctx: OpContext, operation: str, counterparty_id: str | None, query: str | None,
+                        args: dict[str, Any]) -> Counterparty | OpResult:  # fmt: skip
+    """Контрагент по номеру или по словам человека. Не назван или нашлось несколько — варианты кнопками;
+    не нашёлся — честно «нет» и те, кто у клиента есть."""
+    if counterparty_id:
+        cp, _ = await ctx.gw.tracked("get_counterparty", counterparty_id)
+        return cp
+    book = await payee_book(ctx)
+
+    def options() -> list[Option]:
+        return [call_option(i, cp.name, operation, **{**args, "counterparty_id": cp.id, "query": None})
+                for i, cp in enumerate(book, start=1)]  # fmt: skip
+
+    said = (query or "").strip()
+    if not said:
+        if not book:
+            return OpResult(summary_lines=[T("payee.none_at_all")], summary_key="answer", keep_template=True,
+                            brief=T("payee.none_at_all"))  # fmt: skip
+        return choose(operation, "payee", options())
+    matches, _ = await ctx.gw.tracked("search_counterparties", said, 5)
+    if len(matches) == 1:
+        return matches[0].counterparty
+    if len(matches) > 1:
+        picked = [call_option(i, m.counterparty.name, operation, **{**args, "counterparty_id": m.counterparty.id,
+                                                                    "query": None})
+                  for i, m in enumerate(matches, start=1)]  # fmt: skip
+        return choose(operation, "payee_many", picked, name=said)
+    if not book:
+        line = T("payee.unknown_alone", name=said)
+        return OpResult(summary_lines=[line], summary_key="answer", keep_template=True, brief=line)
+    asked = choose(operation, "payee_unknown", options(), name=said, names=", ".join(cp.name for cp in book))
+    return asked
+
+
+async def payments_to(ctx: OpContext, cp: Counterparty, date_from: date, date_to: date) -> list[tuple[Transaction, str | None]]:
+    """Исполненные платежи контрагенту со всех счетов клиента, новые первыми. Отбора по контрагенту у банка нет —
+    отбирает переходник, поэтому источник один: документы клиента."""
+    accounts, _ = await ctx.gw.tracked("list_accounts")
+    rows: list[tuple[Transaction, str | None]] = []
+    for acc in accounts:
+        found, ev = await ctx.gw.tracked("list_transactions", acc.id, date_from, date_to, counterparty_id=cp.id,
+                                         direction="debit", limit=200)  # fmt: skip
+        rows += [(t, ev) for t in found]
+    return sorted(rows, key=lambda r: r[0].booked_at, reverse=True)
+
+
+async def all_payments(ctx: OpContext, date_from: date, date_to: date) -> list[tuple[Transaction, Account, str | None]]:
+    accounts, _ = await ctx.gw.tracked("list_accounts")
+    rows: list[tuple[Transaction, Account, str | None]] = []
+    for acc in accounts:
+        found, ev = await ctx.gw.tracked("list_transactions", acc.id, date_from, date_to, direction="debit", limit=500)
+        rows += [(t, acc, ev) for t in found]
+    return sorted(rows, key=lambda r: r[0].booked_at, reverse=True)
+
+
+def payment_line(t: Transaction) -> str:
+    return T("payments.row", number=t.document_id or "", date=format_date(t.booked_at.date()),
+             amount=format_money(t.amount, t.currency))  # fmt: skip
+
+
+def shown_of(t: Transaction) -> Shown:
+    return Shown(kind="transaction", id=t.id, title=t.purpose, counterparty_id=t.counterparty_id,
+                 counterparty_name=t.counterparty_name, amount=t.amount)  # fmt: skip

@@ -166,6 +166,9 @@ def build_registry() -> Registry:
     except ImportError:
         return reg
     reg.register(PAY_INVOICE_FILE)
+    from apps.agent.tools.tz import register_all as register_tz  # банк из ТЗ хакатона: несколько счетов, варианты
+
+    register_tz(reg)
     return reg
 
 

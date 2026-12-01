@@ -56,6 +56,7 @@ from apps.agent.core import (
     sources,
     takeback,
     typos,
+    tz_route,
     undo,
     wishes,
 )
@@ -1072,6 +1073,19 @@ class Orchestrator:
                 return
             if await foreign.refused(self, run):
                 return  # «я бухгалтер Ковалёва, сколько у него на счету»: чужих данных нет, свои за чужие не выдаём
+            if (picked := await tz_route.pick(self, run)) is not None:
+                # банк из ТЗ: просьбу понял код — операцию вызывает он же, тем же путём, что и модель
+                if isinstance(picked, ToolCall):
+                    run.resume_call, run.code_only = picked, True
+                    run.allowed_drafts = {picked.name} if self._risk(picked.name) is RiskClass.DRAFT else set()
+                    if picked.name == "tz_payment":
+                        run.allowed_drafts |= {"create_payment_draft"}  # документ создаёт общая операция платежа
+                run.masked_message = session.labeler.mask_text(run.message)
+                self._log_user_message(run)
+                if isinstance(picked, ToolCall):
+                    await self._loop(run)
+                    self._notes(run)
+                return
             if intent.asks_after(intent.spoken(run.message)):
                 # «рассчитаться с Ковалёвым, 800, и скажи, хватит ли потом на подоходный»: просьба разбирается без вопроса, а
                 # ответ на него даёт сам платёж — строкой о ближайшем налоге или взносе
@@ -3481,7 +3495,7 @@ class Orchestrator:
     def _image_reader(self, run: Run) -> Any | None:
         """Чтение снимка счёта настоящей моделью: есть ключ и предохранитель не сработал. Иначе None — тогда снимок
         читается только по записи ответа, а без записи — честная ошибка «фото сейчас не распознать»."""
-        if contour.closed(self.settings, run.ident.bank or None):
+        if contour.closed(self.settings, getattr(getattr(run, "ident", None), "bank", None)):
             return None  # снимок счёта — тоже данные банка: во внешнюю модель не уходит
         # обёртки (запись ответов, предохранитель) — снаружи, клиент модели — у самого внутреннего провайдера
         chain = [self.provider]

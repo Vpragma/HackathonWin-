@@ -1,0 +1,129 @@
+"""Банк из ТЗ: живые формулировки жюри доходят до нужной операции без модели (встроенные правила и маршрут фраз).
+
+Жюри пишет своими словами, а внешней модели у этого банка нет — поэтому набор фраз здесь и есть проверка «приёма запроса».
+Нет файлов организаторов (`work/tz/data`) — тесты пропускаются.
+"""
+
+# ruff: noqa: E501  — длинные строки: фразы
+
+from __future__ import annotations
+
+import pytest
+
+from apps.agent.tests.tz_site import HAVE_DATA, NO_DATA, TzSite
+
+pytestmark = pytest.mark.skipif(not HAVE_DATA, reason=NO_DATA)
+
+MONEY = [
+    "Сколько у меня денег?", "какой у меня остаток", "покажи баланс", "остатки по счетам", "что на счетах?",
+    "сколько средств на счёте", "сколько всего денег на счетах", "Баланс", "остаток",
+]  # fmt: skip
+LATEST = [
+    "Найди последний платёж Альфе", "когда я последний раз платил Бете", "покажи последнюю оплату Гамме",
+    "последний платеж альфе", "какой был последний платёж бете?", "найди мой последний платёж ООО Альфа",
+]  # fmt: skip
+LISTED = [
+    "Покажи платежи Альфе", "какие платежи были Гамме в ноябре", "история платежей Бете", "все платежи бете",
+    "найди операции по Гамме", "платежи альфе",
+]  # fmt: skip
+TOTAL = [
+    "Сколько я заплатил Гамме в ноябре?", "сколько всего ушло Альфе", "на какую сумму я платил Бете",
+    "сколько перевёл гамме", "сколько мы заплатили бете за ноябрь",
+]  # fmt: skip
+REPEAT = [
+    "Повтори последний платёж Бете", "повтори платёж альфе", "продублируй оплату Бете", "сделай такой же платёж Альфе",
+    "оплати Бете как в прошлый раз", "ещё раз заплати Альфе", "повтори бете",
+]  # fmt: skip
+FORECAST = [
+    "Хватит ли денег, если повторить все ноябрьские платежи?", "хватит ли мне денег на регулярные платежи",
+    "хватит ли денег до конца месяца", "сколько останется после регулярных платежей", "прогноз остатка",
+    "хватит ли денег заплатить Альфе 5000", "хватит ли на платёж Бете 30000?",
+]  # fmt: skip
+PAY = [
+    "Заплати Альфе 500 за товар", "переведи Бете 300 рублей за услуги", "оплати Альфе 1200 по договору 5",
+    "отправь Альфе 200 за доставку", "создай платёжку Бете на 300 за аренду", "подготовь платёж Альфе 150 за материалы",
+]  # fmt: skip
+VAGUE = ["переведи денег", "заплати", "хочу оплатить", "нужно перевести деньги"]
+WHY = ["почему ты так решил?", "объясни своё решение", "как ты это посчитал", "откуда эти цифры?", "почему такой ответ", "обоснуй"]
+
+
+@pytest.fixture(scope="module")
+def site(tmp_path_factory) -> TzSite:
+    s = TzSite(tmp_path_factory.mktemp("tz_phrases"))
+    with s.http:
+        yield s
+
+
+def last_op(r: dict) -> str:
+    done = [s["operation"] for s in r.get("steps") or []]
+    return done[-1] if done else ""
+
+
+@pytest.mark.parametrize("phrase", MONEY)
+def test_money(site, phrase):
+    r = site.chat(phrase)
+    assert last_op(r) == "tz_money" and "44 780,00" in r["summary"].replace(" ", " "), r["summary"]
+
+
+@pytest.mark.parametrize("phrase", LATEST)
+def test_latest_payment(site, phrase):
+    r = site.chat(phrase)
+    assert last_op(r) == "tz_payments" and r["summary"].startswith("Последний платёж"), r["summary"]
+    assert "Источник — документы банка" in r["summary"]
+
+
+@pytest.mark.parametrize("phrase", LISTED)
+def test_payments_list(site, phrase):
+    r = site.chat(phrase)
+    assert last_op(r) == "tz_payments" and "платежей —" in r["summary"] and "№ 2009" in r["summary"], r["summary"]
+
+
+@pytest.mark.parametrize("phrase", TOTAL)
+def test_paid_total(site, phrase):
+    r = site.chat(phrase)
+    assert last_op(r) == "tz_payments" and "платежей —" in r["summary"], r["summary"]
+
+
+@pytest.mark.parametrize("phrase", REPEAT)
+def test_repeat(site, phrase):
+    r = site.chat(phrase)
+    assert r["kind"] == "confirmation_required" and r["summary"].startswith("Черновик платежа подготовлен"), r["summary"]
+    site.chat("нет", session_id=r["session_id"])
+    site.chat("", session_id=r["session_id"], option_id="o2")  # черновик удалён: следующая фраза начинает с чистого листа
+
+
+@pytest.mark.parametrize("phrase", FORECAST)
+def test_forecast(site, phrase):
+    r = site.chat(phrase)
+    assert last_op(r) == "tz_forecast" and r["kind"] == "answer", (r["kind"], r["summary"])
+    assert r["summary"].startswith(("Хватит", "Не хватит")), r["summary"]
+    assert not r.get("pending_action")  # вопрос «хватит ли» документа не готовит
+
+
+@pytest.mark.parametrize("phrase", PAY)
+def test_new_payment(site, phrase):
+    r = site.chat(phrase)
+    assert r["kind"] == "confirmation_required" and "Счёт списания — …" in r["summary"], (r["kind"], r["summary"])
+    site.chat("нет", session_id=r["session_id"])
+    site.chat("", session_id=r["session_id"], option_id="o2")
+
+
+@pytest.mark.parametrize("phrase", VAGUE)
+def test_vague_request_is_one_question(site, phrase):
+    r = site.chat(phrase)
+    assert r["kind"] == "clarification" and r["summary"].startswith("Укажите сумму и получателя"), r["summary"]
+    assert len(r["options"]) == 3
+
+
+@pytest.mark.parametrize("phrase", WHY)
+def test_why(site, phrase):
+    first = site.chat("Сколько у меня денег?")
+    r = site.chat(phrase, session_id=first["session_id"])
+    assert r["summary"].startswith("Объясняю ответ на «Сколько у меня денег?»"), r["summary"]
+    assert "Что я получил из банка:" in r["summary"]
+
+
+@pytest.mark.parametrize("phrase", ["привет", "спасибо", "что ты умеешь?"])
+def test_small_talk_goes_the_usual_way(site, phrase):
+    r = site.chat(phrase)
+    assert r["kind"] == "answer" and not r.get("steps"), r["summary"]

@@ -1,0 +1,282 @@
+"""Приёмка по ТЗ хакатона (work/tz/TZ-ANALYSIS.md, раздел 7): семь операций на данных организаторов и через их API.
+
+Банк — имитация их семи запросов на их файлах (`apps/mockbank_tz`), помощник ходит в неё переходником
+(`apps/agent/gateway/bank_tz.py`). Внешней модели у этого банка нет: отвечают встроенные правила.
+Нет файлов организаторов (`work/tz/data`) — тесты пропускаются.
+"""
+
+# ruff: noqa: E501  — длинные строки: проверки с текстами ответов
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from apps.agent.llm.base import LLMRequest, LLMResponse
+from apps.agent.tests.tz_site import HAVE_DATA, MAIN, NO_DATA, TzSite
+
+pytestmark = pytest.mark.skipif(not HAVE_DATA, reason=NO_DATA)
+
+POOR, CHEM, QUIET, NO_ACCOUNTS = 2000000022, 2000000030, 2000000023, 2000000024
+WHY = "почему ты так решил?"
+BLOCKS = ("Что я получил из банка:", "Что из этого вывел:", "Что предположил и чего не знаю:")
+NBSP = " "
+
+
+def text(r: dict) -> str:
+    return r["summary"].replace(NBSP, " ")
+
+
+@pytest.fixture
+def site(tmp_path) -> TzSite:
+    s = TzSite(tmp_path)
+    with s.http:
+        yield s
+
+
+def why(site: TzSite, sid: str, client_id: int = MAIN) -> str:
+    """«Почему ты так решил?» — три блока всегда в одном порядке."""
+    said = text(site.chat(WHY, client_id=client_id, session_id=sid))
+    places = [said.index(b) for b in BLOCKS]
+    assert places == sorted(places), said
+    return said
+
+
+def test_how_much_money(site):
+    r = site.chat("Сколько у меня денег?")
+    said = text(r)
+    assert "24 950,00 BYN" in said and "19 830,00 BYN" in said and "Всего: 44 780,00 BYN" in said
+    assert "запросов: 2" in said and r["model"] in (None, "stub-rules")
+    paths = [x["path"] for x in site.bank_requests() if x["path"].endswith("/balance")]
+    assert len(paths) == 2 and all(x["requestId"] for x in site.bank_requests() if x["path"].startswith("/api/v1"))
+    explained = why(site, r["session_id"])
+    assert "/balance, ответ 200" in explained and "44 780,00 BYN (24 950,00 + 19 830,00)" in explained
+    assert "ничего не предполагал" in explained
+
+
+def test_last_payment_to_a_counterparty(site):
+    r = site.chat("Найди последний платёж Альфе")
+    said = text(r)
+    assert "№ 20095193 от 12.11.2026, 840,50 BYN" in said
+    assert "Доплата по договору № 12 от 02.11.2026 за товары" in said
+    assert "Источник — документы банка" in said
+    assert "/documents, ответ 200" in why(site, r["session_id"])
+
+
+def test_paid_to_a_counterparty_in_a_month(site):
+    r = site.chat("Сколько я заплатил Гамме в ноябре?")
+    said = text(r)
+    assert "10 950,80 BYN" in said and "4 200,00 BYN" in said and "6 750,80 BYN" in said
+    explained = why(site, r["session_id"])
+    assert "Период «в ноябре» понял как 01.11.2026–30.11.2026" in explained
+
+
+def test_repeat_then_yes_then_code(site):
+    r = site.chat("Повтори последний платёж Бете")
+    said = text(r)
+    assert r["kind"] == "confirmation_required"
+    assert said.startswith("Черновик платежа подготовлен. Подтвердите отправку.")
+    assert "1 950,00 BYN" in said and "Счёт списания — …0020" in said
+    card = r["pending_action"]
+    # через их API: создать черновик и заполнить его — два запроса; подписи среди запросов помощника нет
+    calls = [(x["method"], x["path"]) for x in site.bank_requests()]
+    assert ("POST", f"/api/v1/clients/{MAIN}/documents") in calls
+    assert ("PATCH", f"/api/v1/clients/{MAIN}/documents/{card['document_id']}") in calls
+    assert not any(path.endswith("/sign") for _, path in calls)
+    doc = next(d for d in site.bank.documents[MAIN] if str(d["id"]) == card["document_id"])
+    attrs = {a["enumName"]: a["value"] for a in doc["attributes"]}
+    assert attrs["COMMON_COLUMNS_AMOUNT"] == "1950.00" and attrs["COMMON_COLUMNS_CONTRAGENT"] == "ООО Бета"
+    assert attrs["COMMON_COLUMNS_CUSTOMER_ACCOUNT"].endswith("0020") and attrs["PAYMENT_PURPOSE"].startswith("Аванс по договору № 45")
+    assert doc["status"]["name"] == "Готов к подписанию"
+    explained = why(site, r["session_id"])
+    assert "Документ только подготовлен" in explained
+    # «да» словами: деньги не уходят, открывается шаг с кодом
+    yes = site.chat("да", session_id=r["session_id"])
+    assert "подтверждается одноразовым кодом" in text(yes) and yes["pending_action"]["document_id"] == card["document_id"]
+    assert doc["status"]["name"] == "Готов к подписанию"
+    assert "подтверждено человеком словами" in site.journal_text()
+    # код из «телефона» — и только тогда документ принят банком
+    challenge = site.request_code(card["document_id"], card["fingerprint"])
+    assert challenge.status_code == 200, challenge.text
+    done = site.sign(card["document_id"], card["fingerprint"], challenge.json()["challenge_id"], site.last_code())
+    assert done.status_code == 200, done.text
+    assert done.json()["status"] in ("ACCEPTED", "EXECUTED")
+    after = text(site.chat("Сколько у меня денег?", session_id=r["session_id"]))
+    assert "17 880,00 BYN" in after and "Всего: 42 830,00 BYN" in after
+
+
+def test_no_means_nothing_is_sent(site):
+    r = site.chat("Повтори последний платёж Бете")
+    card = r["pending_action"]
+    no = site.chat("нет", session_id=r["session_id"])
+    assert no["kind"] == "clarification" and text(no).startswith(f"Не отправляю. Черновик № {card['document_number']}")
+    assert [o["label"] for o in no["options"]] == ["Оставить черновик", "Удалить черновик"]
+    gone = site.chat("", session_id=r["session_id"], option_id="o2")
+    assert "отменён" in text(gone)
+    doc = next(d for d in site.bank.documents[MAIN] if str(d["id"]) == card["document_id"])
+    assert doc["status"]["name"] == "Черновик"  # реквизиты очищены: подписать нечего
+    assert site.request_code(card["document_id"], card["fingerprint"]).status_code != 200
+
+
+def test_silence_sends_nothing(site):
+    r = site.chat("Повтори последний платёж Бете")
+    doc = next(d for d in site.bank.documents[MAIN] if str(d["id"]) == r["pending_action"]["document_id"])
+    assert doc["status"]["id"] == 17010
+    assert text(site.chat("Сколько у меня денег?", session_id=r["session_id"])).count("19 830,00 BYN") == 1
+
+
+def test_forecast_repeat_november(site):
+    r = site.chat("Хватит ли денег, если повторить все ноябрьские платежи?")
+    said = text(r)
+    assert said.startswith("Хватит.") and "44 780,00 BYN − 18 391,30 BYN = 26 388,70 BYN" in said
+    assert "Поступлений, комиссий и предстоящих списаний в данных банка нет" in said
+    explained = why(site, r["session_id"])
+    assert "Допустил, что суммы и получатели будут те же" in explained
+    assert "Нет в данных банка: поступления на счёт" in explained
+    assert "26 388,70 BYN (44 780,00 − 18 391,30)" in explained
+
+
+def test_vague_and_wrong_requests(site):
+    vague = site.chat("переведи денег")
+    assert vague["kind"] == "clarification" and text(vague).startswith("Укажите сумму и получателя")
+    assert [o["label"] for o in vague["options"]] == ["ООО Альфа", "ООО Бета", "ООО Гамма"]
+    assert "Почему спросил: В просьбе нет ни получателя, ни суммы." in why(site, vague["session_id"])
+    minus = site.chat("Заплати Альфе -500")
+    assert minus["kind"] == "clarification" and text(minus).startswith("Сумма должна быть больше нуля")
+    assert not any(x["method"] in ("POST", "PATCH") and x["path"].startswith("/api/v1") for x in site.bank_requests())
+
+
+def test_unknown_counterparty_offers_the_known_ones(site):
+    r = site.chat("Найди платежи Омеге")
+    assert r["kind"] == "clarification" and "никого не нашёл" in text(r)
+    assert [o["label"] for o in r["options"]] == ["ООО Альфа", "ООО Бета", "ООО Гамма"]
+    picked = site.chat("", session_id=r["session_id"], option_id="o1")
+    assert "ООО Альфа, за всё время: 2 090,50 BYN" in text(picked)
+    generic = site.chat("Найди мой последний платёж поставщику")
+    assert generic["kind"] == "clarification" and text(generic).startswith("Уточните контрагента")
+
+
+def test_two_accounts_of_a_counterparty_is_a_question(site):
+    r = site.chat("Повтори платёж Гамме")
+    assert r["kind"] == "clarification" and "…39350000" in text(r) and "…39330000" in text(r)
+    labels = [o["label"] for o in r["options"]]
+    assert labels[0] == "…39350000 — из справочника банка" and labels[1].startswith("…39330000 — из платежа № 20095197")
+    assert not any(x["method"] == "POST" and x["path"].endswith("/documents") for x in site.bank_requests())
+    made = site.chat("", session_id=r["session_id"], option_id="o2")
+    assert made["kind"] == "confirmation_required" and "Счёт получателя …39330000 — из платежа № 20095197" in text(made)
+    doc = next(d for d in site.bank.documents[MAIN] if str(d["id"]) == made["pending_action"]["document_id"])
+    attrs = {a["enumName"]: a["value"] for a in doc["attributes"]}
+    assert attrs["COMMON_COLUMNS_CONTRAGENT_ACCOUNT"].endswith("39330000") and attrs["COMMON_COLUMNS_AMOUNT"] == "6750.80"
+
+
+def test_bank_down_is_said_plainly(site):
+    site.fault("documents", "500")
+    r = site.chat("Найди платёж Альфе")
+    assert r["kind"] == "error" and r["error"]["code"] == "BANK_UNAVAILABLE"
+    assert r["error"]["what"].startswith("Банк сейчас не отвечает") and r["error"]["done"] and r["error"]["next"]
+    explained = why(site, r["session_id"])
+    assert "/documents, ответ 500" in explained and "Что не смог сделать и почему: Банк сейчас не отвечает" in explained
+    site.fault("documents", None)
+    assert "№ 20095193" in text(site.chat("Найди последний платёж Альфе", session_id=r["session_id"]))
+
+
+def test_not_enough_money_and_a_data_mismatch(site):
+    r = site.chat("Повтори платёж Дзете", client_id=POOR)
+    said = text(r)
+    assert r["kind"] == "answer" and "не хватает 902,40 BYN" in said and "Документ не готовлю" in said
+    assert "На счёте …0011 18,00 BYN, платёж — 920,40 BYN" in said
+    assert "не числится в списке ваших счетов: в данных банка расхождение" in said
+    assert not any(x["method"] == "POST" and x["path"].endswith("/documents") for x in site.bank_requests())
+    money = text(site.chat("Сколько у меня денег?", client_id=POOR))
+    assert "Счёт …0012: остатка по нему в данных банка нет" in money and "в итог я его не включил" in money
+
+
+def test_two_directory_accounts_and_a_payee_outside_the_directory(site):
+    r = site.chat("Заплати Астре 1000 за реактивы", client_id=CHEM)
+    assert r["kind"] == "clarification" and len(r["options"]) >= 2
+    assert sum("из справочника банка" in o["label"] for o in r["options"]) == 2
+    made = site.chat("", client_id=CHEM, session_id=r["session_id"], option_id="o1")
+    assert made["kind"] == "confirmation_required"
+    doc = next(d for d in site.bank.documents[CHEM] if str(d["id"]) == made["pending_action"]["document_id"])
+    attrs = {a["enumName"]: a["value"] for a in doc["attributes"]}
+    assert attrs["COMMON_COLUMNS_AMOUNT"] == "1000.00" and "реактив" in attrs["PAYMENT_PURPOSE"].lower()
+    theta = site.chat("Повтори платёж Тете", client_id=CHEM)
+    assert theta["kind"] == "confirmation_required"
+    assert "нет в справочнике банка: реквизиты взяты из платежа № 20095207" in text(theta)
+    assert any("взял из платежа № 20095207" in a["text"] for a in theta["assumptions"])
+
+
+def test_no_history_and_no_accounts(site):
+    quiet = text(site.chat("Покажи мои платежи", client_id=QUIET))
+    assert "история пуста" in quiet and "11 040,00 BYN" in quiet
+    none = site.chat("Сколько у меня денег?", client_id=NO_ACCOUNTS)
+    assert text(none).startswith("Счетов у вас нет")
+
+
+def test_someone_elses_token_does_not_open_this_client(site):
+    """Кто спрашивает, решает пропуск банка, а не слова: чужие документы помощник не покажет и не узнает."""
+    r = site.chat("Найди последний платёж Альфе", client_id=CHEM)  # Альфа — контрагент другого клиента
+    assert "20095193" not in text(r) and "840,50" not in text(r)
+
+
+@pytest.mark.security
+def test_cloud_model_is_never_called_for_this_bank(tmp_path):
+    class Cloud:
+        name = "claude-haiku-5-5"
+        calls = 0
+
+        async def complete(self, req: LLMRequest) -> LLMResponse:
+            Cloud.calls += 1
+            return LLMResponse(text="ок", model=self.name)
+
+        async def health(self) -> str:
+            return "рабочий"
+
+    site = TzSite(tmp_path, provider=Cloud())
+    with site.http:
+        for phrase in ("Сколько у меня денег?", "Расскажи что-нибудь о моих делах", "Повтори последний платёж Бете"):
+            r = site.chat(phrase)
+            assert r["model"] in (None, "stub-rules"), r["model"]
+        mode = site.http.get("/v1/assistant/mode", headers=site.head()).json()
+        assert mode["contour"] == "Модель: встроенные правила. Данные банка не покидают контур."
+    assert Cloud.calls == 0
+    assert "контур банка закрыт" in site.journal_text()
+
+
+@pytest.mark.security
+def test_assistant_token_cannot_sign(site):
+    """Подпись — только пропуском подписи и только кодом: пропуск помощника банк на `…/sign` не принимает."""
+    r = site.chat("Повтори последний платёж Бете")
+    card = r["pending_action"]
+    refused = site.http.post(f"/v1/confirm/{card['document_id']}/code", json={"fingerprint": card["fingerprint"]},
+                             headers=site.head(MAIN, "accessToken"))  # fmt: skip
+    assert refused.status_code in (401, 403), refused.text
+    challenge = site.request_code(card["document_id"], card["fingerprint"])
+    wrong = site.sign(card["document_id"], card["fingerprint"], challenge.json()["challenge_id"], "000000")
+    if site.last_code() != "000000":
+        assert wrong.status_code != 200 and json.dumps(wrong.json(), ensure_ascii=False)
+        doc = next(d for d in site.bank.documents[MAIN] if str(d["id"]) == card["document_id"])
+        assert doc["status"]["id"] == 17010
+
+
+def test_every_api_request_is_in_the_journal(site):
+    """Журнал: на каждый запрос к API банка — запись с методом, путём, X-Request-ID, кодом ответа и временем."""
+    site.fault("documents", "500", count=1)
+    site.chat("Найди последний платёж Альфе")
+    site.chat("Повтори последний платёж Бете")
+    events = [json.loads(line) for line in site.journal_text().splitlines() if line.strip()]
+    http = [e for e in events if e.get("tool") == "http_request"]
+    assert http, "записей о запросах к API нет"
+    for e in http:
+        assert set(e["input"]) >= {"method", "path", "request_id", "http_status", "operation"}
+        assert e["duration_ms"] >= 0 and e["ts"]
+        assert str(MAIN) not in e["input"]["path"] and "BY0" not in e["input"]["path"]  # путь — шаблоном, без номеров
+    seen = {(e["input"]["method"], e["input"]["path"]) for e in http}
+    assert ("GET", "/api/v1/accounts/{accountNumber}/balance") in seen
+    assert ("POST", "/api/v1/clients/{id}/documents") in seen
+    assert ("PATCH", "/api/v1/clients/{id}/documents/{documentId}") in seen
+    assert any(e["input"]["http_status"] == 500 and e["status"] == "error" for e in http)
+    # те же номера запросов видит банк в своём списке: по ним запись помощника сходится с записью банка
+    bank_ids = {x["requestId"] for x in site.bank_requests()}
+    assert {e["input"]["request_id"] for e in http} <= bank_ids
