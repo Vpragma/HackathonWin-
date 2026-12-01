@@ -164,6 +164,14 @@ BANK_ONLY: dict[str, str] = {
 }  # fmt: skip
 
 
+# Общие операции, у которых в банке из ТЗ есть своя замена: модели там предлагается замена — она знает про несколько
+# счетов клиента и про варианты счёта получателя.
+TZ_INSTEAD: dict[str, str] = {
+    "get_balances": "tz_money", "forecast_balance": "tz_forecast", "create_payment_draft": "tz_payment",
+    "repeat_payment": "tz_payment",
+}  # fmt: skip
+
+
 def foreign_ops(bank: str | None) -> set[str]:
     """Операции других банков — их нет в наборе этого хода."""
     return {name for name, home in BANK_ONLY.items() if home != (bank or "")}

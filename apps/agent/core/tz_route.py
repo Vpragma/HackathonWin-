@@ -36,21 +36,25 @@ WHY_RE = re.compile(
     r"откуда\s+(?:ты\s+)?(?:эт\w+\s+)?(?:взял|знаешь|цифр\w*|числ\w*|данны\w*|сумм\w*)|на\s+основании\s+чего|из\s+чего\s+(?:это\s+)?следует)"
 )
 MONEY_RE = re.compile(
-    A + r"(?:сколько\s+(?:у\s+меня\s+|сейчас\s+|всего\s+)*(?:денег|средств|на\s+сч[её]т\w*)|остат(?:ок|ки|ка)|баланс\w*|что\s+на\s+сч[её]т\w*|какие\s+у\s+меня\s+счета)"
+    A + r"(?:сколько\s+(?:у\s+меня\s+|сейчас\s+|всего\s+)*(?:денег|средств|на\s+сч[её]т\w*)|остат(?:ок|ки|ка)|баланс\w*|что\s+на\s+сч[её]т\w*|какие\s+у\s+меня\s+счета|что\s+(?:там\s+)?по\s+деньгам|деньги\s+(?:на\s+сч[её]т\w*\s+)?есть|есть\s+(?:ли\s+)?деньги)"
 )
-FORECAST_RE = re.compile(A + r"(?:хват(?:ит|ает)\s+ли|хватит\s+(?:мне\s+)?денег|останется\s+ли|сколько\s+останется|уйду\s+ли\s+в\s+минус|прогноз\w*)")
-REPEAT_RE = re.compile(A + r"(?:повтор\w*|продублир\w*|то\s+же\s+самое|как\s+в\s+прошлый\s+раз|так(?:ой|ую)\s+же|так\s+же|еще\s+раз|снова|опять)")
+FORECAST_RE = re.compile(A + r"(?:хват(?:ит|ает)\s+ли|хватит\s+(?:мне\s+)?денег|останется\s+ли|сколько\s+останется|уйду\s+ли\s+в\s+минус|прогноз\w*|хватит(?![а-я]))")
+REPEAT_RE = re.compile(A + r"(?:повтор\w*|продублир\w*|то\s+же\s+самое|как\s+в\s+прошлый\s+раз|так(?:ой|ую)\s+же|так\s+же|еще\s+раз|снова|опять|как\s+обычно|как\s+всегда)")
 FIND_RE = re.compile(A + r"(?:найди|найти|покажи|показать|выведи|посмотри|какой|какие|когда|был[аи]?\s+ли|есть\s+ли|ищи|поиск|история|список)" + Z)
 PAYMENT_RE = re.compile(A + r"(?:плат[её]ж\w*|оплат\w*|перевод\w*|операци\w*|списани\w*|платил\w*)")
 PAID_RE = re.compile(
     A + r"(?:сколько\s+(?:я\s+|мы\s+)?(?:всего\s+)?(?:за|у|вы|пере|от|о)?плати(?:л|ла|ли)|сколько\s+(?:я\s+|мы\s+)?(?:всего\s+)?(?:ушло|перечисл\w+|перев[её]л\w*|отправ\w+)|на\s+какую\s+сумму)"
 )
-PAY_RE = re.compile(A + r"(?:(?:за|о|у)?плати(?:те|ть)?|переведи(?:те)?|перевести|перечисли(?:те)?|перечислить|отправь(?:те)?|кинь|скинь)" + Z)
+PAY_RE = re.compile(A + r"(?:(?:за|о|у)?плати(?:те|ть)?|переведи(?:те)?|перевести|перечисли(?:те)?|перечислить|отправь(?:те)?|кинь|скинь|закинь|перекинь)" + Z)
 # «создай платёжку», «подготовь платёж», «сделай оплату» — тоже просьба заплатить
 CREATE_RE = re.compile(A + r"(?:созда\w+|подготов\w+|сделай\w*|сформир\w+|оформ\w+|выстав\w+)\s+(?:\S+\s+){0,2}?(?:плат[её]ж\w*|оплат\w+|перевод\w*)")
 # слово, после которого человек называет получателя: «платежи омеге», «заплати омеге», «повтори омеге»
-BEFORE_NAME_RE = re.compile(r"плат[её]ж\w*|оплат\w*|(?:за|о)?плати\w*|повтор\w*|перевед\w*|перев[её]л\w*|переводил\w*|перечисл\w*|отправ\w*|ушло|операци\w*|продублир\w*")
+BEFORE_NAME_RE = re.compile(r"плат[её]ж\w*|оплат\w*|(?:за|о)?плати\w*|повтор\w*|перевед\w*|перев[её]л\w*|переводил\w*|перечисл\w*|отправ\w*|ушло|операци\w*|продублир\w*|рассчита\w*|закин\w*|кинь|скинь|перекин\w*")
+AFTER_PREP_RE = re.compile(r"(?<![а-яё])(?:для|с|со)\s+([а-яё][а-яё-]{2,})")
+REGULAR_RE = re.compile(A + r"(?:регулярн\w*|постоянн\w*|ежемесячн\w*|обязательн\w*)")
+PURPOSE_RE = re.compile(r"(?<![а-яё])(за\s+[а-яё].{2,120})$")
 LEGAL_FORMS = frozenset("ооо оао зао одо ип уп чуп чтуп куп руп ао пао".split())
+WHOM_RE = re.compile(A + r"кому" + Z)
 LAST_RE = re.compile(A + r"(?:последн\w+|крайн\w+|свеж\w+)")
 EVERY_RE = re.compile(A + r"(?:мои|все|всю|любые|вообще)" + Z)
 GENERIC_RE = re.compile(A + r"(?:поставщик\w*|контрагент\w*|партн[её]р\w*|подрядчик\w*|получател\w*|кому-нибудь|кому-то)")
@@ -76,7 +80,8 @@ STOP = frozenset(
     "мой моя мои моё мне меня нам наш наши все всех всю всего вообще последний последние последнего последнему платеж платежи "
     "платежа платежей платёж оплата оплату перевод переводы денег деньги сумму сумма рублей руб byn за на по в и или ли же бы "
     "этот этому тот тому пожалуйста срочно быстро еще ещё раз снова опять как прошлый прошлом прошлого ноябре ноября ноябрьские "
-    "найди покажи повтори заплати оплати переведи сколько я заплатил заплатила платил".split()
+    "найди покажи повтори заплати оплати переведи сколько я заплатил заплатила платил был была были было самым самый "
+    "крупным крупный большим большой кому мне надо нужно хочу как обычно всегда прошлый раз для что".split()
 )
 
 
@@ -112,6 +117,10 @@ def said_name(message: str) -> str | None:
             if low in STOP or BEFORE_NAME_RE.fullmatch(low) or any(re.match(stem, low) for stem, _ in MONTHS):
                 continue
             return None if GENERIC_RE.search(low) or FIND_RE.search(low) else nxt
+    # «как в прошлый раз для альфы», «рассчитаться с бетой»: имя после предлога
+    for found in AFTER_PREP_RE.finditer(low_of(message)):
+        if found.group(1) not in STOP and not GENERIC_RE.search(found.group(1)):
+            return found.group(1)
     return None
 
 
@@ -152,6 +161,8 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | bool | None:
         return True
     if await card_reply(run, low):
         return True
+    if not orch.settings.tz_route:
+        return None  # круг на другой модели: операции выбирает она
     number = DOC_NO_RE.search(low)
     if FAV_RE.search(low):
         doc = {"document_id": number.group(1)} if number else {}
@@ -173,16 +184,20 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | bool | None:
         if len(amounts) == 1:
             # «хватит ли денег заплатить Альфе 5000?» — вопрос, а не просьба: считаем, документ не готовим
             return call(run, "tz_forecast", mode="amount", amount=f"{amounts[0]:.2f}")
-        whole = bool(REPEAT_RE.search(low) or (period and PAYMENT_RE.search(low)))
+        whole = bool(REPEAT_RE.search(low) or (period and PAYMENT_RE.search(low))) and not REGULAR_RE.search(low)
         return call(run, "tz_forecast", mode="repeat_period" if whole else "regular", period=period if whole else None)
     if PAID_RE.search(low):
         return call(run, "tz_payments", mode="total", period=period, **await payee_args(run))
-    if REPEAT_RE.search(low) and (PAYMENT_RE.search(low) or pays or len(low.split()) <= 4):
-        amount = f"{amounts[0]:.2f}" if len(amounts) == 1 else None
-        return call(run, "tz_payment", repeat=True, amount=amount, **await payee_args(run))
+    if REPEAT_RE.search(low):
+        who = await payee_args(run)
+        if PAYMENT_RE.search(low) or pays or len(low.split()) <= 4 or who:
+            # «сделай всё как в прошлый раз для гаммы», «рассчитаться с бетой как обычно» — повтор назван получателем
+            amount = f"{amounts[0]:.2f}" if len(amounts) == 1 else None
+            return call(run, "tz_payment", repeat=True, amount=amount, **who)
     if PAYMENT_RE.search(low) and not pays:
         who = await payee_args(run)
-        if not who and EVERY_RE.search(low) and not GENERIC_RE.search(low):
+        if not who and not GENERIC_RE.search(low) and (EVERY_RE.search(low) or FIND_RE.search(low) or WHOM_RE.search(low)):
+            # «покажи мои платежи», «кому я платил в ноябре?», «какой платёж был самым крупным?» — все платежи клиента
             return call(run, "tz_payments", mode="list", everyone=True, period=period)
         if who or FIND_RE.search(low) or LAST_RE.search(low):
             # «последний платёж альфе», «платежи гамме» — глагола нет, а просьба понятна
@@ -210,6 +225,8 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | bool | None:
             slots = await _slots(run)
             one = slots[0] if len(slots) == 1 else None
             purpose = one.purpose if one is not None and one.purpose else None
+            if purpose is None and (told := PURPOSE_RE.search(run.message.strip().rstrip(".!"))) is not None:
+                purpose = told.group(1)  # «…за консультацию»: назначение словами человека
             # «оплати Альфе 1200 по договору 5»: сумма — та, что разобрал общий разбор платежа, а не каждое число фразы
             amount = f"{one.amount:.2f}" if one is not None and one.amount else (f"{amounts[0]:.2f}" if len(amounts) == 1 else None)
             return call(run, "tz_payment", repeat=False, amount=amount, purpose=purpose, **who)

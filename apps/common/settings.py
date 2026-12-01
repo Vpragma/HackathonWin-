@@ -126,6 +126,9 @@ class Settings(BaseSettings):
     tz_data_dir_raw: str = Field(default="work/tz/data", validation_alias="HW_TZ_DATA_DIR")
     bank_tz: bool | None = Field(default=None, validation_alias="HW_BANK_TZ")
     tz_cloud_model: bool = Field(default=False, validation_alias="HW_TZ_CLOUD_MODEL")
+    # Просьбы банка из ТЗ разбирает код (apps/agent/core/tz_route.py). 0 — операции выбирает модель сама: так меряют
+    # другую модель (scripts/tz_round.py); объяснение «почему» и ответы «да»/«нет» остаются за кодом.
+    tz_route: bool = Field(default=True, validation_alias="HW_TZ_ROUTE")
     tz_telegram: bool = Field(default=False, validation_alias="HW_TZ_TELEGRAM")
     registry_url_raw: str | None = Field(
         default=None, validation_alias=AliasChoices("AGENT_REGISTRY_URL", "HW_REGISTRY_URL")

@@ -2114,6 +2114,14 @@ class Orchestrator:
         off = self.controls.op_off_names(run.ident.client_id)
         off = off | set(bank_caps.absent_ops(run))  # чего банк не умеет, модели не предлагается
         off = off | bank_caps.foreign_ops(run.ident.bank or None)  # операции, сделанные под другой банк
+        hidden: set[str] = set()
+        if (run.ident.bank or "") == "tz" and not self._is_rules(run.provider or self.provider):
+            # банк из ТЗ, операции выбирает модель (местная или разрешённая): вместо общих — свои, они знают про
+            # несколько счетов. Разрешение на общий платёж остаётся: документ создаёт он, по вызову своей операции
+            hidden = set(bank_caps.TZ_INSTEAD)
+            if run.allowed_drafts & hidden:
+                run.allowed_drafts = run.allowed_drafts | {"tz_payment"}
+        off = off | hidden
         read = {op.name for op in self.registry.enabled() if op.risk is RiskClass.READ and op.name not in off}
         if self.settings.tool_selection:
             # пункт 8.6: только подходящие чтения; ответ на вопрос и продолжение разговора — со всеми

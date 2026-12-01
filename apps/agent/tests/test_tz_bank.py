@@ -326,3 +326,24 @@ def test_incomplete_request_is_asked_step_by_step(site):
     # счёт списания — свой, с известным остатком, на котором хватает денег
     assert site.bank.balances[(CHEM, attrs["COMMON_COLUMNS_CUSTOMER_ACCOUNT"])] >= 1000
     assert attrs["COMMON_COLUMNS_CUSTOMER_ACCOUNT"] in site.bank.clients[CHEM]["accounts"]
+
+
+@pytest.mark.security
+def test_local_model_is_used_and_gets_this_banks_operations(tmp_path):
+    """Модель по местному адресу — внутри контура: её зовут для фраз, которых код не узнал, и вместо общих операций
+    ей предлагаются операции банка из ТЗ (они знают про несколько счетов)."""
+    from apps.agent.llm.openai_compat import OpenAICompatProvider
+    from apps.agent.llm.tests.fake_model_server import FakeModelServer, openai_call, openai_text
+
+    with FakeModelServer([openai_call("tz_money"), openai_text("Готово.")]) as server:
+        site = TzSite(tmp_path, provider=OpenAICompatProvider(f"{server.root}/v1", "local-model"))
+        with site.http:
+            r = site.chat("расскажи, пожалуйста, как у меня вообще дела с финансами на сегодня")
+        assert server.seen, "местную модель не позвали"
+        tools = {t["function"]["name"] for t in server.seen[0].body["tools"]}
+        assert {"tz_money", "tz_payments", "tz_forecast"} <= tools
+        assert not tools & {"get_balances", "forecast_balance", "repeat_payment", "create_payment_draft"}
+        assert "44 780,00" in text(r) and not str(r["model"]).startswith("stub")
+        # имена, УНП и счета в местную модель всё равно уходят метками, а не как есть
+        sent = server.sent()
+        assert "791006979" not in sent and "BY02BPSB30121962750139330010" not in sent and "Васин" not in sent
