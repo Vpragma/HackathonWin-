@@ -114,6 +114,34 @@ def test_service_down_gives_clear_error(dist):
     assert err["code"] == "SERVICE_UNAVAILABLE" and "Банк А" in err["message"]
 
 
+@pytest.mark.parametrize(
+    ("method", "error", "calls", "status"),
+    [
+        ("POST", httpx.ConnectError, 2, 200),  # до сервиса ничего не дошло — повторить можно
+        ("POST", httpx.ConnectTimeout, 2, 200),
+        ("POST", httpx.PoolTimeout, 2, 200),
+        ("POST", httpx.RemoteProtocolError, 1, 502),  # мог дойти: второй раз — второй документ
+        ("POST", httpx.ReadError, 1, 502),
+        ("GET", httpx.RemoteProtocolError, 2, 200),  # чтение повторяется при любом обрыве
+        ("GET", httpx.ReadError, 2, 200),
+    ],
+)
+def test_proxy_repeats_only_what_cannot_double(dist, method, error, calls, status):
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.content.decode())
+        if len(seen) == 1:
+            raise error("обрыв")
+        return httpx.Response(200, json={"ok": True})
+
+    with make_client(dist, handler) as client:
+        resp = client.request(method, "/agent/api/v1/chat/stream", content="тело" if method == "POST" else None)
+    assert resp.status_code == status
+    assert len(seen) == calls
+    assert len(set(seen)) == 1  # второй раз ушло то же самое
+
+
 def test_static_files_and_spa_fallback(dist):
     with make_client(dist, lambda r: httpx.Response(500)) as client:
         index = client.get("/")

@@ -34,7 +34,7 @@ import threading
 import time
 import urllib.parse
 from collections import defaultdict, deque
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -149,6 +149,22 @@ CONSOLE_PREFIXES = ("/bank/api", "/bank-b/api")
 # У помощника пульту открыта одна служебная точка — выключатель (BACKLOG 2.18). Остальное — 404, как и было.
 AGENT_PREFIX = "/agent/api"
 AGENT_CONSOLE_TAILS = frozenset({"/_service/assistant"})
+
+
+# До сервиса не дошло ничего: соединение не открылось или не освободилось место в пуле. Повторить можно любой запрос.
+NOTHING_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+
+
+async def send_once_more(client: httpx.AsyncClient, build: Callable[[], httpx.Request]) -> httpx.Response:
+    """Запрос к сервису с одной повторной попыткой. Запрос, который мог дойти (обрыв посреди ответа), повторяется только
+    у чтений: второй раз подготовленный платёж был бы вторым документом."""
+    request = build()
+    try:
+        return await client.send(request, stream=True)
+    except httpx.TransportError as exc:
+        if not isinstance(exc, NOTHING_SENT) and request.method not in ("GET", "HEAD"):
+            raise
+        return await client.send(build(), stream=True)
 
 
 def normalize_tail(tail: str) -> str:
@@ -424,9 +440,11 @@ def create_app(
             if stop is not None:
                 return stop
         try:
-            req = client.build_request(request.method, url, headers=headers, content=body)
-            upstream_resp = await client.send(req, stream=True)
-        except httpx.HTTPError:
+            upstream_resp = await send_once_more(
+                client, lambda: client.build_request(request.method, url, headers=headers, content=body)
+            )
+        except httpx.HTTPError as exc:
+            print(f"прокси: {title}: {request.method} {prefix}: {type(exc).__name__}", file=sys.stderr, flush=True)
             message = f"Сервис «{title}» сейчас не отвечает. Попробуйте ещё раз через минуту."
             payload = {"error": {"code": "SERVICE_UNAVAILABLE", "message": message, "details": {"service": title}}}
             return JSONResponse(payload, status_code=502)
