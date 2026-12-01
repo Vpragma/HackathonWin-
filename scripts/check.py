@@ -738,13 +738,13 @@ class Checker:
         print(f"Python: {venv_note}; модель: заглушка (AGENT_LLM_PROVIDER=stub)")
         if self.zone.py:
             self.step_ruff()
-        with self.together():
-            if self.zone.py:
-                self.step_pytest()
-            if self.zone.security:
-                self.step_security()
+        with self.together():  # самые долгие одиночные шаги — первыми: иначе они доигрывают одни после всех частей
             if self.zone.evals:
                 self.step_evals()
+            if self.zone.security:
+                self.step_security()
+            if self.zone.py:
+                self.step_pytest()
         if self.zone.py:
             self.step_alone()
         if self.zone.web:
