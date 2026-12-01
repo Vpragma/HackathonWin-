@@ -122,10 +122,10 @@ for (const phrase of ["сколько пришло за прошлый меся�
     const assumed = page.locator(".why-details__list li");
     await expect(assumed.first(), "помощник сказал, что предположил").toBeVisible();
     const each = await assumed.count();
-    // на телефоне у счёта списания та же кнопка называется «Другой счёт»
-    const wrong = page.locator(".why-details").getByRole("button", { name: /^(Не так|Другой счёт)$/ });
+    // на телефоне у счёта списания та же кнопка называется «Другой счёт» (читалке — «Выбрать другой счёт»)
+    const wrong = page.locator(".why-details").getByRole("button", { name: /^(Не так|(Выбрать д|Д)ругой счёт)$/ });
     await expect(wrong, "«Не так» — у каждого допущения").toHaveCount(each);
-    const words = (await assumed.first().innerText()).replace(/\s+/g, " ").replace(/ (Не так|Другой счёт)$/, "");
+    const words = (await assumed.first().innerText()).replace(/\s+/g, " ").replace(/ (Не так|(Выбрать д|Д)ругой счёт)$/, "");
     const sent = await press(page, wrong.first(), false);
     expect.soft(sent === null, "«Не так» ничего не отправляет").toBe(true);
     const input = page.getByLabel("Сообщение помощнику").last();
