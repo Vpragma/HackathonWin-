@@ -1933,3 +1933,27 @@
   color: var(--tz-c5);
   font-size: 12px;
 }
+
+/* остаток не пришёл: слова вместо суммы и «Повторить» */
+.tz-acc__sum--word {
+  font-size: 22px;
+}
+.tz-acc__retry {
+  align-self: flex-start;
+  min-height: 36px;
+  margin-top: 6px;
+  padding: 0 14px;
+  border-radius: 18px;
+  background: var(--tz-c29);
+  color: var(--tz-c59);
+  font-size: 14px;
+}
+/* только что сохранённый документ в списке */
+.tz-doc.is-new {
+  outline: 2px solid var(--tz-teal-d);
+  outline-offset: -2px;
+}
+.tz-sheet:focus,
+.tz-dialog:focus {
+  outline: none;
+}

@@ -21,6 +21,7 @@ from apps.agent import texts
 from apps.agent.core import bank_caps
 from apps.agent.core.sessions import Identity, Session
 from apps.agent.explain.errors import explain_agent_error, explain_bank_error
+from apps.agent.gateway.bank_tz import claims_of
 from apps.agent.llm import contour
 from apps.agent.llm.base import ToolCall
 from apps.agent.privacy.labeler import user_label
@@ -45,6 +46,22 @@ def _not_found() -> JSONResponse:
     return JSONResponse(status_code=404, content={"error": info.model_dump(mode="json")})
 
 
+# Чтение истории: разговоры, ходы, журнал. Перед ним пропуск подтверждает банк — по отозванному историю не отдаём.
+HISTORY_RE = re.compile(r".*/v1/(?:sessions|handoffs|chat/turns|journal|documents|attachments)(?:/|$)")
+
+
+@router.post("/logout")
+async def logout(request: Request, authorization: str | None = Header(default=None)) -> dict[str, bool]:
+    """Человек вышел из банка: его пропуск помощник забывает сразу. Неизвестный пропуск — тот же ответ."""
+    token = (authorization or "")[7:].strip()
+    identities = request.app.state.agent.identities
+    for key in [k for k in identities if k == token or k.endswith(f"|{token}")] if token else []:
+        identities.pop(key, None)
+    if token:
+        request.app.state.agent.connector.forget(token)  # поля из приложенных счетов живут, пока человек в банке
+    return {"out": True}
+
+
 async def identify(request: Request, authorization: str | None) -> Identity | JSONResponse:
     if not authorization or not authorization.lower().startswith("bearer "):
         return _error(401, AgentErrorCode.UNAUTHORIZED.value)
@@ -53,7 +70,8 @@ async def identify(request: Request, authorization: str | None) -> Identity | JS
     bank = svc.connector.pick()  # банк, в который вошёл человек (X-Bank); пропуск проверит этот же банк
     cache_key = token if bank == svc.connector.default_bank else f"{bank}|{token}"
     cached = svc.identities.get(cache_key)
-    if cached is not None and not svc.guests.recheck(cache_key, cached):
+    history = request.method == "GET" and HISTORY_RE.match(request.url.path)
+    if cached is not None and not history and not svc.guests.recheck(cache_key, cached):
         return cached
     backoff = svc.orchestrator.read_backoff_s
     attempt = 0
@@ -70,11 +88,15 @@ async def identify(request: Request, authorization: str | None) -> Identity | JS
                 # как и чтения в цикле помощника: три попытки, потом честное «банк не отвечает» с числом попыток
                 await asyncio.sleep(backoff[min(attempt - 1, len(backoff) - 1)] if backoff else 0)
                 continue
+            if cached is not None and history and not svc.guests.limited(cached):
+                return cached  # банк молчит: отозван ли пропуск, не узнать; выход человека кеш уже почистил бы
             details = {**(err.details or {}), "attempts": attempt}
             info = explain_bank_error(BankError(err.code, err.message, field=err.field, details=details))
             return JSONResponse(status_code=503, content={"error": info.model_dump(mode="json")})
     # клиент второго банка — другой клиент: свои диалоги и свой журнал, даже если идентификаторы совпали
     client_id = profile.id if bank == svc.connector.default_bank else f"{profile.id}-{bank}"
+    if (box := claims_of(token).get("box")) and bank == "tz":
+        client_id = f"{client_id}~{str(box)[:8]}"  # копия данных посетителя: свои разговоры, свои документы
     ident = Identity(
         client_id=client_id,
         user_label=user_label(client_id),

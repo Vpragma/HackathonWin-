@@ -33,6 +33,8 @@ type Tz = {
   state: "loading" | "ready" | "error";
   error: string;
   reload: () => Promise<void>;
+  /** Перечитать данные, не меняя экран: без «Загрузка…»; банк не ответил — остаётся то, что было. */
+  refresh: () => Promise<void>;
   logout: () => void;
   enter: (clientId: number) => Promise<void>;
   stub: (what?: string) => void;
@@ -216,6 +218,8 @@ export default function TzApp() {
   }, []);
 
   const logout = useCallback(() => {
+    const mine = loadSession();
+    if (mine) void bank.logout(mine);
     saveSession(null);
     setSession(null);
     setClient(null);
@@ -228,10 +232,12 @@ export default function TzApp() {
   }, [navigate]);
 
   const load = useCallback(
-    async (s: Session) => {
+    async (s: Session, quiet = false) => {
       const mine = ++turn.current;
-      setState("loading");
-      setError("");
+      if (!quiet) {
+        setState("loading");
+        setError("");
+      }
       // сбои спрашиваем отдельно: при включённом сбое данные клиента могут не прийти, а переключатель обязан работать
       bank
         .faults(s)
@@ -246,7 +252,7 @@ export default function TzApp() {
         setState("ready");
         // остатки — по одному запросу на счёт, как в описании API; нет остатка в данных — так и показываем
         const numbers = accountsOf(c, d.filter((x) => !isIncoming(x, c.accounts ?? []))).map((a) => a.number);
-        setBalances({});
+        if (!quiet) setBalances({});
         await Promise.all(
           numbers.map(async (number) => {
             let value: Balance;
@@ -264,6 +270,7 @@ export default function TzApp() {
           logout(); // пропуск истёк или банк перезапущен: на вход
           return;
         }
+        if (quiet) return;
         setError(err instanceof BankError ? err.message : "Не удалось получить данные банка.");
         setState("error");
       }
@@ -314,6 +321,7 @@ export default function TzApp() {
       state,
       error,
       reload: () => load(session),
+      refresh: () => load(session, true),
       logout,
       enter,
       stub: (what) => setStubText(what ?? ""),

@@ -21,10 +21,13 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import re
 import secrets
 import time
 import uuid
+from collections import OrderedDict
 from datetime import UTC, date, timedelta
 from pathlib import Path
 from typing import Any
@@ -48,6 +51,8 @@ REASONS = {400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not 
            504: "Gateway Timeout"}  # fmt: skip
 BALANCE_CODES = {401: "UNAUTHORIZED", 403: "ACCESS_DENIED", 502: "ABS_UNAVAILABLE", 504: "ABS_TIMEOUT"}
 HEADER_SERVICE_KEY = "x-service-key"
+VISITOR_RE = re.compile(r"[A-Za-z0-9-]{16,64}")
+MAX_BOXES = 300  # копий данных посетителей одновременно
 
 
 def available(settings: Settings | None = None) -> bool:
@@ -87,17 +92,37 @@ def _flag(value: str | None, what: str) -> bool | None:
 
 def create_app(settings: Settings | None = None, clock: Clock | None = None, *, data_dir: Path | None = None,
                service_key: str | None = None, processing_delay_ms: int | None = None,
-               secret: bytes | None = None) -> FastAPI:  # fmt: skip
+               secret: bytes | None = None, isolated: bool | None = None) -> FastAPI:  # fmt: skip
     settings = settings or get_settings()
     clock = clock or settings.make_clock()
     delay = settings.bank_processing_delay_ms if processing_delay_ms is None else processing_delay_ms
     start_dir = data_dir or settings.tz_data_dir
     bank = TzBank(start_dir, clock, processing_delay_ms=delay,
                   fraud_pause_s=settings.fraud_pause_s)  # fmt: skip
+    # На сайте по ссылке у каждого посетителя своя копия данных: документы, «телефон» и сбои одного другой не видит.
+    # Дома и в тестах банк один. Номер копии лежит в пропуске, поэтому чужую копию не назвать.
+    apart = settings.is_public if isolated is None else isolated
+    boxes: OrderedDict[str, TzBank] = OrderedDict()
+    revoked: dict[str, float] = {}  # пропуска, по которым вышли: номер → до какого времени помнить
     secret = secret or secrets.token_bytes(32)
     service_key = service_key if service_key is not None else settings.service_key
     app = FastAPI(title=f"{settings.bank_tz_name} — API по описанию организаторов (имитация)", version="1.0")
     app.state.bank = bank
+
+    def bank_of(claims: dict[str, Any]) -> TzBank:
+        """Данные, с которыми работает этот пропуск: копия посетителя или — без копии — сам банк."""
+        box = str(claims.get("box") or "")
+        if not box:
+            return bank
+        if box not in boxes:
+            boxes[box] = TzBank(bank.data_dir, clock, processing_delay_ms=delay, fraud_pause_s=settings.fraud_pause_s,
+                                ids=bank)  # fmt: skip
+            while len(boxes) > MAX_BOXES:
+                boxes.popitem(last=False)  # дольше всех молчавший посетитель начнёт с чистых данных
+        boxes.move_to_end(box)
+        return boxes[box]
+
+    app.state.bank_of = bank_of
 
     # --- общее: ошибки, пропуск, заголовки, сбои ------------------------------------------------------------------
     def fail(request: Request, err: ApiError) -> JSONResponse:
@@ -128,8 +153,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
             if rid:
                 response.headers["X-Request-ID"] = rid
             raw = request.headers.get("authorization", "")
+            seen = tokens.peek(raw[7:].strip())
             bank.requests.append({
-                "clientId": str(tokens.peek(raw[7:].strip()).get("sub") or ""),
+                "clientId": str(seen.get("sub") or ""), "box": str(seen.get("box") or ""),
                 "at": clock.now().isoformat(timespec="milliseconds"), "method": request.method, "path": path,
                 "query": str(request.url.query), "requestId": rid, "status": response.status_code,
                 # кто спрашивал: помощник называет себя заголовком X-Channel, приложение человека его не шлёт
@@ -144,7 +170,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         claims = (
             tokens.read(secret, raw[7:].strip(), clock.now().timestamp()) if raw.lower().startswith("bearer ") else None
         )
-        if claims is None:
+        if claims is None or str(claims.get("jti") or "") in revoked:
             raise ApiError(401, "Токен авторизации отсутствует, невалиден или истёк")
         if not _is_uuid(request.headers.get("x-request-id")):
             raise ApiError(400, "Отсутствует обязательный заголовок X-Request-ID (UUID)")
@@ -153,7 +179,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         return claims
 
     def same_client(claims: dict[str, Any], client_id: int) -> None:
-        bank.client(client_id)
+        bank_of(claims).client(client_id)
         if int(claims.get("sub") or 0) != client_id:
             raise ApiError(403, f"Недостаточно прав доступа к данным клиента id={client_id}")
 
@@ -172,9 +198,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
             raise ApiError(400, "Тело запроса — объект JSON")
         return body
 
-    async def fault(endpoint: str, client_id: int | None = None) -> bool:
+    async def fault(claims: dict[str, Any], endpoint: str, client_id: int | None = None) -> bool:
         """Сбой, включённый для показа: 500, пустой ответ или задержка. Возвращает «ответить пусто»."""
-        found = bank.take_fault(endpoint, client_id)
+        found = bank_of(claims).take_fault(endpoint, client_id)
         if found is None:
             return False
         if found["mode"] == "500":
@@ -192,8 +218,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         claims = who(request, "read")
         cid = _int(client_id, "id")
         same_client(claims, cid)
-        empty = await fault("client", cid)
-        found = dict(bank.client(cid))
+        empty = await fault(claims, "client", cid)
+        found = dict(bank_of(claims).client(cid))
         if empty:
             found["accounts"] = []
         return JSONResponse(found)
@@ -201,19 +227,19 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
     @app.get(API + "/accounts/{account}/balance")
     async def get_balance(account: str, request: Request) -> Response:
         claims = who(request, "read")
-        if await fault("balance", int(claims["sub"])):
+        if await fault(claims, "balance", int(claims["sub"])):
             raise ApiError(404, f"Счет {account} не найден", "ACCOUNT_NOT_FOUND")
-        return JSONResponse(bank.balance(int(claims["sub"]), account))
+        return JSONResponse(bank_of(claims).balance(int(claims["sub"]), account))
 
     @app.get(API + "/clients/{client_id}/counterparties")
     async def get_counterparties(client_id: str, request: Request) -> Response:
         claims = who(request, "read")
         cid = _int(client_id, "id")
         same_client(claims, cid)
-        if await fault("counterparties", cid):
+        if await fault(claims, "counterparties", cid):
             return JSONResponse([])
         q = request.query_params
-        return JSONResponse(bank.counterparties(cid, q.get("unp"), q.get("name")))
+        return JSONResponse(bank_of(claims).counterparties(cid, q.get("unp"), q.get("name")))
 
     @app.get(API + "/clients/{client_id}/documents")
     async def get_documents(client_id: str, request: Request) -> Response:
@@ -228,9 +254,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         status_id = _int(q["statusId"], "statusId") if q.get("statusId") else None
         date_from, date_to = _day(q.get("dateFrom"), "dateFrom"), _day(q.get("dateTo"), "dateTo")
         favorite = _flag(q.get("isFavorite"), "isFavorite")
-        if await fault("documents", cid):
+        if await fault(claims, "documents", cid):
             return JSONResponse([])
-        rows = bank.list_documents(cid, doc_type=q.get("docType"), status_id=status_id, date_from=date_from,
+        rows = bank_of(claims).list_documents(cid, doc_type=q.get("docType"), status_id=status_id, date_from=date_from,
                                    date_to=date_to, favorite=favorite, limit=limit, offset=offset)  # fmt: skip
         return JSONResponse(rows)
 
@@ -241,8 +267,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         key = key_of(request)
         same_client(claims, cid)
         body = await body_of(request)
-        await fault("create", cid)
-        doc_id = bank.create(cid, int(claims.get("uid") or 0), body, key)
+        await fault(claims, "create", cid)
+        doc_id = bank_of(claims).create(cid, int(claims.get("uid") or 0), body, key)
         return JSONResponse(
             {"id": doc_id}, status_code=201, headers={"Location": f"{API}/clients/{cid}/documents/{doc_id}"}
         )
@@ -253,8 +279,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         cid, did = _int(client_id, "id"), _int(document_id, "documentId")
         same_client(claims, cid)
         body = await body_of(request)
-        await fault("fill", cid)
-        return JSONResponse(bank.fill(cid, did, body))
+        await fault(claims, "fill", cid)
+        return JSONResponse(bank_of(claims).fill(cid, did, body))
 
     @app.post(API + "/clients/{client_id}/documents/{document_id}/sign")
     async def sign_document(client_id: str, document_id: str, request: Request) -> Response:
@@ -263,13 +289,23 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         key = key_of(request)
         same_client(claims, cid)
         body = await body_of(request)
-        await fault("sign", cid)
-        return JSONResponse(bank.sign(cid, int(claims.get("uid") or 0), did, body, key))
+        await fault(claims, "sign", cid)
+        return JSONResponse(bank_of(claims).sign(cid, int(claims.get("uid") or 0), did, body, key))
 
     # --- внутреннее: вход, код подписи, «телефон» -------------------------------------------------------------------
     @app.get(INTERNAL + "/clients")
     async def clients() -> Response:
         return JSONResponse(bank.client_list())
+
+    @app.post(INTERNAL + "/logout")
+    async def logout(request: Request) -> Response:
+        """Выход: все три пропуска этого входа (у них один номер) больше не действуют."""
+        claims = who(request, "read")
+        now = clock.now().timestamp()
+        for jti in [j for j, until in revoked.items() if until <= now]:
+            del revoked[jti]
+        revoked[str(claims.get("jti") or "")] = float(claims.get("exp") or 0)
+        return JSONResponse({"out": True})
 
     @app.post(INTERNAL + "/login")
     async def login(request: Request) -> Response:
@@ -286,6 +322,11 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
             "iat": int(clock.now().timestamp()),
             "jti": secrets.token_hex(8),  # каждый вход — свой пропуск, даже если вошли в одну секунду
         }
+        if apart:
+            # номер посетителя помнит его браузер: выбрал другого клиента — копия та же; без номера — новая
+            visitor = body.get("visitor")
+            named = isinstance(visitor, str) and VISITOR_RE.fullmatch(visitor)
+            base["box"] = hashlib.sha256(visitor.encode()).hexdigest()[:24] if named else secrets.token_hex(12)
         return JSONResponse({
             "accessToken": tokens.issue(secret, {**base, "scope": SCOPE_ACCESS}),
             "signToken": tokens.issue(secret, {**base, "scope": SCOPE_SIGN}),
@@ -298,7 +339,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         claims = who(request, "sign")
         cid, did = _int(client_id, "id"), _int(document_id, "documentId")
         same_client(claims, cid)
-        return JSONResponse(bank.send_code(cid, did))
+        return JSONResponse(bank_of(claims).send_code(cid, did))
 
     @app.post(INTERNAL + "/clients/{client_id}/documents/{document_id}/hold")
     async def hold_document(client_id: str, document_id: str, request: Request) -> Response:
@@ -309,33 +350,34 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         signals = (await body_of(request)).get("signals")
         if not isinstance(signals, list) or not signals:
             raise ApiError(400, "Поле signals обязательно: список признаков")
-        return JSONResponse(bank.hold(cid, did, signals))
+        return JSONResponse(bank_of(claims).hold(cid, did, signals))
 
     @app.get(INTERNAL + "/faults")
     async def own_faults(request: Request) -> Response:
         """Учебные сбои этого клиента — для переключателей на экране приложения («500 / пусто / долго»)."""
         claims = who(request, "read")
         return JSONResponse({"endpoints": list(ENDPOINTS), "modes": list(FAULT_MODES),
-                             "faults": bank.client_faults(int(claims["sub"]))})  # fmt: skip
+                             "faults": bank_of(claims).client_faults(int(claims["sub"]))})  # fmt: skip
 
     @app.put(INTERNAL + "/faults/{endpoint}")
     async def set_own_fault(endpoint: str, request: Request) -> Response:
         """Включить или выключить сбой для своего клиента. Чужому не мешает; сам выключается через десять минут."""
         claims = who(request, "read")
-        bank.set_client_fault(int(claims["sub"]), endpoint, (await body_of(request)).get("mode"))
-        return JSONResponse({"faults": bank.client_faults(int(claims["sub"]))})
+        bank_of(claims).set_client_fault(int(claims["sub"]), endpoint, (await body_of(request)).get("mode"))
+        return JSONResponse({"faults": bank_of(claims).client_faults(int(claims["sub"]))})
 
     @app.get(INTERNAL + "/actions")
     async def actions(request: Request) -> Response:
         """Журнал действий клиента: запросы к API банка от его имени — метод, путь, X-Request-ID, код, время."""
         claims = who(request, "read")
-        mine = [x for x in bank.requests if x.get("clientId") == str(claims["sub"]) and x["path"].startswith(API)]
+        mine = [x for x in bank.requests if x.get("clientId") == str(claims["sub"])
+                and x.get("box", "") == str(claims.get("box") or "") and x["path"].startswith(API)]
         return JSONResponse(list(reversed(mine))[:200])
 
     @app.get(INTERNAL + "/phone/messages")
     async def phone(request: Request) -> Response:
         claims = who(request, "phone")
-        return JSONResponse(bank.phone.get(int(claims["sub"]), []))
+        return JSONResponse(bank_of(claims).phone.get(int(claims["sub"]), []))
 
     # --- служебное: только по ключу; ключа нет — точек нет ------------------------------------------------------------
     def service(request: Request) -> None:
@@ -354,6 +396,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         sets = {"own": ROOT / TZ_DATA_OWN, "original": ROOT / TZ_DATA_ORIGINAL}
         if wanted is not None and (wanted not in sets or not (sets[wanted] / "clients.json").is_file()):
             raise ApiError(400, "Нет такого набора данных")
+        boxes.clear()
         bank.load(sets.get(wanted, start_dir))
         return JSONResponse({"reset": True, "clients": len(bank.clients), "strictIban": bank.strict_iban})
 

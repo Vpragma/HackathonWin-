@@ -76,19 +76,37 @@ export function saveSession(session: Session | null): void {
   }
 }
 
-function uuid(): string {
+export function uuid(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
   // запасной путь для старых браузеров: вид UUID версии 4
   return "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
 }
 
-type Options = { token?: string; body?: unknown; idempotent?: boolean; signal?: AbortSignal };
+/** Номер посетителя: на сайте у каждого своя копия данных банка, по номеру она находится после перезагрузки. */
+function visitor(): string {
+  try {
+    const known = localStorage.getItem("tz.visitor");
+    if (known) return known;
+    const made = uuid();
+    localStorage.setItem("tz.visitor", made);
+    return made;
+  } catch {
+    return uuid();
+  }
+}
+
+/** Ответ банка определённый: отказ пришёл от банка. Нет связи или 5xx — неизвестно, дошёл ли запрос: повтор с тем же ключом. */
+export function definite(err: unknown): boolean {
+  return err instanceof BankError && err.status >= 400 && err.status < 500;
+}
+
+type Options = { token?: string; body?: unknown; key?: string; signal?: AbortSignal };
 
 async function call<T>(method: string, url: string, options: Options = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json", "X-Request-ID": uuid() };
   if (options.token) headers.Authorization = `Bearer ${options.token}`;
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
-  if (options.idempotent) headers["X-Idempotency-Key"] = uuid();
+  if (options.key) headers["X-Idempotency-Key"] = options.key;
   let res: Response;
   try {
     res = await fetch(url, {
@@ -119,7 +137,13 @@ async function call<T>(method: string, url: string, options: Options = {}): Prom
 
 export const bank = {
   clients: (signal?: AbortSignal) => call<ClientRow[]>("GET", `${INTERNAL}/clients`, { signal }),
-  login: (clientId: number) => call<Session>("POST", `${INTERNAL}/login`, { body: { clientId } }),
+  login: (clientId: number) => call<Session>("POST", `${INTERNAL}/login`, { body: { clientId, visitor: visitor() } }),
+  /** Выход: банк отзывает пропуска этого входа, помощник забывает разговоры. Ответ ни на что не влияет. */
+  logout: (s: Session) =>
+    Promise.allSettled([
+      call("POST", `${INTERNAL}/logout`, { token: s.accessToken, body: {} }),
+      fetch("/agent/api/v1/logout", { method: "POST", headers: { Authorization: `Bearer ${s.accessToken}`, "X-Bank": "tz" }, credentials: "same-origin" }),
+    ]),
   client: (s: Session, signal?: AbortSignal) => call<Client>("GET", `${API}/clients/${s.clientId}`, { token: s.accessToken, signal }),
   balance: (s: Session, account: string, signal?: AbortSignal) =>
     call<{ accountNumber: string; balance: string; currency: { alphaCode: string } }>("GET", `${API}/accounts/${encodeURIComponent(account)}/balance`, {
@@ -138,10 +162,10 @@ export const bank = {
     }
     return all;
   },
-  create: (s: Session) =>
+  create: (s: Session, key: string) =>
     call<{ id: number }>("POST", `${API}/clients/${s.clientId}/documents`, {
       token: s.accessToken,
-      idempotent: true,
+      key,
       body: { docType: "PAYDOCBY", serviceType: "MOBILE_CLIENT", customerCreatorId: s.userId },
     }),
   fill: (s: Session, id: number, attributes: Record<string, string | null>, isFavorite?: boolean) =>
@@ -158,10 +182,10 @@ export const bank = {
       token: s.signToken,
       body: {},
     }),
-  sign: (s: Session, id: number, code: string) =>
+  sign: (s: Session, id: number, code: string, key: string) =>
     call<Doc>("POST", `${API}/clients/${s.clientId}/documents/${id}/sign`, {
       token: s.signToken,
-      idempotent: true,
+      key,
       body: { signerId: s.userId, signType: "OTP_SMS", signature: code },
     }),
   phone: (s: Session) => call<PhoneMessage[]>("GET", `${INTERNAL}/phone/messages`, { token: s.phoneToken }),

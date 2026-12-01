@@ -191,7 +191,9 @@ test("черновик: выйти с сохранением → «Чернов�
   await page.getByRole("button", { name: "Закрыть" }).click();
   await expect(page.getByText("Сохранить документ как черновик?")).toBeVisible();
   await page.getByRole("button", { name: "Сохранить" }).click();
-  await expect(page).toHaveURL(/tab=drafts/);
+  await expect(page).toHaveURL(/tab=drafts&new=\d+/);
+  await expect(page.locator(".tz-doc.is-new")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Черновики" })).toBeInViewport();
   await expect(page.locator(".tz-doc")).toHaveCount(1);
   await expect(page.locator(".tz-doc .tz-status")).toHaveText("Черновик");
   if (test.info().project.name === "tz-390") await page.screenshot({ path: path.join(SHOTS, "04-documents-drafts.png") });

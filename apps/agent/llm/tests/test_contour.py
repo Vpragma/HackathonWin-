@@ -95,9 +95,9 @@ def test_model_line_is_always_on_the_tz_screen():
     opened = load_settings(HW_TZ_CLOUD_MODEL=True)
     assert contour.model_line(closed, "tz", "claude-haiku-5-5") == "Модель: claude-haiku-5-5. Данные банка не покидают контур."
     assert contour.model_line(closed, "tz", "stub-rules") == "Модель: встроенные правила. Данные банка не покидают контур."
-    assert contour.model_line(opened, "tz", "claude-haiku-5-5") == "Модель: Claude Haiku 5.5. В модель уходят метки вместо имён, УНП и счетов."
+    assert contour.model_line(opened, "tz", "claude-haiku-5-5") == "Модель: Claude Haiku 5.5. В модель уходят метки вместо имён, УНП и счетов, кроме фото счёта: его модель читает целиком."
     # провайдер называет себя с видом впереди — на экране его нет
-    assert contour.model_line(opened, "tz", "claude:claude-haiku-5-5") == "Модель: Claude Haiku 5.5. В модель уходят метки вместо имён, УНП и счетов."
+    assert contour.model_line(opened, "tz", "claude:claude-haiku-5-5") == "Модель: Claude Haiku 5.5. В модель уходят метки вместо имён, УНП и счетов, кроме фото счёта: его модель читает целиком."
     assert contour.model_line(opened, "tz", "gigachat:GigaChat-2") == "Модель: GigaChat. В модель уходят метки вместо имён, УНП и счетов."
     assert contour.model_line(opened, "tz", "GigaChat-2") == "Модель: GigaChat. В модель уходят метки вместо имён, УНП и счетов."
     assert contour.model_line(opened, "tz", "stub-rules") == "Модель: встроенные правила. Данные банка наружу не уходят."

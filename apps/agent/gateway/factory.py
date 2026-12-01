@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 from collections.abc import Callable, Iterable
@@ -192,6 +193,12 @@ class BankConnector:
             return BankCapabilities()
         self._caps[key] = (time.monotonic(), caps)
         return caps
+
+    def forget(self, token: str) -> None:
+        """Человек вышел: реквизиты из его счетов (фото, PDF) больше не нужны."""
+        mark = "|" + hashlib.sha256(token.encode()).hexdigest()[:12]
+        for entry in [e for e in self.tz_memory.from_files if e.endswith(mark)]:
+            del self.tz_memory.from_files[entry]
 
     async def aclose(self) -> None:
         for client in (self.http, self.http_b, self.http_tz):

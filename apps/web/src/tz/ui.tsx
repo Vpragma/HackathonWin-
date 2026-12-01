@@ -1,5 +1,5 @@
 // Общие детали оболочки банка из ТЗ: значки, шапка страницы, нижний лист, окно, пустое состояние, поля.
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 
 const PATHS: Record<string, string> = {
@@ -122,10 +122,11 @@ export function Page({ title, subtitle, back, close, right, children, footer, pl
 }
 
 export function Sheet({ title, onClose, children, action }: { title: string; onClose: () => void; children: ReactNode; action?: ReactNode }) {
-  useEscape(onClose);
+  const box = useRef<HTMLElement>(null);
+  useModal(box, onClose);
   return (
     <div className="tz-veil" role="presentation" onClick={onClose}>
-      <section className="tz-sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+      <section ref={box} tabIndex={-1} className="tz-sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <header className="tz-sheet__head">
           <h2>{title}</h2>
           {action ?? (
@@ -141,10 +142,11 @@ export function Sheet({ title, onClose, children, action }: { title: string; onC
 }
 
 export function Dialog({ title, text, onClose, actions }: { title?: string; text: ReactNode; onClose: () => void; actions?: ReactNode }) {
-  useEscape(onClose);
+  const box = useRef<HTMLElement>(null);
+  useModal(box, onClose);
   return (
     <div className="tz-veil tz-veil--center" role="presentation" onClick={onClose}>
-      <section className="tz-dialog" role="alertdialog" aria-modal="true" aria-label={title ?? "Сообщение"} onClick={(e) => e.stopPropagation()}>
+      <section ref={box} tabIndex={-1} className="tz-dialog" role="alertdialog" aria-modal="true" aria-label={title ?? "Сообщение"} onClick={(e) => e.stopPropagation()}>
         {title ? <h2>{title}</h2> : null}
         <div className="tz-dialog__text">{text}</div>
         <div className="tz-dialog__actions">
@@ -159,14 +161,38 @@ export function Dialog({ title, text, onClose, actions }: { title?: string; text
   );
 }
 
-function useEscape(onClose: () => void) {
+const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type="file"]),textarea:not([disabled]),select:not([disabled])';
+const opened: object[] = []; // открытые листы и окна: клавиши достаются верхнему
+
+/** Лист или окно: фокус внутри, Tab ходит только по нему, Escape закрывает, при закрытии фокус — туда, где был. */
+export function useModal(box: RefObject<HTMLElement | null>, onClose: () => void, active = true) {
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
+    if (!active) return;
+    const me = {};
+    const before = document.activeElement as HTMLElement | null;
+    opened.push(me);
+    box.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (opened.at(-1) !== me) return;
+      if (e.key === "Escape") close.current();
+      if (e.key !== "Tab" || !box.current) return;
+      const items = [...box.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length > 0);
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      if (items.length === 0) e.preventDefault();
+      else if (e.shiftKey ? at <= 0 : at === -1 || at === items.length - 1) {
+        e.preventDefault();
+        items[e.shiftKey ? items.length - 1 : 0].focus();
+      }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      opened.splice(opened.indexOf(me), 1);
+      if (before?.isConnected) before.focus({ preventScroll: true });
+    };
+  }, [box, active]);
 }
 
 /** Пустое состояние с рисунком: папка или звезда (рисунки свои, не из приложения организатора). */

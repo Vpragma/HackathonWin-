@@ -180,7 +180,9 @@ class Guests:
         edge = self.clock.now() - timedelta(hours=self.settings.guest_ttl_h)
         old = []
         for sess in list(store.sessions.values()):
-            if is_guest(sess.owner) and sess.turns and sess.turns[-1].created_at < edge:
+            # гости и посетители банка из ТЗ: разговор, счета и распознанные поля живут не дольше суток
+            visitor = is_guest(sess.owner) or "-tz~" in sess.owner
+            if visitor and sess.turns and sess.turns[-1].created_at < edge:
                 old.append(sess)
         for sess in old:
             store.sessions.pop(sess.id, None)

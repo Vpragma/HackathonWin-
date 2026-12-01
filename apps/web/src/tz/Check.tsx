@@ -28,6 +28,8 @@ const OPTIONS: [Choice, string][] = [
   ["slow", "Долго"],
 ];
 
+const WRITES = ["create", "fill", "sign"]; // у запросов записи пустого ответа не бывает
+
 /** Полоса «включён учебный сбой»: видна на главной, в чате и на экранах проверки, пока сбой действует. */
 export function FaultStrip() {
   const tz = useTz();
@@ -85,7 +87,7 @@ export function Faults() {
         <section key={key} className="tz-card tz-fault" aria-label={title}>
           <h2>{title}</h2>
           <p>{path}</p>
-          <Segmented<Choice> label={`Сбой: ${title}`} value={tz.faults[key]?.mode ?? "off"} options={OPTIONS} onChange={(mode) => void set(key, mode)} />
+          <Segmented<Choice> label={`Сбой: ${title}`} value={tz.faults[key]?.mode ?? "off"} options={WRITES.includes(key) ? OPTIONS.filter(([mode]) => mode !== "empty") : OPTIONS} onChange={(mode) => void set(key, mode)} />
         </section>
       ))}
     </Page>

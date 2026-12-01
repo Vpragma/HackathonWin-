@@ -33,10 +33,12 @@ NO_DATA = "нет данных организаторов (work/tz/data)"
 
 class TzSite:
     def __init__(self, tmp_path: Path, provider: LLMProvider | None = None, *,
-                 now: str | None = "2026-12-01T10:00:00+03:00", **env: Any) -> None:  # fmt: skip
+                 now: str | None = "2026-12-01T10:00:00+03:00", isolated: bool | None = None,
+                 **env: Any) -> None:  # fmt: skip
         self.clock = FixedClock(now) if now else SystemClock()  # без времени — настоящие часы (разговор в окне)
         settings = load_settings(HW_DATA_DIR=str(tmp_path), **env)
-        self.bank_app = create_bank_tz(settings, self.clock, service_key=SERVICE_KEY, processing_delay_ms=0)
+        self.bank_app = create_bank_tz(settings, self.clock, service_key=SERVICE_KEY, processing_delay_ms=0,
+                                      isolated=isolated)  # fmt: skip
         self.bank = self.bank_app.state.bank
         self.bank_http = TestClient(self.bank_app)
         self.journal_dir = tmp_path / "journal"

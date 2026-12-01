@@ -85,6 +85,7 @@ DOC_TYPES = ("PAYDOCBY",)
 SERVICE_TYPES = ("MOBILE_CLIENT", "INTERNET_CLIENT")
 SIGN_TYPES = ("OTP_SMS", "GOS_ECP")
 ENDPOINTS = ("client", "balance", "counterparties", "documents", "create", "fill", "sign")
+WRITES = ("create", "fill", "sign")  # «пусто» у записи не бывает: такого ответа у этих запросов нет
 FAULT_MODES = ("500", "empty", "slow")
 CLIENT_FAULT_TTL = timedelta(minutes=10)  # сбой, включённый на экране, сам выключается
 CLIENT_SLOW_S = 8.0  # «долго»: дольше, чем помощник ждёт чтение (5 секунд), — он честно скажет «банк не ответил»
@@ -142,7 +143,8 @@ def digest(doc: dict[str, Any]) -> str:
 
 class TzBank:
     def __init__(self, data_dir: Path, clock: Clock, *, processing_delay_ms: int = 1500, otp_ttl_s: int = 300,
-                 fraud_pause_s: int = 60) -> None:  # fmt: skip
+                 fraud_pause_s: int = 60, ids: TzBank | None = None) -> None:  # fmt: skip
+        self.ids = ids  # копия данных посетителя: номера документов выдаёт главный банк, у двух копий они не совпадают
         self.data_dir = data_dir
         self.clock = clock
         self.fraud_pause = timedelta(seconds=max(0, fraud_pause_s))
@@ -225,6 +227,7 @@ class TzBank:
     def balance(self, client_id: int, account: str) -> dict[str, Any]:
         if not IBAN_RE.fullmatch(account):
             raise ApiError(400, f"Некорректный формат IBAN: {account}", "INVALID_ACCOUNT_FORMAT")
+        self.tick()  # принятые платежи проводятся при любом чтении: остаток — тоже чтение
         value = self.balances.get((client_id, account))
         if value is None:
             if self.owners(account) - {client_id}:
@@ -323,7 +326,8 @@ class TzBank:
             if before[0] != same:
                 raise ApiError(409, "Повторный запрос с тем же X-Idempotency-Key, но с другими параметрами")
             return before[1]
-        doc_id, self.next_id = self.next_id, self.next_id + 1
+        counter = self.ids or self
+        doc_id, counter.next_id = counter.next_id, counter.next_id + 1
         mine = self.documents.setdefault(client_id, [])
         post = next((d.get("postClientCreatorId") for d in mine if d.get("postClientCreatorId")), client_id)
         doc: dict[str, Any] = {"id": doc_id, "attributes": [], "docType": body["docType"], "status": {},
@@ -505,7 +509,13 @@ class TzBank:
             return
         if mode not in FAULT_MODES:
             raise ApiError(400, f"Нет такого сбоя: {mode}")
+        self._can_fail(endpoint, mode)
         self.faults[endpoint] = {"mode": mode, "left": count, "seconds": seconds}
+
+    @staticmethod
+    def _can_fail(endpoint: str, mode: str | None) -> None:
+        if endpoint in WRITES and mode == "empty":
+            raise ApiError(400, "Пустого ответа у этого запроса не бывает: выберите «500» или «долго»")
 
     # Сбои, которые человек включил сам на экране приложения: действуют только на запросы его клиента и сами
     # выключаются через `CLIENT_FAULT_TTL` — на сайте клиент общий, забытый сбой не должен мешать следующему.
@@ -526,6 +536,7 @@ class TzBank:
             return
         if mode not in FAULT_MODES:
             raise ApiError(400, f"Нет такого сбоя: {mode}")
+        self._can_fail(endpoint, mode)
         mine[endpoint] = {"mode": mode, "left": None, "seconds": CLIENT_SLOW_S, "until": self.now() + CLIENT_FAULT_TTL}
 
     def take_fault(self, endpoint: str, client_id: int | None = None) -> dict[str, Any] | None:

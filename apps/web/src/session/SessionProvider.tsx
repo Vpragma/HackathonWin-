@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Api, DemoProfile } from "../api";
+import { ApiError } from "../api/errors";
 import type { LoginResult } from "../contracts/bank";
 import { chatSession, clearChatSession, rememberChatSession } from "../chat/useChat";
 import { chooseBank, currentBank, type BankId } from "../bankChoice";
@@ -92,7 +93,8 @@ export function SessionProvider({ api, children }: { api: Api; children: ReactNo
       try {
         await api.bank.getClient(saved.access_token);
       } catch (err) {
-        saveGuest(bank, null); // сутки прошли или сервер обновлён: этого гостя больше нет
+        // сутки прошли или сервер обновлён: этого гостя больше нет. Нет связи или сбой — вход остаётся, можно повторить
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) saveGuest(bank, null);
         throw err;
       }
       setEndReason(null);
@@ -118,7 +120,7 @@ export function SessionProvider({ api, children }: { api: Api; children: ReactNo
     setEndReason("logout");
     if (token) {
       try {
-        await api.bank.logout(token);
+        await Promise.all([api.bank.logout(token), forgetMe(token)]);
       } catch {
         // Пропуск уже снят на нашей стороне; ответ банка здесь ничего не меняет.
       }
@@ -165,6 +167,15 @@ export function SessionProvider({ api, children }: { api: Api; children: ReactNo
     [api, session, endReason, loginDemo, loginGuest, resumeGuest, loginPassword, logout, switchBank, expire, phoneUntil, expectPhone],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+}
+
+/** Помощник забывает пропуск сразу: после выхода историю разговоров по нему не прочитать. */
+async function forgetMe(token: string): Promise<void> {
+  try {
+    await fetch("/agent/api/v1/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` }, credentials: "same-origin" });
+  } catch {
+    // помощник недоступен: пропуск уже отозван банком, историю по нему не отдадут
+  }
 }
 
 export function useSession(): SessionContextValue {

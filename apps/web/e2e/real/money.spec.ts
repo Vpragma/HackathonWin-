@@ -45,7 +45,8 @@ test("фразы показа: выписка с отбором и файлом,
 
   await ask(page, "Выписка за три месяца, только где есть Evolution");
   let turn = last(page);
-  await expect(turn).toContainText("7 200,00 BYN");
+  // платёж Evolution приходит раз в месяц: в начале месяца в «три месяца» входят два прихода, потом три — по 2 400,00
+  await expect(turn).toContainText(/(4 800|7 200),00 BYN/);
   await expect(turn).toContainText("Поступления были в каждом месяце периода");
   const [download] = await Promise.all([page.waitForEvent("download"), turn.getByRole("button", { name: "Скачать PDF" }).click()]);
   expect(download.suggestedFilename()).toMatch(/^statement_\d{8}_\d{8}\.pdf$/);
@@ -185,14 +186,15 @@ test("экраны: выписка с отбором и файлом, карты
   await expect(page.getByTestId("statement-count")).toBeVisible();
   await page.getByLabel("Слово в названии или назначении").fill("Evolution");
   await page.getByRole("button", { name: "Показать" }).click();
-  await expect(page.getByTestId("statement-count")).toHaveText("3");
-  await expect(page.getByTestId("statement-credit")).toContainText("7 200,00");
+  await expect(page.getByTestId("statement-count")).toHaveText(/^[23]$/); // два прихода в начале месяца, потом три
+  const came = Number(await page.getByTestId("statement-count").innerText());
+  await expect(page.getByTestId("statement-credit")).toContainText(came === 2 ? "4 800,00" : "7 200,00");
   await expect(page.getByText("Поступления были в каждом месяце периода.")).toBeVisible();
   // Файл с тем же отбором: итог в нём совпадает с экраном.
   const [csv] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Скачать CSV" }).click()]);
   const text = readFileSync(await csv.path(), "utf-8").replace(/ /g, " ");
   expect(text).toContain("Evolution");
-  expect(text.replace(/\s/g, "")).toContain("7200,00");
+  expect(text.replace(/\s/g, "")).toContain(came === 2 ? "4800,00" : "7200,00");
   await snap(page, info, "30-statement-filter", FOLDER);
 
   await page.goto("/cards");

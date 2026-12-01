@@ -404,6 +404,13 @@ export function Assistant({ hidden, onClose, say }: Props) {
           </button>
         </div>
       ) : null}
+      {file && file.type.startsWith("image/") && mode && !mode.rules_only ? (
+        <p className="tz-chat__note" role="note">
+          {mode.models?.some((m) => m.id === "gigachat" && m.active)
+            ? "Фото счёта читает только Claude: выберите её в шапке или приложите PDF."
+            : "Фото счёта прочитает модель целиком: имена, УНП и счета на снимке не скрываются. PDF читает код, в модель он не уходит."}
+        </p>
+      ) : null}
       {fileNote ? (
         <p className="tz-chat__note" role="alert">
           {fileNote}

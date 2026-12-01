@@ -1,9 +1,9 @@
 // «Платежи» и форма платёжного поручения (BYN) внутри РБ по шагам (кадры 028–051).
 // Живой — один вид платежа: его документ создаётся, заполняется и подписывается запросами API ТЗ.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 
-import { A, attr, bank, BankError, type Doc, statusKind } from "./api";
+import { A, attr, bank, BankError, definite, type Doc, statusKind, uuid } from "./api";
 import { SignSheet } from "./Documents";
 import { accountTitle, cents, fromCents } from "./Home";
 import { useTz } from "./TzApp";
@@ -124,6 +124,7 @@ export function PaymentForm() {
   const [busy, setBusy] = useState(false);
   const [signing, setSigning] = useState<Doc | null>(null);
   const [done, setDone] = useState(0);
+  const createKey = useRef("");
 
   // начальные значения: новый документ, правка черновика или «создать такой же»
   useEffect(() => {
@@ -180,7 +181,14 @@ export function PaymentForm() {
   const save = async (): Promise<Doc> => {
     let id = docId;
     if (!id) {
-      id = (await bank.create(tz.session)).id;
+      // ответ потерялся — повтор с тем же ключом вернёт тот же документ, второго не появится
+      createKey.current ||= uuid();
+      try {
+        id = (await bank.create(tz.session, createKey.current)).id;
+      } catch (err) {
+        if (definite(err)) createKey.current = "";
+        throw err;
+      }
       setDocId(id);
     }
     const values: Record<string, string | null> = {
@@ -205,10 +213,20 @@ export function PaymentForm() {
   };
   const saveDraft = () =>
     run(async () => {
-      await save();
-      await tz.reload();
-      tz.toast("Документ сохранён как черновик");
-      navigate("/tz/documents?tab=drafts");
+      if (form.amount.trim() && !normAmount(form.amount)) {
+        // сумму с ошибкой не стираем молча: показываем поле и просим исправить
+        setStep(1);
+        setErrors({ amount: "Сумма — число, копейки через запятую: 1 250,00" });
+        setSnack("Черновик не сохранён: исправьте сумму или очистите поле.");
+        return;
+      }
+      const doc = await save();
+      setDirty(false);
+      await tz.refresh();
+      // куда попал документ, решает банк: всё заполнено — он уже ждёт подписи
+      const ready = statusKind(doc) === "ready";
+      tz.toast(ready ? `Документ № ${doc.id} заполнен и ждёт подписи` : `Документ № ${doc.id} сохранён в черновиках`);
+      navigate(`/tz/documents?tab=${ready ? "sign" : "drafts"}&new=${doc.id}`);
     });
   const submit = () =>
     run(async () => {
@@ -404,7 +422,7 @@ export function PaymentForm() {
             }}
           >
             <strong>Сохранить как черновик</strong>
-            <small>Документ появится в «Документы → Черновики»</small>
+            <small>Заполнен целиком — появится в «На подпись», иначе в «Черновиках»</small>
           </button>
           <button type="button" className="tz-pick" onClick={() => { setMenu(false); tz.stub("Шаблоны в прототипе — это избранные документы: звезда на карточке документа."); }}>
             <strong>Сохранить как шаблон</strong>

@@ -1,9 +1,9 @@
 // «Статусы документов» оболочки банка из ТЗ: вкладки, список по датам, карточка документа, подпись кодом
 // (кадры 016–027). Статусы и признак «избранное» — из API ТЗ; удалённых документов в API нет — вкладка пустая.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 
-import { A, attr, bank, BankError, type Doc, statusKind, type StatusKind } from "./api";
+import { A, attr, bank, BankError, definite, type Doc, statusKind, type StatusKind, uuid } from "./api";
 import { useTz } from "./TzApp";
 import { Dialog, Empty, iban, Icon, isoDay, money, Page, Row, Sheet, Skeleton } from "./ui";
 
@@ -56,6 +56,17 @@ export function Documents() {
   // «Показать в документах» из ответа помощника: только найденные им документы
   const ids = useMemo(() => (params.get("ids") ?? "").split(",").map(Number).filter((n) => n > 0), [params]);
   const setTab = (next: Tab) => setParams(next === "all" ? {} : { tab: next }, { replace: true });
+  const fresh = Number(params.get("new") ?? 0); // только что сохранённый документ: подсвечен в списке
+  const tabs = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // выбранная вкладка — на виду: двигаем только строку вкладок, не страницу
+    const row = tabs.current;
+    const on = row?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (row && on) row.scrollLeft = on.offsetLeft - row.offsetLeft - (row.clientWidth - on.clientWidth) / 2;
+  }, [tab]);
+  useEffect(() => {
+    if (fresh && tz.state === "ready") document.querySelector(".tz-doc.is-new")?.scrollIntoView({ block: "center" });
+  }, [fresh, tz.state]);
   const filtered = Boolean(query || from || to);
   const rows = useMemo(() => {
     const word = query.trim().toLowerCase();
@@ -67,7 +78,7 @@ export function Documents() {
         if (BY_TAB[tab] && statusKind(d) !== BY_TAB[tab]) return false;
         const day = isoDay(attr(d, A.date));
         if ((from && day < from) || (to && day > to)) return false;
-        return !word || `${attr(d, A.payee)} ${attr(d, A.purpose)} ${d.id}`.toLowerCase().includes(word);
+        return !word || `${attr(d, A.payee)} ${attr(d, A.purpose)} ${d.id} ${attr(d, A.number)}`.toLowerCase().includes(word);
       })
       .sort((x, y) => (isoDay(attr(y, A.date)) + String(y.id)).localeCompare(isoDay(attr(x, A.date)) + String(x.id)));
   }, [tz.docs, tab, query, from, to, ids]);
@@ -120,7 +131,7 @@ export function Documents() {
           </button>
         </div>
       </header>
-      <div className="tz-chips tz-chips--scroll" role="tablist" aria-label="Статусы документов">
+      <div ref={tabs} className="tz-chips tz-chips--scroll" role="tablist" aria-label="Статусы документов">
         {TABS.map(([key, title]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "is-on" : ""} onClick={() => setTab(key)}>
             {title}
@@ -175,7 +186,7 @@ export function Documents() {
                 <button
                   key={d.id}
                   type="button"
-                  className={`tz-card tz-doc${on ? " is-picked" : ""}`}
+                  className={`tz-card tz-doc${on ? " is-picked" : ""}${d.id === fresh ? " is-new" : ""}`}
                   onClick={() => (picking ? setPicked((prev) => (on ? prev.filter((x) => x !== d.id) : [...prev, d.id])) : navigate(`/tz/documents/${d.id}`))}
                 >
                   <span className="tz-doc__top">
@@ -250,6 +261,7 @@ export function SignSheet({ doc, onClose, onDone }: { doc: Doc; onClose: () => v
   const [sms, setSms] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
+  const sent = useRef({ code: "", key: "" });
 
   const request = async () => {
     setBusy(true);
@@ -275,8 +287,12 @@ export function SignSheet({ doc, onClose, onDone }: { doc: Doc; onClose: () => v
     setBusy(true);
     setError("");
     try {
-      onDone(await bank.sign(tz.session, doc.id, code.trim()));
+      // ключ повтора — один на этот документ и код: ответ потерялся — повтор вернёт тот же результат
+      const mine = code.trim();
+      if (sent.current.code !== mine) sent.current = { code: mine, key: uuid() };
+      onDone(await bank.sign(tz.session, doc.id, mine, sent.current.key));
     } catch (err) {
+      if (definite(err)) sent.current = { code: "", key: "" };
       setError(err instanceof BankError ? err.message : "Подписать не получилось.");
       setBusy(false);
     }
@@ -314,7 +330,7 @@ export function SignSheet({ doc, onClose, onDone }: { doc: Doc; onClose: () => v
         </p>
       ) : null}
       <p className="tz-sign__hint">Код подтверждает именно этот документ: если изменить в нём любое поле, код перестанет действовать.</p>
-      <button type="button" className="tz-primary" disabled={busy || code.length < 4} onClick={() => void sign()}>
+      <button type="button" className="tz-primary" disabled={busy || code.length !== 6} onClick={() => void sign()}>
         Подписать и отправить
       </button>
       <button type="button" className="tz-link tz-center" disabled={busy} onClick={() => void request()}>
@@ -333,6 +349,26 @@ export function DocumentCard() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
+  const moving = doc !== undefined && statusKind(doc) === "accepted"; // принят, но ещё не исполнен и не отклонён
+  const refresh = useRef(tz.refresh);
+  refresh.current = tz.refresh;
+  useEffect(() => {
+    if (!moving) return;
+    let left = true;
+    let timer = 0;
+    let n = 0;
+    const again = () => {
+      timer = window.setTimeout(() => {
+        n += 1;
+        void refresh.current().finally(() => left && again());
+      }, n < 20 ? 1500 : 10_000); // первые полминуты часто, дальше редко: проверки банка могут идти долго
+    };
+    again();
+    return () => {
+      left = false;
+      window.clearTimeout(timer);
+    };
+  }, [moving]);
 
   if (tz.state === "loading") {
     return (
@@ -352,14 +388,17 @@ export function DocumentCard() {
   }
   const kind = statusKind(doc);
   const editable = kind === "draft" || kind === "ready";
-  const act = async (work: () => Promise<unknown>, ok: string) => {
+  /** Действие с документом. true — банк принял; отказ показан, экран остаётся на месте. */
+  const act = async (work: () => Promise<unknown>, ok: string): Promise<boolean> => {
     setBusy(true);
     try {
       await work();
       tz.toast(ok);
-      await tz.reload();
+      await tz.refresh();
+      return true;
     } catch (err) {
       tz.toast(err instanceof BankError ? err.message : "Банк отклонил действие");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -427,6 +466,11 @@ export function DocumentCard() {
         <p className="tz-doc__kind">{DOC_TITLE}</p>
         {doc.status.businessDescription ? <p className="tz-doccard__note">{doc.status.businessDescription}</p> : null}
         {kind === "accepted" && !doc.status.businessDescription ? <p className="tz-doccard__note">Принят банком. Это ещё не исполнение: дальше проверки банка и расчёт, статус обновится на «Исполнен».</p> : null}
+        {moving ? (
+          <button type="button" className="tz-link tz-left" disabled={busy} onClick={() => void tz.refresh()}>
+            Обновить
+          </button>
+        ) : null}
         {kind === "rejected" ? <p className="tz-doccard__note">Отказ с кодом причины: деньги не двигались.</p> : null}
       </div>
       <div className="tz-card tz-rows">
@@ -480,7 +524,7 @@ export function DocumentCard() {
           onDone={() => {
             setSigning(false);
             setDone(true);
-            void tz.reload();
+            void tz.refresh();
           }}
         />
       ) : null}
@@ -506,7 +550,7 @@ export function DocumentCard() {
                 className="tz-link"
                 onClick={() => {
                   setConfirmDelete(false);
-                  void act(() => bank.fill(tz.session, doc.id, clear), "Черновик удалён").then(() => navigate("/tz/documents?tab=drafts"));
+                  void act(() => bank.fill(tz.session, doc.id, clear), "Черновик удалён").then((ok) => ok && navigate("/tz/documents?tab=drafts"));
                 }}
               >
                 Удалить

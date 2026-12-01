@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createApi, type Api } from "../api";
+import { ApiError } from "../api/errors";
 import { chooseBank, currentBank } from "../bankChoice";
 import type { LoginResult } from "../contracts/bank";
 import { t } from "../texts";
@@ -111,6 +112,27 @@ describe("гость меняет банк", () => {
     expect(go).toHaveBeenLastCalledWith("/login?bank=b");
     expect(savedGuest("b")).toBeNull();
     expect(savedGuest("a")?.client.id).toBe("cl_guest3");
+  });
+
+  it("нет связи или временный 503 — сохранённый вход гостя остаётся, можно повторить", async () => {
+    const mine = await guest(3);
+    const other = await guest(8);
+    for (const failure of [new ApiError(503, null, "Банк не отвечает"), new TypeError("Failed to fetch")]) {
+      saveGuest("b", other);
+      vi.spyOn(api.bank, "getClient").mockRejectedValueOnce(failure);
+      const view = open(mine);
+      await act(async () => void (await current.resumeGuest("b").catch(() => undefined)));
+      expect(savedGuest("b")?.client.id).toBe("cl_guest8");
+      view.unmount();
+    }
+    for (const status of [401, 403]) {
+      saveGuest("b", other);
+      vi.spyOn(api.bank, "getClient").mockRejectedValueOnce(new ApiError(status, null, "Пропуск не действует"));
+      const view = open(mine);
+      await act(async () => void (await current.resumeGuest("b").catch(() => undefined)));
+      expect(savedGuest("b")).toBeNull();
+      view.unmount();
+    }
   });
 
   it("«Выйти» — выйти отовсюду: гостя не ждут ни здесь, ни в другом банке", async () => {

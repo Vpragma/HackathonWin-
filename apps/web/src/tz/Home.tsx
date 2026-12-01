@@ -34,7 +34,20 @@ function balanceText(b: Balance | undefined): { text: string; unit: string; note
   if (!b) return { text: "…", unit: "" };
   if ("amount" in b) return { text: money(b.amount), unit: "BYN" };
   if ("missing" in b) return { text: "—", unit: "", note: "Остатка по счёту в данных банка нет" };
-  return { text: "—", unit: "", note: "Банк не ответил на запрос остатка" };
+  return { text: "Остаток недоступен", unit: "", note: "Банк не ответил на запрос остатка" };
+}
+
+function failedBalance(b: Balance | undefined): boolean {
+  return Boolean(b && "failed" in b);
+}
+
+function RetryBalance() {
+  const tz = useTz();
+  return (
+    <button type="button" className="tz-acc__retry" onClick={() => void tz.reload()}>
+      Повторить
+    </button>
+  );
 }
 
 /** «Операции» по счёту: исполненные платежи клиента и поступления на этот счёт (если банк их отдаёт), новые первыми. */
@@ -158,6 +171,8 @@ export function Home() {
   const toSign = tz.docs.filter((d) => statusKind(d) === "ready").length;
   const listed = tz.accounts.filter((a) => a.listed);
   const known = listed.map((a) => tz.balances[a.number]).filter((b): b is { amount: string } => Boolean(b && "amount" in b));
+  const failed = listed.filter((a) => failedBalance(tz.balances[a.number])).length;
+  const waiting = listed.some((a) => tz.balances[a.number] === undefined);
   const total = fromCents(known.reduce((sum, b) => sum + cents(b.amount), 0));
   const operations = operationsOf(tz.docs, account?.number, tz.incomes, tab);
   const name = tz.client ? shortName(tz.client.name, tz.client) : tz.session.name;
@@ -213,12 +228,15 @@ export function Home() {
                   s.kind === "total" ? (
                     <section key="total" className="tz-acc tz-acc--total" aria-label="Всего доступно на счетах">
                       <p className="tz-acc__kind">Всего доступно на счетах:</p>
-                      <p className="tz-acc__sum">
-                        {money(total)} <small>BYN</small>
-                      </p>
-                      <p className="tz-acc__note">
-                        Счетов с остатком: {known.length} из {listed.length}
-                      </p>
+                      {known.length > 0 ? (
+                        <p className="tz-acc__sum">
+                          {money(total)} <small>BYN</small>
+                        </p>
+                      ) : (
+                        <p className="tz-acc__sum tz-acc__sum--word">{waiting ? "…" : failed > 0 ? "Остаток недоступен" : "Остатка нет в данных"}</p>
+                      )}
+                      <p className="tz-acc__note">{known.length === listed.length ? `Счетов: ${listed.length}` : `По ${known.length} из ${listed.length} счетов`}</p>
+                      {failed > 0 ? <RetryBalance /> : null}
                     </section>
                   ) : (
                     <section key={s.account.number} className="tz-acc" aria-label={`Счёт ${s.account.number}`}>
@@ -230,10 +248,11 @@ export function Home() {
                           <Icon name="copy" size={16} />
                         </button>
                       </p>
-                      <p className="tz-acc__sum">
+                      <p className={`tz-acc__sum${failedBalance(tz.balances[s.account.number]) ? " tz-acc__sum--word" : ""}`}>
                         {balanceText(tz.balances[s.account.number]).text} <small>{balanceText(tz.balances[s.account.number]).unit}</small>
                       </p>
                       {balanceText(tz.balances[s.account.number]).note ? <p className="tz-acc__note">{balanceText(tz.balances[s.account.number]).note}</p> : null}
+                      {failedBalance(tz.balances[s.account.number]) ? <RetryBalance /> : null}
                     </section>
                   ),
                 )}

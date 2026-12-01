@@ -96,7 +96,9 @@ def model_line(settings: Settings, bank: str | None, model: str | None, rules: b
     shown = "встроенные правила" if rules else title(model)
     if shown == "встроенные правила":
         return "Модель: встроенные правила. Данные банка наружу не уходят."
-    return f"Модель: {shown}. В модель уходят метки вместо имён, УНП и счетов."
+    # фото счёта читает только Claude, и уходит оно целиком: имена и счета на снимке метками не заменить
+    photo = ", кроме фото счёта: его модель читает целиком" if shown.startswith("Claude") else ""
+    return f"Модель: {shown}. В модель уходят метки вместо имён, УНП и счетов{photo}."
 
 
 def line(settings: Settings, bank: str | None, model: str | None) -> str | None:

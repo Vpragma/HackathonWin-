@@ -315,6 +315,8 @@ class BankTzGateway(LocalReports, Fallbacks, MappedHttpBank):
         super().__init__(client, token, **kwargs)
         claims = claims_of(token)
         self.client_id = str(claims.get("sub") or "")
+        self.box = str(claims.get("box") or "")  # на сайте у каждого посетителя своя копия данных банка
+        self.owner = f"{self.client_id}~{self.box}" if self.box else self.client_id
         self.user_id = claims.get("uid")
         self.memory = memory or TzMemory()
         self.bank_name = bank_name
@@ -851,7 +853,7 @@ class BankTzGateway(LocalReports, Fallbacks, MappedHttpBank):
     ) -> list[Document]:
         raws = await self._documents()
         if idempotency_key is not None:
-            known = self.memory.keys.get((self.client_id, idempotency_key))
+            known = self.memory.keys.get((self.owner, idempotency_key))
             raws = [r for r in raws if known is not None and str(r.get("id")) == known[1]]
         if number is not None:
             wanted = number.strip().lstrip("№ ").strip()
@@ -905,7 +907,7 @@ class BankTzGateway(LocalReports, Fallbacks, MappedHttpBank):
 
     async def create_payment_draft(self, draft: PaymentDraftInput, *, idempotency_key: str) -> Document:
         same = draft.model_dump_json()
-        before = self.memory.keys.get((self.client_id, idempotency_key))
+        before = self.memory.keys.get((self.owner, idempotency_key))
         if before is not None and before[0] != same:
             raise BankError(
                 E.ALREADY_PROCESSED,
@@ -943,7 +945,7 @@ class BankTzGateway(LocalReports, Fallbacks, MappedHttpBank):
         doc_id = str(made.get("id") or "") if isinstance(made, dict) else ""
         if not doc_id:
             raise bad_body()
-        self.memory.keys[(self.client_id, idempotency_key)] = (same, doc_id)
+        self.memory.keys[(self.owner, idempotency_key)] = (same, doc_id)
         self.memory.by_agent.add(doc_id)
         return await self._patch(doc_id, values)
 

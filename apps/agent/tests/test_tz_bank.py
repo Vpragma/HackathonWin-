@@ -419,7 +419,7 @@ def test_model_line_follows_the_switch(tmp_path):
     site = TzSite(tmp_path, provider=Cloud(), HW_TZ_CLOUD_MODEL=True)
     with site.http:
         mode = site.http.get("/v1/assistant/mode", headers=site.head()).json()
-        assert mode["model_line"] == "Модель: Claude Haiku 5.5. В модель уходят метки вместо имён, УНП и счетов."
+        assert mode["model_line"] == "Модель: Claude Haiku 5.5. В модель уходят метки вместо имён, УНП и счетов, кроме фото счёта: его модель читает целиком."
         assert "contour" not in mode
         known = site.chat("Сколько у меня денег?")  # знакомую просьбу разбирает код: быстро и одинаково каждый раз
         assert "44 780,00" in text(known) and not Cloud.seen
