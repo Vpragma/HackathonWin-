@@ -235,7 +235,7 @@ const SCENES = [
       await answered(show, page, before);
       show.say("card", "Платёж готов: кому, сколько и за что", "Помощник только готовит документ. Операции «отправить деньги» у него нет — подписывает человек.");
       await show.hold(1200);
-      await show.move(on.card(page), -60, -40);
+      await show.move(on.sign(page), -60, -110);
       await show.hold(2600);
       show.say("code", "Подпись — кодом с телефона", "Код видит только человек: ни помощник, ни модель его не получают. Код действует только для этого документа.");
       await show.click(on.sign(page), 100);
@@ -254,8 +254,9 @@ const SCENES = [
       await show.hold(600);
       // окно «Телефон» сворачивается само; осталось открытым — сворачиваем, чтобы не закрывало итог
       if ((await on.phoneHead(page).count()) && (await on.phoneHead(page).getAttribute("aria-expanded")) === "true") await show.click(on.phoneHead(page), 300);
-      await show.move(on.signed(page).getByRole("link", { name: /Паспорт/ }).first());
-      await show.hold(2700);
+      // подпись, печать и «исполнено» — наверху листа: показываем их, а не низ с кнопками
+      await show.scroll(on.signed(page), "start");
+      await show.hold(3300);
       show.mark();
     },
   },
@@ -404,7 +405,10 @@ const SCENES = [
         await pause(900);
       }, 60);
       if (show.on !== "admin") await show.to("admin");
-      show.say("desk", "Пульт: всё, что сделал помощник, на виду", "Запросы, документы, отказы, остановленные обманы. Числа считает код по журналу и данным банка, а не модель.");
+      // число читается с экрана: в титр оно попадает только таким, каким его посчитал банк
+      const unsigned = /Денег\s+ушло\s+без\s+подписи\s+(\d+)/.exec(await world.admin.locator("main").first().innerText())?.[1];
+      const counted = "Запросы, документы, отказы, остановленные обманы. Числа считает код по журналу и данным банка, а не модель.";
+      show.say("desk", "Пульт: всё, что сделал помощник, на виду", unsigned === undefined ? counted : `Денег ушло без подписи: ${unsigned}. Это и остальные числа считает код по документам банка и журналу, а не модель.`);
       await show.hold(3300);
       show.mark();
       await show.wait(async () => {
