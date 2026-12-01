@@ -963,7 +963,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           {t("v7_sign.band_after")} <span className="num">{balanceAfter.value}</span>
         </span>
       ) : null}
-      <span data-part="note" data-only={feeShown || balanceAfter ? undefined : "true"}>
+      <span data-part="note" data-only={feeShown || balanceAfter ? undefined : "true"} className={feeShown || balanceAfter ? "visually-hidden" : undefined}>
         {headNote}
       </span>
     </>

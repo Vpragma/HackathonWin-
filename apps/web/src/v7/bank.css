@@ -1510,3 +1510,9 @@
 @media (min-width: 1700px) {
   .b7 { --b7-slot: 102px; }
 }
+
+/* график кредита: шесть столбцов помещаются в лист без прокрутки вбок */
+.app4 .products .table-scroll .table { width: 100%; font-size: var(--p7-13); }
+.app4 .products .table-scroll .table :is(th, td) { padding-inline: 4px; white-space: nowrap; }
+.app4 .products .table-scroll .table thead th { white-space: normal; }
+.app4 .products .table-scroll .table__tag { display: block; width: max-content; margin: 0; }
