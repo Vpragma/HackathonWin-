@@ -13,7 +13,7 @@ import http from "node:http";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { transformWithOxc } from "vite";
-import { cacheDir, enterGuest, goTo, on, openDesk, outDir, pause, startSite, warmUp, webDir } from "./local-site.mjs";
+import { LIVE, cacheDir, enterGuest, goTo, on, openDesk, outDir, pause, startSite, warmUp, webDir } from "./local-site.mjs";
 import { webm } from "./webm.mjs";
 
 const VIEW = { width: 1440, height: 711 }; // окно, в котором идёт показ; в видео оно занимает 1280×632
@@ -208,7 +208,7 @@ const SCENES = [
   {
     id: "login",
     async run(show, world) {
-      show.say("login", "Вход гостем — без регистрации и паролей", "Банк учебный: люди, компании и деньги вымышлены. Помощник в этой записи отвечает по правилам, без модели.");
+      show.say("login", "Вход гостем — без регистрации и паролей", `Банк учебный: люди, компании и деньги вымышлены. ${LIVE ? "Отвечает настоящая модель, Claude Haiku 5.5." : "Помощник в этой записи отвечает по правилам, без модели."}`);
       await show.hold(1900);
       show.mark();
       await show.click(world.client.getByRole("button", { name: "Попробовать как гость" }), 100);
@@ -634,7 +634,7 @@ button{padding:0;border:0;background:none;cursor:pointer}img{display:block;width
 span{color:var(--soft);font-size:15px}h2{margin:2px 0 6px;font-size:22px;line-height:1.25}
 @media (max-width:800px){li{display:block}}
 </style></head><body>
-<h1>Показ по шагам</h1><p>Записано ${when}, ${clock(info.total)}, ${OUT.width}×${OUT.height}, ${info.mb} МБ. Учебный банк: люди, компании и деньги вымышлены, отвечают правила без модели. Не проигрывается видео — ниже кадр и титр каждого шага. <a href="index.html">Снимки всех экранов</a></p>
+<h1>Показ по шагам</h1><p>Записано ${when}, ${clock(info.total)}, ${OUT.width}×${OUT.height}, ${info.mb} МБ. Учебный банк: люди, компании и деньги вымышлены, ${LIVE ? "отвечает настоящая модель" : "отвечают правила без модели"}. Не проигрывается видео — ниже кадр и титр каждого шага. <a href="index.html">Снимки всех экранов</a></p>
 <video id="v" controls preload="metadata" src="show.webm" poster="show/${plan.captions[0]?.file ?? ""}"></video>
 <ol>
 ${steps}

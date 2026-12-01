@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 export const webDir = fileURLToPath(new URL("..", import.meta.url));
 export const repoRoot = path.resolve(webDir, "../..");
 export const cacheDir = path.join(repoRoot, ".cache");
+export const LIVE = process.env.FINAL_MODEL === "1";
 export const outDir = process.env.FINAL_OUT ?? path.join(repoRoot, "work", "screens", "final");
 
 // Где что на экране: по ролям, именам и признакам состояния, а не по классам оформления — вид меняется, имена остаются.
@@ -132,8 +133,8 @@ export async function startSite({ bankDelayMs = 300, guestsMax = 400 } = {}) {
     HW_PUBLIC: "1",
     HW_PROFILE: "public",
     HW_GUESTS_OPEN: "1",
-    AGENT_LLM_PROVIDER: "stub",
-    AGENT_CLAUDE_API_KEY: "",
+    // настоящая модель — по FINAL_MODEL=1: ключ берёт сам сервис из своих настроек, сюда он не попадает; предел расхода — на съёмку
+    ...(LIVE ? { AGENT_LLM_PROVIDER: "auto", AGENT_LLM_BUDGET_USD: "2" } : { AGENT_LLM_PROVIDER: "stub", AGENT_CLAUDE_API_KEY: "" }),
     HW_LIVE_LLM: "",
     HW_TELEGRAM_TOKEN: "",
     HW_TELEGRAM_BOT: "0",
