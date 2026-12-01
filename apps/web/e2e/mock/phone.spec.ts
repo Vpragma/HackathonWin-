@@ -409,7 +409,10 @@ test("экраны не спорят друг с другом: двойная о
   // журнал клиента: его реплика — дословно, в остальных записях вместо имени обычное слово, меток модели нет (круг 2, А-53); метки — выше, в «Что видел»
   await expect(sheet).toContainText("получатель");
   await expect(sheet).not.toContainText("[КОНТРАГЕНТ_");
-  await expect(sheet.locator(".journal__sub").filter({ hasText: "Ковал" })).toHaveCount(1);
+  // имя — только в строке самого человека, больше нигде на листе
+  await expect(sheet.locator(".journal__item").filter({ hasText: "Ковал" })).toHaveCount(1);
+  await expect(sheet.locator('.journal__item[data-actor="user"] .journal__sub').filter({ hasText: "Ковал" })).toHaveCount(1);
+  expect((await sheet.innerText()).split("Ковал").length - 1, "имя на листе — один раз").toBe(1);
   // время событий идёт, а не стоит на месте
   const times = await sheet.locator(".journal__line > time").allTextContents();
   expect(new Set(times).size).toBeGreaterThan(times.length / 2);

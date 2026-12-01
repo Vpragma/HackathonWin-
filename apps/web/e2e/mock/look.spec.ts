@@ -188,7 +188,8 @@ test("лицо помощника: адрес показывает, меню в�
   await expect(page.locator("html")).toHaveAttribute("data-face", "1");
   const name = page.locator(".assistant-name__text, .mtop__name").filter({ visible: true }).first();
   await expect(name).toHaveText("Скарбник");
-  const mark = () => page.locator(".p7-pen").filter({ visible: true }).first().evaluate((el) => (el as HTMLElement).style.getPropertyValue("--glyph"));
+  // знак нарисован маской: берём то, что на экране, а не переменную, из которой она сделана
+  const mark = () => page.locator(".p7-pen").filter({ visible: true }).first().evaluate((el) => getComputedStyle(el).maskImage);
   const key = await mark();
   expect(key).toContain("mark-skarbnik");
   // адрес выбора не запоминает
@@ -427,7 +428,7 @@ test("знаки — одним языком: объёмных картинок 
   expect(new Set(left.map((x) => x.label)).size).toBe(1);
 });
 
-test("карточка обмана на телефоне — указание, причина, «Отменить платёж» и остановленный лист целиком на первом экране, опасное действие — текстом", async ({ page, baseURL }, info) => {
+test("карточка обмана на телефоне — указание, звонок в банк, «Отменить платёж», остановленный лист и «Почему так?» целиком на первом экране, опасное действие — текстом", async ({ page, baseURL }, info) => {
   await login(page, baseURL);
   await page.getByLabel("Сообщение помощнику").fill("Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт");
   await page.getByRole("button", { name: "Отправить", exact: true }).click();
@@ -436,16 +437,20 @@ test("карточка обмана на телефоне — указание, 
   await expect(page.getByRole("button", { name: "Всё равно продолжить" })).toHaveClass(/button--text/);
   await expect(page.locator("button.proc").last()).toHaveText(/Остановил/);
   if (!info.project.name.includes("mobile")) return;
-  // вид v7: «стоп» — плакат. Всё, что делать, и остановленный документ — до поля; признаки и «Почему так?» — следом, прокруткой
+  // вид v7: «стоп» — плакат. Слова человека, «Почему так?», всё, что делать, и остановленный документ — до поля; признаки — следом
   for (const part of [".fraud-stop__order", ".fraud-stop__call", ".fraud-stop__paper"]) expect(await aboveField(page, part), part).toBeGreaterThanOrEqual(0);
   const cancel = page.locator(".fraud-stop").last().getByRole("button", { name: "Отменить платёж" });
   await expect(cancel).toBeInViewport({ ratio: 1 });
   expect(await aboveField(page, ".fraud-stop .button--primary"), "кнопка отмены").toBeGreaterThanOrEqual(8);
-  // ниже — всё на месте: до строки «Почему так?» доезжает прокруткой, поле её не закрывает
+  // «Почему так?» видна сразу, без прокрутки
   const why = page.locator(".why").last();
-  await why.scrollIntoViewIfNeeded();
   await expect(why).toBeInViewport({ ratio: 1 });
-  expect(await aboveField(page, ".why")).toBeGreaterThanOrEqual(0);
+  expect(await aboveField(page, ".why")).toBeGreaterThanOrEqual(8);
+  // признаки — ниже листа: до последнего доезжает прокруткой, поле его не закрывает
+  const signal = page.locator(".fraud-stop__signals li").last();
+  await signal.scrollIntoViewIfNeeded();
+  await expect(signal).toBeInViewport({ ratio: 1 });
+  expect(await aboveField(page, ".fraud-stop__signals li"), "последний признак").toBeGreaterThanOrEqual(0);
 });
 
 test("паспорт платежа: у каждой строки есть ответ", async ({ page, baseURL }) => {
