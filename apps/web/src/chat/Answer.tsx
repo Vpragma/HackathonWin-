@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { AgentResponse, Check, Fact, Option, StepRecord } from "../contracts/agent_response";
+import { nameAndUnp } from "./asked";
 import { BankText } from "../components/BankText";
 import { Icon } from "../components/Icon";
 import { humanFormula } from "../format/formula";
@@ -135,17 +136,28 @@ export function Clarification({ answer, disabled, onChoose }: { answer: AgentRes
   const inField = field && !disabled ? own[0] : undefined;
   const words = find.trim().toLowerCase();
   const shown = words ? choices.filter((o) => `${o.label} ${o.hint ?? ""}`.toLowerCase().includes(words)) : choices;
-  const button = (o: Option, quiet: boolean) => (
+  // имя крупно, «УНП …» мелко под ним; читалка и сервер слышат вариант прежними словами
+  const button = (o: Option, quiet: boolean) => {
+    const face = nameAndUnp(o.label, o.hint);
+    return (
     <li key={o.id}>
-      <button type="button" className="option-button" data-own={quiet ? "true" : undefined} disabled={disabled} onClick={() => onChoose(o)}>
+      <button
+        type="button"
+        className="option-button"
+        data-own={quiet ? "true" : undefined}
+        aria-label={face.name === o.label ? undefined : [o.label, o.hint].filter(Boolean).join(" ")}
+        disabled={disabled}
+        onClick={() => onChoose(o)}
+      >
         <span className="option-button__text">
-          <BankText className="option-button__label" value={o.label} />
-          {o.hint ? <BankText className="option-button__hint" value={o.hint} /> : null}
+          <BankText className="option-button__label" value={face.name} />
+          {face.hint ? <BankText className="option-button__hint" value={face.hint} /> : null}
         </span>
         <Icon name={quiet ? "pen" : "chevron-right"} size={20} className="option-button__go" />
       </button>
     </li>
-  );
+    );
+  };
   return (
     <section className="clarification p7" data-state={blank ? "draft" : "ready"} aria-label={t("chat.clarify_choose")}>
       {blank ? <PaperHead as="p" title={t("v7.home.order")} note={t("v7.feed.blank")} /> : null}

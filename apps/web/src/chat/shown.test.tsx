@@ -32,6 +32,9 @@ const CASES: Record<string, Partial<AgentResponse>> = {
   "длинный отказ": { kind: "refusal", summary: "", refusal: { code: "no_sign_without_human", text: `${tAgent("refuse.codes_revoked")} Пароль и коды из SMS в чат не пишите: мне они не нужны. Код подписи вводится только в карточке платежа.` } as never },
   "ошибка": { kind: "error", summary: "", error: { code: "BANK_UNAVAILABLE", what: "Банк не ответил.", why: "Связь с банком прервалась.", done: ["Черновик не создан."], next_text: "Повторите через минуту.", next: [{ id: "retry", label: "Повторить", payload: {} }] } as never },
   "не нашёл": { kind: "error", summary: "", error: { code: "NOT_FOUND", what: "Не нашёл такого получателя.", why: "", done: ["Искал в справочнике."], next_text: "Назовите УНП.", next: [] } as never },
+  "вопрос из двух фраз, причина на листе": { kind: "clarification", summary: "Получателя вы не назвали. Кому платим?", clarification_reason: "Получателя вы не назвали, а угадывать я не буду.", options: [{ id: "o1", label: "ИП Гурко П. А.", payload: {} }] as never },
+  "вопрос из двух фраз, причины нет": { kind: "clarification", summary: "Сумму вы не назвали. Сколько перевести?", options: [{ id: "o1", label: "100,00 BYN", payload: {} }] as never },
+  "встречный ответ": { kind: "clarification", summary: "Сегодня вторник. Вернёмся к делу. Кому платим?", clarification_reason: "Получателя вы не назвали, а угадывать я не буду.", options: [{ id: "o1", label: "ИП Гурко П. А.", payload: {} }] as never },
   "вопрос с вариантами": { kind: "clarification", summary: "Кому платим?", options: [{ id: "o1", label: "ИП Гурко П. А.", payload: {} }, { id: "o2", label: "ООО «Нить-Связь»", payload: {} }] as never },
 };
 

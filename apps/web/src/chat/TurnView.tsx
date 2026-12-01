@@ -17,6 +17,7 @@ import { ReadView, SummaryText } from "./ReadView";
 import { SeenLink, WhyDetails, WhyLine, type WhyLevel } from "./Why";
 import { buildStops, ProcessLine, Route } from "./Route";
 import type { ChatTurn } from "./useChat";
+import { askedOf } from "./asked";
 import { PastPaper } from "./PastPaper";
 import { Replies } from "./Replies";
 import { useFitLines } from "./useFitLines";
@@ -98,11 +99,13 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
   const showSteps = stepsOpen || Boolean(fact?.source_step_id);
   const replies = withReplies && !busy ? nextReplies(turn) : [];
   const showSummary = answer && answer.kind !== "refusal" && answer.kind !== "error";
+  // вопрос из двух фраз: крупно — только сам вопрос
+  const asked = answer && !pending && !answer.view ? askedOf(answer) : null;
   // лист в этой реплике: документ, выписка или пустая графа вопроса; без листа слова стоят на столе во всю ширину
   const sheet = pending ? "document" : answer?.options?.length ? "question" : answer?.view ? "table" : answer?.error ? "error" : undefined;
   // рука Писаря (курсив) — одна короткая фраза на экране: последняя реплика, без чисел; остальное — прямым шрифтом
   // несколько документов — это уже список, а не одна фраза: крупной рукой только короткое
-  const hand = Boolean(showSummary && !past && ((pending && cards.length < 2) || isBrief(answer.summary)));
+  const hand = Boolean(showSummary && !past && ((pending && cards.length < 2) || isBrief(asked?.question ?? answer.summary)));
 
   return (
     <article className="turn p7-turn" data-sheet={sheet} id={`turn-${turn.key}`} data-kind={kind} data-phase={turn.phase} data-past={past ? "true" : undefined} aria-busy={working}>
@@ -151,6 +154,17 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
                   <SummaryText answer={answer} activeFact={activeFact} onFact={setActiveFact} phrase />
                   <ReadView answer={answer} activeFact={activeFact} onFact={setActiveFact} />
                 </>
+              ) : showSummary && asked ? (
+                <div className="answer__summary">
+                  <p>
+                    <BankText value={asked.question} />
+                  </p>
+                  {asked.before ? (
+                    <p className="answer__before">
+                      <BankText value={asked.before} />
+                    </p>
+                  ) : null}
+                </div>
               ) : showSummary ? (
                 <SummaryText
                   answer={answer}

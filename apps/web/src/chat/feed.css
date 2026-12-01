@@ -659,3 +659,6 @@
 .app4 .turn .clarification > .clarification__find { order: 1; }
 .app4 .turn .clarification > .clarification__options { order: 2; }
 .app4 .turn .clarification > .clarification__place { order: 3; }
+
+/* вопрос из двух фраз: сказанное до вопроса — мелко под ним */
+.app4 .turn[data-kind="clarification"] .answer > .answer__summary > p.answer__before { margin: 6px 0 0; font: 400 var(--p7-15) / 1.4 var(--font-sans); letter-spacing: 0; color: var(--p7-on2); }

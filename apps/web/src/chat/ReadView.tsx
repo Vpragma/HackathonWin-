@@ -278,6 +278,9 @@ export function firstRows(lines: Part[][]): { lines: Part[][]; cut: boolean } | 
 /** Конец фразы: точка, «!» или «?» перед пробелом и заглавной — но не точка инициала («С. М.»). */
 const SENTENCE_END = /(?<![\s.(«][А-ЯЁA-Z])[.!?](?=\s+[А-ЯЁA-Z«])/;
 
+/** Сразу после двоеточия — одно число и конец фразы. */
+const COUNT = /^\s*\d{1,3}(?=\s*(?:[.!]|$))/;
+
 /**
  * Первая фраза строки, а в ней — только сказанное до двоеточия: «Подготовил платёж: ИП Ковалёв С. М., 800,00 BYN.» →
  * «Подготовил платёж.» Кому и сколько — в карточке под фразой (круг 3: строка-пересказ над каждой карточкой).
@@ -295,6 +298,18 @@ export function firstSentence(line: Part[]): { line: Part[]; cut: boolean } {
     const m = SENTENCE_END.exec(text);
     const colon = text.indexOf(":");
     if (colon >= 0 && (!m || colon < m.index)) {
+      // «Подготовил документов: 2.» — после двоеточия одно число, оно и есть смысл фразы: без него фраза сломана
+      const after = text.slice(colon + 1);
+      const count = COUNT.exec(after);
+      if (count) {
+        out.push({ text: `${text.slice(0, colon + 1)}${count[0].trimEnd()}.` });
+        return { line: out, cut: Boolean(after.slice(count[0].length).replace(/^[.!]/, "").trim()) || i < line.length - 1 };
+      }
+      const next = line[i + 1];
+      if (!after.trim() && next && /^\d{1,3}$/.test((next.text ?? "").trim())) {
+        out.push({ text }, next, { text: "." });
+        return { line: out, cut: i + 2 < line.length };
+      }
       out.push({ text: `${text.slice(0, colon).trimEnd()}.` });
       return { line: out, cut: true };
     }
