@@ -1396,6 +1396,8 @@
   .service-panel .segments__item { flex: 0 0 auto; }
   .service-panel .journal__tools { gap: 4px 24px; }
   .service-panel .journal__tools > .button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--p7-ink); font: 500 var(--p7-15) / 1.2 var(--font-sans); }
+  /* «Показать как есть» — словами, как остальные действия журнала: без стиля это была серая кнопка браузера */
+  .app4 .sheet__go { justify-self: start; min-height: 44px; padding: 0; border: 0; background: none; color: var(--p7-ink); font: 500 var(--p7-15) / 1.2 var(--font-sans); text-align: left; cursor: pointer; }
 }
 
 /* знаки вне рабочего стола: помощник — перо цветом стола, банки — оттиски своими чернилами */
