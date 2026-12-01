@@ -1526,14 +1526,211 @@
   padding: 8px 12px 14px;
   background: var(--tz-c15);
 }
-.tz-chat__form input {
+.tz-chat__form textarea {
   flex: 1;
   min-width: 0;
   min-height: 44px;
-  padding: 8px 14px;
+  max-height: 120px;
+  padding: 11px 14px;
   border: 1px solid var(--tz-c44);
   border-radius: 22px;
   background: var(--tz-c15);
+  color: var(--tz-ink);
+  font: inherit;
+  resize: none;
+  field-sizing: content;
+}
+.tz-chat__form {
+  align-items: flex-end;
+}
+.tz-chat[hidden] {
+  display: none;
+}
+.tz-chat .tz-round.is-on {
+  background: var(--tz-red);
+  color: var(--tz-c15);
+}
+.tz-chat__file,
+.tz-chat__note {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  background: var(--tz-c15);
+  color: var(--tz-muted);
+  font-size: 12px;
+}
+.tz-chat__file span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--tz-ink);
+}
+.tz-msg p {
+  margin: 0;
+}
+.tz-msg__file,
+.tz-msg__more,
+.tz-msg__note {
+  margin-top: 6px !important;
+  font-size: 12px;
+  opacity: 0.85;
+}
+.tz-msg__by {
+  margin-top: 8px !important;
+  color: var(--tz-muted);
+  font-size: 11px;
+}
+.tz-msg__note {
+  padding-left: 8px;
+  border-left: 2px solid var(--tz-c44);
+  color: var(--tz-muted);
+}
+.tz-msg--bad {
+  background: var(--tz-c61);
+}
+.tz-did {
+  margin: 0 0 8px;
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--tz-line);
+  list-style: none;
+  white-space: normal;
+  font-size: 12px;
+  color: var(--tz-muted);
+}
+.tz-did li {
+  display: flex;
+  gap: 6px;
+  padding: 1px 0;
+}
+.tz-did i {
+  flex: none;
+  width: 14px;
+  font-style: normal;
+  font-weight: 600;
+  color: var(--tz-teal);
+}
+.tz-did li[data-status="error"] i,
+.tz-did li[data-status="refused"] i {
+  color: var(--tz-red);
+}
+.tz-did li[data-status="clarification"] i {
+  color: var(--tz-c51);
+}
+.tz-did li,
+.tz-did span,
+.tz-did small {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.tz-did span {
+  flex: 1;
+  color: var(--tz-ink);
+}
+.tz-did small {
+  display: block;
+  color: var(--tz-muted);
+  font-size: 11px;
+}
+.tz-checks {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  white-space: normal;
+  font-size: 12px;
+}
+.tz-checks li {
+  padding: 2px 0 2px 16px;
+  position: relative;
+  color: var(--tz-muted);
+}
+.tz-checks li::before {
+  content: "✓";
+  position: absolute;
+  left: 0;
+  color: var(--tz-teal);
+  font-weight: 600;
+}
+.tz-checks li[data-result="warning"],
+.tz-checks li[data-result="not_checked"] {
+  color: var(--tz-ink);
+}
+.tz-checks li[data-result="warning"]::before,
+.tz-checks li[data-result="not_checked"]::before {
+  content: "!";
+  color: var(--tz-c51);
+}
+.tz-checks li[data-result="failed"] {
+  color: var(--tz-red);
+}
+.tz-checks li[data-result="failed"]::before {
+  content: "✕";
+  color: var(--tz-red);
+}
+.tz-alarm {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--tz-c61);
+  color: var(--tz-red);
+  white-space: normal;
+  font-size: 13px;
+}
+.tz-msg__acts {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+.tz-msg__acts .tz-primary {
+  margin-top: 0;
+}
+.tz-second {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 8px 14px;
+  border: 1px solid var(--tz-teal);
+  border-radius: 12px;
+  color: var(--tz-teal-d);
+  font-weight: 500;
+  font-size: 14px;
+  text-align: center;
+}
+.tz-msg__acts .tz-second {
+  margin-top: 0;
+}
+.tz-why {
+  display: block;
+  min-height: 40px;
+  margin-top: 4px;
+  padding: 8px 0 0;
+  color: var(--tz-teal);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.tz-found {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 12px 8px;
+  padding: 2px 6px 2px 14px;
+  border-radius: 12px;
+  background: var(--tz-c39);
+  font-size: 13px;
+}
+.tz-log__who {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: var(--tz-c39);
+  color: var(--tz-teal-d);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 500;
 }
 
 @media print {

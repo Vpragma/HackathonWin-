@@ -359,3 +359,36 @@ def test_home_has_no_guest_entry_switch(tmp_path):
         head = {"Authorization": f"Bearer {token}"}
         assert client.get("/v1/admin/guests/entry", headers=head).status_code == 404
         assert client.post("/v1/admin/guests/entry", json={"open": False}, headers=head).status_code == 404
+
+
+def test_open_door_bank_on_site_lives_under_guest_limits(tmp_path):
+    """Банк из ТЗ на сайте: вход без пароля, выбором клиента. Это посетитель с улицы — у него пределы гостя и общий
+    потолок расхода гостей; дома (не сайт) пределов нет. Счётчик — на вход, а не на клиента: клиент там общий."""
+    from apps.agent.core.sessions import Identity
+
+    clock = FixedClock("2026-12-01T10:00:00+03:00")
+    site_settings = load_settings(HW_PUBLIC=True, HW_DATA_DIR=str(tmp_path), HW_GUEST_MESSAGES=2, HW_GUEST_GAP_S=0, HW_GUEST_MAX_LEN=50)
+    guests = Guests(site_settings, clock)
+    one = Identity(client_id="2000000020-tz", user_label="u1", client_name="ИП", access_token="token-one", bank="tz")  # noqa: S106
+    two = Identity(client_id="2000000020-tz", user_label="u1", client_name="ИП", access_token="token-two", bank="tz")  # noqa: S106
+    ready = Identity(client_id="cl_main", user_label="u2", client_name="ИП", access_token="token-main", bank="a")  # noqa: S106
+    assert guests.limited(one) and not guests.limited(ready)
+    assert guests.message(one, "раз") is None and guests.message(one, "два") is None
+    assert guests.message(one, "три") == ("GUEST_DAY", {"limit": "2"})
+    assert guests.message(two, "раз") is None  # другой вход того же клиента — свой счётчик
+    assert guests.message(two, "я" * 51) == ("GUEST_LENGTH", {"limit": "50"})
+    assert guests.max_message(one) == 50 and guests.sheet(one, "pay.csv", "text/csv")
+    # расход — на счёт гостей; потолок выбран — отвечают правила
+    mark = STAND_SPEND.set(None)
+    try:
+        guests.bind(one)
+        assert STAND_SPEND.get() is guests.spend
+    finally:
+        STAND_SPEND.reset(mark)
+    assert not guests.rules_only(one)
+    guests.spend.add(site_settings.guest_budget_usd)
+    assert guests.rules_only(one) and not guests.rules_only(ready)
+    # дома тот же клиент — без пределов
+    home = Guests(load_settings(HW_DATA_DIR=str(tmp_path / "home"), HW_GUEST_MESSAGES=1, HW_GUEST_GAP_S=0), clock)
+    assert not home.limited(one)
+    assert home.message(one, "раз") is None and home.message(one, "два") is None

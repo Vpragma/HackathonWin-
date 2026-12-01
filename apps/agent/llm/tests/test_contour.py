@@ -1,5 +1,7 @@
 """Контур банка из ТЗ: его данные не уходят во внешнюю модель, пока человек явно не включил её (ТЗ, раздел 5)."""
 
+# ruff: noqa: E501  — длинные строки: тексты для экрана
+
 from __future__ import annotations
 
 import pytest
@@ -85,3 +87,17 @@ def test_line_for_the_screen():
     assert contour.line(settings, "tz", "stub-rules") == "Модель: встроенные правила. Данные банка не покидают контур."
     assert contour.line(settings, "tz", "qwen") == "Модель: qwen. Данные банка не покидают контур."
     assert contour.line(settings, "a", "claude-haiku-5-5") is None
+
+
+def test_model_line_is_always_on_the_tz_screen():
+    """Строка «Модель: …» у банка из ТЗ есть всегда: кто отвечает и что уходит наружу. У других банков её нет."""
+    closed = load_settings()
+    opened = load_settings(HW_TZ_CLOUD_MODEL=True)
+    assert contour.model_line(closed, "tz", "claude-haiku-5-5") == "Модель: claude-haiku-5-5. Данные банка не покидают контур."
+    assert contour.model_line(closed, "tz", "stub-rules") == "Модель: встроенные правила. Данные банка не покидают контур."
+    assert contour.model_line(opened, "tz", "claude-haiku-5-5") == "Модель: Claude Haiku 5.5. В модель уходят метки вместо имён, УНП и счетов."
+    assert contour.model_line(opened, "tz", "GigaChat-2") == "Модель: GigaChat. В модель уходят метки вместо имён, УНП и счетов."
+    assert contour.model_line(opened, "tz", "stub-rules") == "Модель: встроенные правила. Данные банка наружу не уходят."
+    # модель настроена, но предел расхода выбран — отвечают правила, и строка говорит это же
+    assert contour.model_line(opened, "tz", "claude-haiku-5-5", rules=True) == "Модель: встроенные правила. Данные банка наружу не уходят."
+    assert contour.model_line(opened, "a", "claude-haiku-5-5") is None

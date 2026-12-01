@@ -149,6 +149,13 @@ def strength(query: str, m: CounterpartyMatch) -> int:
     exact = all(stem_forms(t) & names for t in q_tokens)
     if exact:
         return 3
+    # короткое название в другом падеже: «Бете» — «Бета», «Тете» — «Тета». Основа из трёх букв годится, только когда
+    # слова одной длины и расходятся окончанием: «бете» — не «бетон»
+    short = all(
+        any(len(n) == len(t) and any(len(f) >= 3 for f in stem_forms(t) & stem_forms(n)) for n in names) for t in q_tokens
+    )
+    if short:
+        return 3
     prefix = all(
         any(n.startswith(f) and len(f) >= 4 for f in stem_forms(t) for n in _names_for(t, m, names)) for t in q_tokens
     )

@@ -238,14 +238,17 @@ export function ActionLog() {
         <Skeleton rows={4} />
       ) : rows.length === 0 ? (
         <div className="tz-card">
-          <Empty title="Записей нет" text="Здесь появятся запросы к банку от имени организации." />
+          <Empty title="Записей нет" text="Здесь появятся запросы к банку от имени организации — ваши и помощника." />
         </div>
       ) : (
         rows.map((a, i) => (
           <div key={a.requestId + i} className="tz-card tz-log">
             <span className={`tz-log__code${a.status >= 400 ? " is-bad" : ""}`}>{a.status}</span>
             <div>
-              <strong>{a.at.slice(11, 19)}</strong>
+              <strong>
+                {a.at.slice(11, 19)}
+                {a.actor === "assistant" ? <em className="tz-log__who">Помощник</em> : null}
+              </strong>
               <span>{actionTitle(a)}</span>
               <small>
                 {a.method} {a.path.replace(/^\/api\/v1/, "")} · {a.ms} мс

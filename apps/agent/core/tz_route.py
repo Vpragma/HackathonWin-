@@ -151,6 +151,25 @@ def ask(run: Run, key: str, operation: str, options: list[Option], args: dict[st
     run.allowed_drafts = {operation}
 
 
+FRESH_FORECAST_RE = re.compile(A + r"(?:хват\w+\s+ли|хватит\s+(?:мне\s+)?денег|останется|прогноз\w*|в\s+минус)")
+
+
+def fresh(run: Run) -> bool:
+    """Вопрос помощника ждёт ответа, а человек написал новую просьбу целиком («повтори последний платёж Бете»).
+    Это не выбор варианта: «последний» здесь — про платёж, а не «последний из списка». Короткий ответ («Бете»,
+    «последний») остаётся ответом на вопрос."""
+    if (run.ident.bank or "") != BANK or run.view.attachment is not None:
+        return False
+    low = low_of(run.message)
+    if len(low.split()) < 3:
+        return False
+    if FRESH_FORECAST_RE.search(low) or PAID_RE.search(low):
+        return True
+    if PAYMENT_RE.search(low) and (REPEAT_RE.search(low) or FIND_RE.search(low) or LAST_RE.search(low)):
+        return True
+    return bool(MONEY_RE.search(low)) and not PAYMENT_RE.search(low)
+
+
 async def pick(orch: Orchestrator, run: Run) -> ToolCall | bool | None:
     """Операция для реплики (вызовет код), True — ответ уже дан, None — реплику разбирает общий путь."""
     if (run.ident.bank or "") != BANK or run.view.attachment is not None:

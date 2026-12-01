@@ -53,6 +53,8 @@ export function Documents() {
   const [picked, setPicked] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
 
+  // «Показать в документах» из ответа помощника: только найденные им документы
+  const ids = useMemo(() => (params.get("ids") ?? "").split(",").map(Number).filter((n) => n > 0), [params]);
   const setTab = (next: Tab) => setParams(next === "all" ? {} : { tab: next }, { replace: true });
   const filtered = Boolean(query || from || to);
   const rows = useMemo(() => {
@@ -60,6 +62,7 @@ export function Documents() {
     return tz.docs
       .filter((d) => {
         if (tab === "deleted") return false;
+        if (ids.length > 0 && !ids.includes(d.id)) return false;
         if (tab === "favorites" && !d.isFavorite) return false;
         if (BY_TAB[tab] && statusKind(d) !== BY_TAB[tab]) return false;
         const day = isoDay(attr(d, A.date));
@@ -67,7 +70,7 @@ export function Documents() {
         return !word || `${attr(d, A.payee)} ${attr(d, A.purpose)} ${d.id}`.toLowerCase().includes(word);
       })
       .sort((x, y) => (isoDay(attr(y, A.date)) + String(y.id)).localeCompare(isoDay(attr(x, A.date)) + String(x.id)));
-  }, [tz.docs, tab, query, from, to]);
+  }, [tz.docs, tab, query, from, to, ids]);
   const groups = useMemo(() => {
     const map = new Map<string, Doc[]>();
     for (const d of rows) map.set(attr(d, A.date) || "Без даты", [...(map.get(attr(d, A.date) || "Без даты") ?? []), d]);
@@ -124,6 +127,14 @@ export function Documents() {
           </button>
         ))}
       </div>
+      {ids.length > 0 ? (
+        <div className="tz-found" role="status">
+          <span>Нашёл помощник: {ids.length}</span>
+          <button type="button" className="tz-link" onClick={() => setParams({}, { replace: true })}>
+            Показать все
+          </button>
+        </div>
+      ) : null}
       {tz.state === "error" ? (
         <div className="tz-card tz-gap">
           <Empty

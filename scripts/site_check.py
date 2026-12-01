@@ -59,11 +59,14 @@ class Site:
         self.talk_done = 0
         self.talk_failed = 0
 
-    def call(self, method: str, path: str, body: Any = None, token: str | None = None) -> tuple[int, Any, dict]:
+    def call(self, method: str, path: str, body: Any = None, token: str | None = None,
+             head: dict[str, str] | None = None) -> tuple[int, Any, dict]:  # fmt: skip
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(self.base + path, data=data, method=method)  # noqa: S310 — адрес задан нами
         req.add_header("Content-Type", "application/json")
         req.add_header("User-Agent", "site-check")
+        for name, value in (head or {}).items():
+            req.add_header(name, value)
         if token:
             req.add_header("Authorization", "Bearer " + token)
         try:
@@ -247,6 +250,31 @@ def check_tz(s: Site) -> None:
     s.ok(listed, "оболочка банка из ТЗ: список клиентов", f"{status}")
     status, _, _ = s.call("POST", "/bank-tz/api/_service/reset", {})
     s.ok(status in (400, 404), "закрыто: POST /bank-tz/api/_service/reset", f"ответ {status}")
+    if not listed:
+        return
+    # помощник в оболочке: вход клиентом, строка «Модель: …», ответ с числом из банка, запрос помощника — в журнале
+    status, entered, _ = s.call("POST", "/bank-tz/api/internal/v1/login", {"clientId": body[0]["id"]})
+    token = entered.get("accessToken") if status == 200 and isinstance(entered, dict) else None
+    if not s.ok(bool(token), "банк из ТЗ: вход клиентом", str(status)):
+        return
+    tz = {"X-Bank": "tz"}
+    status, mode, _ = s.call("GET", "/agent/api/v1/assistant/mode", token=token, head=tz)
+    line = mode.get("model_line", "") if isinstance(mode, dict) else ""
+    s.ok(status == 200 and line.startswith("Модель: "), "помощник банка из ТЗ: строка о модели", f"{status} {line}")
+    print(f"       {line}", flush=True)
+    status, reply, _ = s.call("POST", "/agent/api/v1/chat", {"message": "Сколько у меня денег?"}, token=token, head=tz)
+    said = reply.get("summary", "") if isinstance(reply, dict) else ""
+    money = "BYN" in said or "нет счетов" in said.lower()
+    good = status == 200 and reply.get("kind") in ("answer", "error") and money
+    s.ok(good, "помощник банка из ТЗ: отвечает про деньги по данным банка", f"{status} {said[:80]}")
+    rid = {"X-Request-ID": "6f1c1c1e-0b6a-4b7e-9d43-2c1a3a1a9a12"}
+    status, rows, _ = s.call("GET", "/bank-tz/api/internal/v1/actions", token=token, head=rid)
+    by_assistant = status == 200 and isinstance(rows, list) and any(r.get("actor") == "assistant" for r in rows)
+    s.ok(by_assistant, "банк из ТЗ: запросы помощника видны в журнале действий", str(status))
+    status, _, _ = s.call("POST", f"/bank-tz/api/api/v1/clients/{body[0]['id']}/documents/1/sign",
+                          {"signerId": 1, "signType": "OTP_SMS", "signature": "000000"}, token=token,
+                          head={**rid, "X-Idempotency-Key": "6f1c1c1e-0b6a-4b7e-9d43-2c1a3a1a9a13"})  # fmt: skip
+    s.ok(status == 403, "банк из ТЗ: пропуск помощника не подписывает", f"ответ {status}")
 
 
 def check_closed(s: Site) -> None:

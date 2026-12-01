@@ -66,3 +66,16 @@ def test_typo_and_translit() -> None:
 def test_unp_match_is_exact() -> None:
     by_unp = cp("cp_kovalev", "ИП Ковалёв Сергей Михайлович", "Ковалёв С. М.", 1.0, "unp")
     assert ids(refine([by_unp], "993000023")) == ["cp_kovalev"]
+
+
+def test_short_name_in_another_case_is_the_same_payee() -> None:
+    """«Бете», «Тете» — это «Бета» и «Тета»: у слова из четырёх букв основа — три, и раньше модель на «переведи
+    Бете 300» получала «не нашёл контрагента» (круг банка из ТЗ на настоящей модели, 01.12). Другое слово с тем же
+    началом — нет."""
+    beta = cp("cp_beta", "ООО Бета", "Бета", 0.99)
+    teta = cp("cp_teta", "ООО Тета", "Тета", 0.99)
+    beton = cp("cp_beton", "ООО «Бетон»", "Бетон", 0.9)
+    assert strength("Бете", beta) == 3 and strength("бету", beta) == 3 and strength("Тете", teta) == 3
+    assert ids(refine([beta], "Бете")) == ["cp_beta"]
+    assert strength("Бете", beton) < 3 and strength("Бете", teta) < 3
+    assert refine([beton], "Бете") == []

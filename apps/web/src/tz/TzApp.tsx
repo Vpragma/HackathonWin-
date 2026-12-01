@@ -34,7 +34,8 @@ type Tz = {
   enter: (clientId: number) => Promise<void>;
   stub: (what?: string) => void;
   toast: (text: string) => void;
-  openChat: () => void;
+  /** Открыть окно помощника; с фразой — она сразу уходит помощнику. */
+  openChat: (say?: string) => void;
   prefs: Prefs;
   savePrefs: (prefs: Prefs) => void;
 };
@@ -151,7 +152,7 @@ function Shell({ children, chat = false }: { children: ReactNode; chat?: boolean
     <div className="tz-screen">
       <div className="tz-scroll">{children}</div>
       {chat ? (
-        <button type="button" className="tz-fab" onClick={tz.openChat} aria-label="Чат с помощником">
+        <button type="button" className="tz-fab" onClick={() => tz.openChat()} aria-label="Чат с помощником">
           <Icon name="chat" size={24} />
         </button>
       ) : null}
@@ -193,6 +194,8 @@ export default function TzApp() {
   const [stubText, setStubText] = useState<string | null>(null);
   const [toastText, setToastText] = useState("");
   const [chat, setChat] = useState(false);
+  const [chatUsed, setChatUsed] = useState(false); // окно открывали: разговор живёт, пока человек ходит по приложению
+  const [say, setSay] = useState<{ text: string; n: number } | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(NO_PREFS);
   const navigate = useNavigate();
   const location = useLocation();
@@ -290,7 +293,11 @@ export default function TzApp() {
       enter,
       stub: (what) => setStubText(what ?? ""),
       toast,
-      openChat: () => setChat(true),
+      openChat: (text) => {
+        setChatUsed(true);
+        setChat(true);
+        if (text) setSay((prev) => ({ text, n: (prev?.n ?? 0) + 1 }));
+      },
       prefs,
       savePrefs: (next) => {
         setPrefs(next);
@@ -334,7 +341,7 @@ export default function TzApp() {
             <Route path="about" element={<About />} />
             <Route path="*" element={<Navigate to="/tz" replace />} />
           </Routes>
-          {chat ? <Assistant onClose={() => setChat(false)} /> : null}
+          {chatUsed ? <Assistant key={session.accessToken} hidden={!chat} say={say} onClose={() => setChat(false)} /> : null}
           {stubText !== null ? (
             <Dialog
               title="В прототипе не подключено"

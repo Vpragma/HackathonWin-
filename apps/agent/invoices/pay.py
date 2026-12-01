@@ -129,6 +129,22 @@ async def create_payment_from_file(ctx: OpContext, args: PayInvoiceFileInput) ->
         seen.checks = [*checks, *seen.checks]
         seen.assumptions.insert(0, file_note)
         return seen
+    from_file = False  # получатель и его счёт взяты из файла, а не из справочника банка
+    remember = getattr(getattr(ctx.gw, "_inner", None), "remember_payee", None)
+    if cp is None and remember is not None and iban:
+        # банк, где справочник контрагентов только читается (банк из ТЗ): карточку получателя завести нельзя,
+        # реквизиты из счёта уходят прямо в документ — и об этом сказано проверкой «новый получатель»
+        name = fields.get("payee_name") or ""
+        bic = (fields.get("bic") or f"{iban[4:8]}BY2X").replace(" ", "").upper()
+        cp_id = remember(name=name, unp=unp, iban=iban, bic=bic)
+        ctx.labeler.register_counterparty(name, unp or None, iban)
+        try:
+            cp = await ctx.gw.get_counterparty(cp_id)
+        except BankError:
+            cp = None
+        if cp is not None:
+            from_file = True
+            checks.append(_check("file_payee_not_in_directory", "warning", counterparty=name))
     if cp is None:
         from apps.agent.invoices.new_payee import new_payee_card
 
@@ -152,10 +168,22 @@ async def create_payment_from_file(ctx: OpContext, args: PayInvoiceFileInput) ->
         "purpose_templates.invoice", invoice_number=fields.get("number") or "—", invoice_date=fields.get("date") or "—"
     )
     ctx.session.resolved["purpose"] = purpose[:210]
-    pay = await create_payment_draft(ctx, CreatePaymentDraftInput(counterparty_id=cp.id))
+    if remember is not None:
+        # банк из ТЗ: у клиента несколько счетов — платёж готовит операция этого банка, она сама выбирает счёт
+        # списания (где хватает денег) и говорит, откуда реквизиты получателя
+        from apps.agent.tools.tz.pay import PaymentInput, tz_payment
+
+        pay = await tz_payment(
+            ctx,
+            PaymentInput(counterparty_id=cp.id, repeat=False, amount=f"{amount:.2f}" if amount is not None else None,
+                         purpose=purpose[:210]),  # fmt: skip
+        )
+    else:
+        pay = await create_payment_draft(ctx, CreatePaymentDraftInput(counterparty_id=cp.id))
     pay.checks = [*checks, *pay.checks]
     # получатель известен: из файла — сумма и назначение, получатель и его счёт — из справочника банка
-    pay.assumptions.insert(0, Assumption(kind="other", text=texts.t("invoice_file.source_known", name=att.name)))
+    known_note = Assumption(kind="other", text=texts.t("invoice_file.source_known", name=att.name))
+    pay.assumptions.insert(0, file_note if from_file else known_note)
     if fields.uncertain:
         pay.assumptions.append(
             Assumption(
@@ -168,8 +196,11 @@ async def create_payment_from_file(ctx: OpContext, args: PayInvoiceFileInput) ->
         )
     if amount is not None:
         pay.summary_lines.insert(0, texts.t("invoice_file.summary", amount=format_money(amount), name=att.name))
+        if pay.keep_lines:
+            pay.keep_lines += 1  # строка о файле — сверх тех, что операция велела сохранить
     # получатель известен: его реквизиты в карточке — из справочника банка, из файла — сумма и назначение
-    pay.file_fields = sorted(n for n in ("amount", "purpose", "number", "date") if n in fields.fields)
+    known_only = ("amount", "purpose", "number", "date")
+    pay.file_fields = sorted(n for n in fields.fields if n != "currency" and (from_file or n in known_only))
     pay.uncertain_fields = list(fields.uncertain)
     return pay
 

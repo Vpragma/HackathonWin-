@@ -59,6 +59,7 @@ from apps.common.bank import (
     CounterpartyMatch,
     DocStatus,
     Document,
+    FraudHold,
     Limits,
     Payer,
     PaymentDraftInput,
@@ -287,6 +288,9 @@ class TzMemory:
     def __init__(self) -> None:
         self.keys: dict[tuple[str, str], tuple[str, str]] = {}  # (клиент, ключ) → (тело, документ)
         self.by_agent: set[str] = set()  # документы, созданные помощником
+        # получатели из счетов, которые человек приложил: в справочник банка их добавить нельзя (в API такого нет),
+        # реквизиты уходят прямо в документ. вход человека → номер → реквизиты: другой вход того же клиента их не видит
+        self.from_files: dict[str, dict[str, dict[str, str]]] = {}
 
 
 class BankTzGateway(LocalReports, Fallbacks, MappedHttpBank):
@@ -295,6 +299,7 @@ class BankTzGateway(LocalReports, Fallbacks, MappedHttpBank):
     name = "bank_tz"
     PREFIX = "/api/v1"
     KEY_HEADER = "X-Idempotency-Key"
+    CHANNEL_HEADER = "X-Channel"  # в описании API его нет; по нему журнал действий банка отличает помощника от человека
     wire_log: Any = None  # запись запросов и ответов хода (wire_log.py)
 
     def __init__(
@@ -312,6 +317,7 @@ class BankTzGateway(LocalReports, Fallbacks, MappedHttpBank):
         self.user_id = claims.get("uid")
         self.memory = memory or TzMemory()
         self.bank_name = bank_name
+        self.entry = f"{self.client_id}|{hashlib.sha256(token.encode()).hexdigest()[:12]}"  # этот вход этого клиента
         self.exchanges: list[dict[str, Any]] = []  # запросы к API за этот ход: метод, путь, X-Request-ID, код, время
         self._client_raw: dict[str, Any] | None = None
         self._docs_raw: list[dict[str, Any]] | None = None
@@ -566,6 +572,15 @@ class BankTzGateway(LocalReports, Fallbacks, MappedHttpBank):
                         source="directory",
                     )
                 )
+        for cp_id, row in self.memory.from_files.get(self.entry, {}).items():
+            if cp_id in found or row["unp"] in by_unp:
+                continue
+            payee = found[cp_id] = Payee(id=cp_id, name=row["name"], unp=row["unp"], in_directory=False)
+            by_unp.setdefault(row["unp"], payee)
+            payee.variants.append(
+                Variant(id=f"{cp_id}~{short_hash(row['iban'])[:6]}", iban=row["iban"], bic=row["bic"], bank_name="",
+                        source="invoice")  # fmt: skip
+            )
         docs = sorted(await self._documents(), key=lambda d: int(d.get("id") or 0), reverse=True)
         for raw in docs:
             attrs = attrs_of(raw)
@@ -610,6 +625,14 @@ class BankTzGateway(LocalReports, Fallbacks, MappedHttpBank):
         if variant is None:
             raise BankError(E.NOT_FOUND, "Контрагент не найден", details={"entity": "counterparty"})
         return payee, variant
+
+    def remember_payee(self, *, name: str, unp: str, iban: str, bic: str) -> str:
+        """Получатель из счёта, которого нет в справочнике банка: запомнить реквизиты на время работы и вернуть его
+        номер. Запросов к банку нет — в API нельзя добавить контрагента; реквизиты уйдут в сам документ."""
+        cp_id = f"file_{short_hash(unp or iban)}"
+        row = {"name": name, "unp": unp, "iban": iban, "bic": bic}
+        self.memory.from_files.setdefault(self.entry, {})[cp_id] = row
+        return cp_id
 
     async def search_counterparties(self, query: str, limit: int = 5) -> list[CounterpartyMatch]:
         cards = [p.card() for p in (await self._payees()).values() if p.variants]
@@ -932,6 +955,18 @@ class BankTzGateway(LocalReports, Fallbacks, MappedHttpBank):
             )
         return await self._patch(document_id, dict.fromkeys(CLEARED))
 
+    async def hold_for_fraud(self, document_id: str, signals: list[str], *, idempotency_key: str) -> Document:  # noqa: ARG002
+        """Пауза «похоже на обман»: внутренняя точка банка (в семи запросах из описания её нет). До конца паузы банк
+        не выдаёт код и не принимает подпись — ни из чата, ни из формы."""
+        path = f"/internal/v1/clients/{seg(self.client_id)}/documents/{seg(document_id)}/hold"
+        held = await self.call("POST", path, body={"signals": list(signals)})
+        self._forget()
+        doc = await self.get_document(document_id)
+        hold = FraudHold(signals=[str(s) for s in held.get("signals") or []], set_at=held["setAt"],
+                         pause_s=int(held.get("pauseSeconds") or 0), release_at=held["releaseAt"],
+                         seconds_left=int(held.get("secondsLeft") or 0))  # fmt: skip
+        return doc.model_copy(update={"fraud_hold": hold})
+
     async def set_favorite(self, document_id: str, favorite: bool) -> Document:
         """Признак «избранное» у документа — так в этом банке устроены шаблоны."""
         path = f"/clients/{seg(self.client_id)}/documents/{seg(document_id)}"
@@ -970,7 +1005,6 @@ ABSENT = (
     "get_fx_rates",
     "create_document",
     "flag_invoice",
-    "hold_for_fraud",
     "link_phone",
     "void_codes",
     "get_acquiring_summary",

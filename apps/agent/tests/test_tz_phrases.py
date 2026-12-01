@@ -136,3 +136,32 @@ def test_small_talk_goes_the_usual_way(site, phrase):
 def test_all_payments_of_the_client(site, phrase):
     r = site.chat(phrase)
     assert last_op(r) == "tz_payments" and r["summary"].startswith("Ваши платежи: 6 на 18"), r["summary"]
+
+
+FRESH = [
+    ("Повтори последний платёж Бете", "confirmation_required", "ООО Бета"),
+    ("Найди последний платёж Альфе", "answer", "Последний платёж ООО Альфа"),
+    ("сколько у меня денег?", "answer", "44 780,00"),
+    ("хватит ли денег на регулярные платежи", "answer", "Хватит"),
+]
+
+
+@pytest.mark.parametrize(("phrase", "kind", "must"), FRESH)
+def test_new_request_while_a_question_waits(site, phrase, kind, must):
+    """Помощник спросил «кому?» с вариантами, а человек написал новую просьбу целиком. «Последний» в ней — про платёж,
+    а не «последний вариант из списка»: раньше «Повтори последний платёж Бете» отвечало последним платежом Гамме."""
+    asked = site.chat("Найди последний платёж поставщику")
+    assert asked["kind"] == "clarification" and len(asked["options"]) == 3
+    r = site.chat(phrase, session_id=asked["session_id"])
+    assert r["kind"] == kind and must in r["summary"].replace(" ", " "), (r["kind"], r["summary"])
+    assert "Гамма" not in r["summary"].split("\n")[0]
+    if kind == "confirmation_required":
+        site.chat("нет", session_id=r["session_id"])
+        site.chat("", session_id=r["session_id"], option_id="o2")
+
+
+@pytest.mark.parametrize(("reply", "must"), [("Бете", "ООО Бета"), ("последний", "ООО Гамма"), ("ООО Альфа", "ООО Альфа")])
+def test_short_reply_still_picks_the_option(site, reply, must):
+    asked = site.chat("Найди последний платёж поставщику")
+    r = site.chat(reply, session_id=asked["session_id"])
+    assert r["summary"].startswith(f"Последний платёж {must}"), r["summary"]

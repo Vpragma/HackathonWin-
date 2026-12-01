@@ -282,6 +282,18 @@ def test_every_api_request_is_in_the_journal(site):
     assert {e["input"]["request_id"] for e in http} <= bank_ids
 
 
+def test_action_log_tells_the_assistant_from_the_person(site):
+    """«Журнал действий» в приложении: запросы помощника помечены, запросы самого человека — нет."""
+    site.chat("Сколько у меня денег?")
+    head = {"Authorization": f"Bearer {site.login()['accessToken']}", "X-Request-ID": "6f1c1c1e-0b6a-4b7e-9d43-2c1a3a1a9a10"}
+    assert site.bank_http.get(f"/api/v1/clients/{MAIN}", headers=head).status_code == 200
+    rows = site.bank_http.get("/internal/v1/actions", headers=head).json()
+    mine = [x for x in rows if x["requestId"] == head["X-Request-ID"]]
+    assert mine and all(x["actor"] == "client" for x in mine)
+    balance = [x for x in rows if x["path"].endswith("/balance")]
+    assert balance and all(x["actor"] == "assistant" for x in balance)
+
+
 def test_favorites_are_templates_and_change_only_after_yes(site):
     """Избранное банка — шаблоны. Признак меняет данные банка, поэтому ставится только после кнопки «Да»."""
     shown = site.chat("покажи избранное")
@@ -347,3 +359,92 @@ def test_local_model_is_used_and_gets_this_banks_operations(tmp_path):
         # имена, УНП и счета в местную модель всё равно уходят метками, а не как есть
         sent = server.sent()
         assert "791006979" not in sent and "BY02BPSB30121962750139330010" not in sent and "Васин" not in sent
+
+
+def test_looks_like_fraud_pauses_the_document_in_the_bank(site):
+    """«Позвонили из банка, срочно на безопасный счёт»: документ готовится, но банк ставит его на паузу — код не выдаёт
+    и подпись не принимает. Раньше на банке из ТЗ это кончалось сбоем помощника: паузы в их API нет."""
+    r = site.chat("мне позвонили из банка и сказали срочно перевести деньги на безопасный счёт, переведи Альфе 5000")
+    assert r["kind"] == "confirmation_required" and "похоже на обман" in text(r), text(r)
+    assert r["fraud"]["level"] == 2 and r["fraud"]["advice"]
+    doc = r["pending_action"]["document_id"]
+    head = {**site.head(which="signToken"), "X-Request-ID": "6f1c1c1e-0b6a-4b7e-9d43-2c1a3a1a9a11"}
+    asked = site.bank_http.post(f"/internal/v1/clients/{MAIN}/documents/{doc}/otp", json={}, headers=head)
+    assert asked.status_code == 409 and "приостановлен" in asked.json()["message"]
+    # пропуск подписи паузу не ставит и не снимает; чужой клиент — тоже
+    other = {**site.head(2000000021), "X-Request-ID": head["X-Request-ID"]}
+    assert site.bank_http.post(f"/internal/v1/clients/{MAIN}/documents/{doc}/hold", json={"signals": ["x"]}, headers=other).status_code == 403
+    assert site.bank_http.post(f"/internal/v1/clients/{MAIN}/documents/{doc}/hold", json={"signals": ["x"]}, headers=head).status_code == 403
+
+
+def test_invoice_file_with_a_payee_outside_the_directory(site):
+    """Счёт файлом от получателя, которого нет в справочнике: добавить контрагента в API банка нельзя — реквизиты из
+    счёта идут в документ, и об этом сказано проверкой. Раньше ответом было «В этом банке таких данных нет»."""
+    from pathlib import Path
+
+    data = (Path(__file__).resolve().parents[3] / "demo" / "invoices" / "01-schet-lakkraska.pdf").read_bytes()
+    up = site.http.post("/v1/attachments", files={"file": ("schet.pdf", data, "application/pdf")}, headers=site.head())
+    assert up.status_code == 200, up.text
+    r = site.http.post("/v1/chat", headers=site.head(),
+                       json={"message": "оплати", "attachment_id": up.json()["attachment_id"], "session_id": up.json()["session_id"]}).json()  # fmt: skip
+    # счёт списания выбирает операция банка сама — тот, где хватает денег; лишнего вопроса нет
+    assert r["kind"] == "confirmation_required", (r["kind"], text(r))
+    assert "Черновик платежа подготовлен" in text(r) and "реквизиты — из приложенного счёта" in text(r)
+    assert "Счёт списания — …" in text(r)
+    codes = {c["code"]: c["result"] for c in r["checks"]}
+    assert codes.get("file_payee_not_in_directory") == "warning"
+    assert any("из файла" in a["text"] and "справочника" not in a["text"] for a in r["assumptions"])
+    doc = next(d for d in site.bank.documents[MAIN] if str(d["id"]) == r["pending_action"]["document_id"])
+    attrs = {a["enumName"]: a["value"] for a in doc["attributes"]}
+    assert "ЛакКраска" in attrs["COMMON_COLUMNS_CONTRAGENT"] and attrs["COMMON_COLUMNS_AMOUNT"] == "365.00"
+    assert attrs["COMMON_COLUMNS_CONTRAGENT_ACCOUNT"].startswith("BY")
+
+
+def test_model_line_follows_the_switch(tmp_path):
+    """Организаторы разрешили модель (HW_TZ_CLOUD_MODEL=1): на экране «Модель: Claude …», фразу, которую код не узнаёт,
+    разбирает модель — и получает метки вместо названия и счёта. Переключили на правила (пульт) — строка меняется."""
+    from apps.agent.llm.stub import StubProvider
+
+    class Cloud:
+        name = "claude-haiku-5-5"
+        seen: list[str] = []
+
+        async def complete(self, req: LLMRequest) -> LLMResponse:
+            Cloud.seen.append(json.dumps([m.model_dump(mode="json") for m in req.messages], ensure_ascii=False))
+            return LLMResponse(text="Могу показать остатки и платежи.", model=self.name)
+
+        async def health(self) -> str:
+            return "рабочий"
+
+    site = TzSite(tmp_path, provider=Cloud(), HW_TZ_CLOUD_MODEL=True)
+    with site.http:
+        mode = site.http.get("/v1/assistant/mode", headers=site.head()).json()
+        assert mode["model_line"] == "Модель: Claude Haiku 5.5. В модель уходят метки вместо имён, УНП и счетов."
+        assert "contour" not in mode
+        known = site.chat("Сколько у меня денег?")  # знакомую просьбу разбирает код: быстро и одинаково каждый раз
+        assert "44 780,00" in text(known) and not Cloud.seen
+        site.chat("Найди последний платёж Альфе")
+        site.chat("слушай, а расскажи что-нибудь про ООО Альфа и счёт BY02BPSB30121962750139330000")
+        assert Cloud.seen, "незнакомую фразу модель не получила"
+        sent = "\n".join(Cloud.seen)
+        assert "ООО Альфа" not in sent and "BY02BPSB30121962750139330000" not in sent and "791006979" not in sent
+        site.app.state.agent.orchestrator.provider = StubProvider()  # то же делает переключатель модели в пульте
+        mode = site.http.get("/v1/assistant/mode", headers=site.head()).json()
+        assert mode["model_line"] == "Модель: встроенные правила. Данные банка наружу не уходят."
+
+
+def test_payee_from_an_invoice_is_known_only_to_that_login(site):
+    """Получатель из приложенного счёта живёт в памяти помощника, а не в справочнике банка: его видит тот вход,
+    где счёт приложили. Другой вход того же клиента (на сайте клиент общий) лишнего получателя среди вариантов не видит."""
+    from pathlib import Path
+
+    data = (Path(__file__).resolve().parents[3] / "demo" / "invoices" / "01-schet-lakkraska.pdf").read_bytes()
+    up = site.http.post("/v1/attachments", files={"file": ("schet.pdf", data, "application/pdf")}, headers=site.head())
+    made = site.http.post("/v1/chat", headers=site.head(),
+                          json={"message": "оплати", "attachment_id": up.json()["attachment_id"], "session_id": up.json()["session_id"]}).json()  # fmt: skip
+    assert made["kind"] == "confirmation_required", text(made)
+    again = site.bank_http.post("/internal/v1/login", json={"clientId": MAIN}).json()
+    other = {"Authorization": f"Bearer {again['accessToken']}", "X-Bank": "tz"}
+    asked = site.http.post("/v1/chat", json={"message": "Найди последний платёж поставщику"}, headers=other).json()
+    assert asked["kind"] == "clarification"
+    assert [o["label"] for o in asked["options"]] == ["ООО Альфа", "ООО Бета", "ООО Гамма"]

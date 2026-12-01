@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -68,6 +69,33 @@ def provider_for(settings: Settings, bank: str | None, provider: Any, rules: Any
     if closed(settings, bank) and not in_contour(provider):
         return rules, True
     return provider, False
+
+
+MODEL_TITLE = re.compile(r"^claude-([a-z]+)-(\d+)-(\d+)$")
+
+
+def title(model: str | None) -> str:
+    """Имя модели для человека: «Claude Haiku 5.5», «GigaChat», «встроенные правила»; незнакомое — как есть."""
+    name = (model or "stub-rules").strip()
+    if name.startswith(("stub", "replay", "record")):
+        return "встроенные правила"
+    found = MODEL_TITLE.match(name)
+    if found is not None:
+        return f"Claude {found.group(1).capitalize()} {found.group(2)}.{found.group(3)}"
+    return "GigaChat" if name.lower().startswith("gigachat") else name
+
+
+def model_line(settings: Settings, bank: str | None, model: str | None, rules: bool = False) -> str | None:
+    """Строка «Модель: …» на экране банка из ТЗ — всегда: кто отвечает сейчас и что уходит за пределы банка.
+    `rules` — модель настроена, но сейчас отвечают правила (исчерпан предел расхода)."""
+    if (bank or "") not in CLOSED_BANKS:
+        return None
+    if closed(settings, bank):
+        return line(settings, bank, model)
+    shown = "встроенные правила" if rules else title(model)
+    if shown == "встроенные правила":
+        return "Модель: встроенные правила. Данные банка наружу не уходят."
+    return f"Модель: {shown}. В модель уходят метки вместо имён, УНП и счетов."
 
 
 def line(settings: Settings, bank: str | None, model: str | None) -> str | None:

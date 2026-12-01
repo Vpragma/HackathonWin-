@@ -1032,6 +1032,8 @@ class Orchestrator:
             if not await self._resume(run):
                 return
             answered = True
+        elif session.pending is not None and run.message and tz_route.fresh(run):
+            session.pending = None  # банк из ТЗ: вместо ответа на вопрос — новая просьба целиком; её разберёт маршрут фраз
         elif session.pending is not None and run.message and (took := self._cancel_words(run, session.pending)) is not None:
             if not took:
                 return

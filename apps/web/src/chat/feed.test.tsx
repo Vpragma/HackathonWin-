@@ -107,4 +107,24 @@ describe("лента и полоса действия", () => {
     expect(scene(180, 700)).toBeLessThanOrEqual(0);
     expect(scene(180, 1400)).toBe(116);
   });
+
+  // Шаг с кодом: под кнопкой «Подписать» стоят «Прислать код ещё раз» и «Назад». Лента держала на виду только кнопку,
+  // карточка подписи — всю форму; кто из двоих прокрутил последним, зависело от скорости машины, и на низком телефоне
+  // (390×664) нижние ссылки формы уходили под край (полный прогон 01.12). Теперь цель у обоих одна — вся форма кода.
+  const codeScene = (sheetTop: number, stripBottom: number, formBottom: number) => {
+    const feed = document.createElement("div");
+    feed.innerHTML =
+      '<article class="turn"><section class="sign-card"><form class="code-entry"><button class="p7-strip"></button><button class="button"></button></form></section></article>';
+    Object.defineProperty(feed, "clientHeight", { value: 672 });
+    box(feed, 56, 728);
+    box(feed.querySelector(".sign-card")!, sheetTop, formBottom);
+    box(feed.querySelector(".code-entry")!, stripBottom - 200, formBottom);
+    box(feed.querySelector(".p7-strip")!, stripBottom - 60, stripBottom);
+    return stripTop(feed, feed.querySelector<HTMLElement>(".turn")!);
+  };
+  it("шаг с кодом — на виду вся форма кода, до последней ссылки под кнопкой", () => {
+    expect(codeScene(180, 700, 780)).toBe(60); // кнопка видна, ссылки под ней — нет: докручиваем до низа формы
+    expect(codeScene(180, 600, 660)).toBeLessThanOrEqual(0); // форма видна целиком — лента не трогается
+    expect(codeScene(180, 1320, 1400)).toBe(680); // лист выше экрана: код важнее верха листа
+  });
 });

@@ -60,7 +60,7 @@ const services: Record<string, string> = {
 // Сайт одним процессом (e2e/site) поднимает сервер сам: просят только его — остальные сервисы и сборки не нужны.
 const asked = process.argv.flatMap((arg, i) => (arg === "--project" ? [process.argv[i + 1] ?? ""] : arg.startsWith("--project=") ? [arg.slice(10)] : []));
 const onlySite = asked.length > 0 && asked.every((name) => name.startsWith("site-"));
-// Оболочке банка из ТЗ нужны только её банк и сборка интерфейса: остальные сервисы не поднимаем.
+// Оболочке банка из ТЗ нужны её банк, помощник (с реестрами для проверки получателя) и сборка интерфейса.
 const onlyTz = asked.length > 0 && asked.every((name) => name.startsWith("tz-"));
 
 const uvicorn = (module: string, port: number) => `"${python}" -m uvicorn ${module} --host 127.0.0.1 --port ${port} --no-access-log`;
@@ -82,6 +82,34 @@ function bankTzServer() {
     cwd: repoRoot,
     env: services,
     url: `${bankTzUrl}/health`,
+    reuseExistingServer: false,
+    timeout: 120_000,
+    stdout: "ignore" as const,
+    stderr: "pipe" as const,
+  };
+}
+
+function agentServer() {
+  return {
+    name: "agent",
+    command: uvicorn("apps.agent.main:app", base + 1),
+    cwd: repoRoot,
+    env: services,
+    url: `${agentUrl}/health`,
+    reuseExistingServer: false,
+    timeout: 120_000,
+    stdout: "ignore" as const,
+    stderr: "pipe" as const,
+  };
+}
+
+function registryServer() {
+  return {
+    name: "registry",
+    command: uvicorn("apps.registry.main:app", base + 3),
+    cwd: repoRoot,
+    env: services,
+    url: `${registryUrl}/health`,
     reuseExistingServer: false,
     timeout: 120_000,
     stdout: "ignore" as const,
@@ -137,7 +165,7 @@ export default defineConfig({
     { name: "site-desktop", testDir: "e2e/site", timeout: 90_000, use: { ...devices["Desktop Edge"], ...desktop, channel, actionTimeout: 15_000 } },
     { name: "site-mobile", testDir: "e2e/site", timeout: 90_000, use: { ...mobile, channel, actionTimeout: 15_000 } },
   ],
-  webServer: onlySite ? [] : onlyTz ? [bankTzServer(), webServer()] : [
+  webServer: onlySite ? [] : onlyTz ? [bankTzServer(), registryServer(), agentServer(), webServer()] : [
     bankTzServer(),
     {
       name: "bank-a",
@@ -161,28 +189,8 @@ export default defineConfig({
       stdout: "ignore",
       stderr: "pipe",
     },
-    {
-      name: "registry",
-      command: uvicorn("apps.registry.main:app", base + 3),
-      cwd: repoRoot,
-      env: services,
-      url: `${registryUrl}/health`,
-      reuseExistingServer: false,
-      timeout: 120_000,
-      stdout: "ignore",
-      stderr: "pipe",
-    },
-    {
-      name: "agent",
-      command: uvicorn("apps.agent.main:app", base + 1),
-      cwd: repoRoot,
-      env: services,
-      url: `${agentUrl}/health`,
-      reuseExistingServer: false,
-      timeout: 120_000,
-      stdout: "ignore",
-      stderr: "pipe",
-    },
+    registryServer(),
+    agentServer(),
     webServer(),
     {
       name: "web-mock",

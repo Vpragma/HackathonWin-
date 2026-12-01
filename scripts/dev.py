@@ -380,6 +380,10 @@ def service_env(profile: hw.Profile, stub: bool, console: bool = True, llm_mode:
         extra["AGENT_BANK_URL"] = bank  # так его читают настройки помощника
     if stub:
         extra["AGENT_LLM_PROVIDER"] = "stub"
+    if not os.environ.get("HW_TZ_CLOUD_MODEL", "").strip():
+        # банк из ТЗ: модель разрешили организаторы (слово человека 01.12, 15:15); в неё уходят метки вместо имён,
+        # УНП и счетов. Закрыть контур — задать HW_TZ_CLOUD_MODEL=0 в окружении до запуска
+        extra["HW_TZ_CLOUD_MODEL"] = "1"
     if llm_mode in ("record", "replay"):
         extra["AGENT_LLM_MODE"] = llm_mode  # docs/14, раздел 2: запись ответов модели или показ по записи без сети
     return hw.base_env(extra)

@@ -37,11 +37,15 @@ interface ChatPanelProps {
  * получатель с глаз не уходят. Полоса видна и так — 0: держится начало реплики.
  */
 export function stripTop(feed: HTMLElement, turn: HTMLElement): number {
+  const view = feed.getBoundingClientRect();
+  const at = (y: number) => feed.scrollTop + y - view.top;
+  // Шаг с кодом: на виду вся форма — поле, «Подписать» и ссылки под ней («Прислать код ещё раз», «Назад»). Туда же
+  // форму ставит сама карточка подписи: цель у ленты и у карточки одна, и итог не зависит от того, кто прокрутил последним.
+  const code = turn.querySelector<HTMLElement>(".sign-card .code-entry");
+  if (code) return at(code.getBoundingClientRect().bottom) + 8 - feed.clientHeight;
   const strip = turn.querySelector<HTMLElement>(".sign-card .p7-strip, .sign-card .button--sign");
   const sheet = strip?.closest<HTMLElement>(".sign-card");
   if (!strip || !sheet) return 0;
-  const view = feed.getBoundingClientRect();
-  const at = (y: number) => feed.scrollTop + y - view.top;
   const wanted = at(strip.getBoundingClientRect().bottom) + 8 - feed.clientHeight;
   return Math.min(wanted, at(sheet.getBoundingClientRect().top) - 8);
 }

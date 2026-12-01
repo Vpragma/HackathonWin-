@@ -9,6 +9,8 @@
 - `/internal/v1/clients/{id}/documents/{documentId}/otp` — выдать одноразовый код (в их API есть только
   `signType: OTP_SMS`);
 - `/internal/v1/phone/messages` — «телефон» клиента: туда приходит код;
+- `/internal/v1/clients/{id}/documents/{documentId}/hold` — пауза «похоже на обман»: до её конца банк не выдаёт код
+  и не принимает подпись;
 - `/_service/…` — сброс, переключатели сбоев и список запросов; только по служебному ключу.
 
 Границу подписи держит пропуск: `…/sign` принимает только пропуск подписи, которого у помощника нет.
@@ -87,7 +89,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
     settings = settings or get_settings()
     clock = clock or settings.make_clock()
     delay = settings.bank_processing_delay_ms if processing_delay_ms is None else processing_delay_ms
-    bank = TzBank(data_dir or settings.tz_data_dir, clock, processing_delay_ms=delay)
+    bank = TzBank(data_dir or settings.tz_data_dir, clock, processing_delay_ms=delay,
+                  fraud_pause_s=settings.fraud_pause_s)  # fmt: skip
     secret = secret or secrets.token_bytes(32)
     service_key = service_key if service_key is not None else settings.service_key
     app = FastAPI(title=f"{settings.bank_tz_name} — API по описанию организаторов (имитация)", version="1.0")
@@ -126,6 +129,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
                 "clientId": str(tokens.peek(raw[7:].strip()).get("sub") or ""),
                 "at": clock.now().isoformat(timespec="milliseconds"), "method": request.method, "path": path,
                 "query": str(request.url.query), "requestId": rid, "status": response.status_code,
+                # кто спрашивал: помощник называет себя заголовком X-Channel, приложение человека его не шлёт
+                "actor": "assistant" if request.headers.get("x-channel") else "client",
                 "ms": round((time.perf_counter() - started) * 1000, 1),
             })  # fmt: skip
         return response
@@ -276,6 +281,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
             "uid": bank.user_id,
             "exp": int(expires.timestamp()),
             "iat": int(clock.now().timestamp()),
+            "jti": secrets.token_hex(8),  # каждый вход — свой пропуск, даже если вошли в одну секунду
         }
         return JSONResponse({
             "accessToken": tokens.issue(secret, {**base, "scope": SCOPE_ACCESS}),
@@ -290,6 +296,17 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         cid, did = _int(client_id, "id"), _int(document_id, "documentId")
         same_client(claims, cid)
         return JSONResponse(bank.send_code(cid, did))
+
+    @app.post(INTERNAL + "/clients/{client_id}/documents/{document_id}/hold")
+    async def hold_document(client_id: str, document_id: str, request: Request) -> Response:
+        """Пауза «похоже на обман»: ставит помощник по признакам обмана, снять её запросом нельзя."""
+        claims = who(request, "draft")
+        cid, did = _int(client_id, "id"), _int(document_id, "documentId")
+        same_client(claims, cid)
+        signals = (await body_of(request)).get("signals")
+        if not isinstance(signals, list) or not signals:
+            raise ApiError(400, "Поле signals обязательно: список признаков")
+        return JSONResponse(bank.hold(cid, did, signals))
 
     @app.get(INTERNAL + "/actions")
     async def actions(request: Request) -> Response:

@@ -33,6 +33,11 @@ def prepare_env(env: dict[str, str]) -> None:
     env.setdefault("HW_PUBLIC_RATE_PER_MIN", "40")
     env.setdefault("HW_PUBLIC_CHAT_PER_DAY", "1000")
     env.setdefault("HW_PUBLIC_GUEST_LOGINS_PER_HOUR", "60")  # из одного зала все заходят с одного адреса
+    # Банк из ТЗ на сайте — с помощником (слово человека 01.12, 15:15). Модель для него разрешили организаторы:
+    # «модели сказали не ограничиваться»; в модель по-прежнему уходят метки вместо имён, УНП и счетов.
+    # Это не секреты; закрыть — задать на сервере HW_BANK_TZ=0 или HW_TZ_CLOUD_MODEL=0.
+    env.setdefault("HW_BANK_TZ", "1")
+    env.setdefault("HW_TZ_CLOUD_MODEL", "1")
     domain = env.get("RAILWAY_PUBLIC_DOMAIN", "").strip()
     if domain:
         env.setdefault("HW_WEB_URL", f"https://{domain}")

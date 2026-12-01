@@ -42,7 +42,8 @@ export type Doc = {
   isFavorite: boolean;
 };
 
-export type Action = { at: string; method: string; path: string; requestId: string; status: number; ms: number };
+/** Запись журнала действий. actor: запрос сделал помощник или сам человек в приложении. */
+export type Action = { at: string; method: string; path: string; requestId: string; status: number; ms: number; actor?: "assistant" | "client" };
 export type PhoneMessage = { id: string; receivedAt: string; text: string; code: string; documentId: number };
 
 /** Отказ банка: код ответа и текст, который банк написал сам. */

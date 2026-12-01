@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import threading
 import time
 from collections.abc import Callable
@@ -24,6 +25,7 @@ from apps.common.clock import Clock
 from apps.common.guests import is_guest
 from apps.common.settings import Settings
 
+OPEN_DOOR_BANK = "tz"  # банк, в который на сайте входят без пароля: выбором клиента из списка
 RECHECK_S = 5.0  # пропуск гостя банк подтверждает не реже: закрыли вход — гость выходит за секунды
 MAX_MESSAGE = 4000  # больше помощник не принимает ни от кого (ChatRequest.message)
 PRESS_GAP_S = 0.3  # пауза между нажатиями кнопок под ответом: двойное нажатие — не второе сообщение
@@ -68,6 +70,17 @@ class Guests:
         path = settings.data_dir / "agent" / "guest_spend.json"
         self.spend = GuestSpend(SpendLedger(path, today=clock.today), settings.guest_budget_usd)
 
+    def limited(self, ident: Identity) -> bool:
+        """На кого действуют пределы: гость сайта и — на сайте по ссылке — клиент банка из ТЗ. В тот банк входят
+        без пароля, выбором клиента из списка: это тот же посетитель с улицы, и модель он тратит из потолка гостей."""
+        return is_guest(ident.client_id) or (self.settings.is_public and (ident.bank or "") == OPEN_DOOR_BANK)
+
+    def _key(self, ident: Identity) -> str:
+        """Чей счётчик: у гостя — его номер; у клиента банка из ТЗ — его вход (клиент там общий на всех посетителей)."""
+        if is_guest(ident.client_id):
+            return ident.client_id
+        return f"{ident.client_id}|{hashlib.sha256(ident.access_token.encode()).hexdigest()[:12]}"
+
     def _row(self, client_id: str) -> _Guest:
         today = self.clock.today()
         row = self._rows.get(client_id)
@@ -77,13 +90,13 @@ class Guests:
 
     def message(self, ident: Identity, text: str, *, pressed: bool = False) -> tuple[str, dict[str, Any]] | None:
         """Код отказа и значения для текста — или None: реплику можно отдать помощнику."""
-        if not is_guest(ident.client_id):
+        if not self.limited(ident):
             return None
         s = self.settings
         if len(text) > s.guest_max_len:
             return "GUEST_LENGTH", {"limit": str(s.guest_max_len)}
         with self._lock:
-            row = self._row(ident.client_id)
+            row = self._row(self._key(ident))
             if row.messages >= s.guest_messages:
                 return "GUEST_DAY", {"limit": str(s.guest_messages)}
             now = self._mono()
@@ -100,22 +113,22 @@ class Guests:
         limits = [MAX_MESSAGE]
         if s.is_public:
             limits.append(s.public_max_message)
-        if is_guest(ident.client_id):
+        if self.limited(ident):
             limits.append(s.guest_max_len)
         return min(limits)
 
     def sheet(self, ident: Identity, name: str, mime: str) -> bool:
         """Таблицу гость приложить не может: ему открыты только PDF и картинки. Счётчик файлов это не тратит."""
-        return is_guest(ident.client_id) and is_sheet(name, mime.lower().split(";")[0].strip())
+        return self.limited(ident) and is_sheet(name, mime.lower().split(";")[0].strip())
 
     def file(self, ident: Identity, size: int) -> tuple[str, dict[str, Any]] | None:
-        if not is_guest(ident.client_id):
+        if not self.limited(ident):
             return None
         s = self.settings
         if size > s.guest_file_mb * 1024 * 1024:
             return "GUEST_FILE_SIZE", {"limit": f"{s.guest_file_mb} МБ"}
         with self._lock:
-            row = self._row(ident.client_id)
+            row = self._row(self._key(ident))
             if row.files >= s.guest_files:
                 return "GUEST_FILES", {"limit": str(s.guest_files)}
             row.files += 1
@@ -150,11 +163,11 @@ class Guests:
 
     def bind(self, ident: Identity) -> None:
         """Расход этого хода — на счёт гостей. Ставится в задаче хода: соседние разговоры его не видят."""
-        if is_guest(ident.client_id):
+        if self.limited(ident):
             STAND_SPEND.set(self.spend)  # type: ignore[arg-type]
 
     def rules_only(self, ident: Identity) -> bool:
-        return is_guest(ident.client_id) and self.spend.exhausted
+        return self.limited(ident) and self.spend.exhausted
 
     def purge(self, store: Store, identities: dict[str, Identity]) -> int:
         """Разговоры гостей, которые сутки ничего не делали, — из памяти сервиса вон. Не чаще раза в десять минут."""

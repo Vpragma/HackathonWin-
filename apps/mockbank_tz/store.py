@@ -135,9 +135,11 @@ def digest(doc: dict[str, Any]) -> str:
 
 
 class TzBank:
-    def __init__(self, data_dir: Path, clock: Clock, *, processing_delay_ms: int = 1500, otp_ttl_s: int = 300) -> None:
+    def __init__(self, data_dir: Path, clock: Clock, *, processing_delay_ms: int = 1500, otp_ttl_s: int = 300,
+                 fraud_pause_s: int = 60) -> None:  # fmt: skip
         self.data_dir = data_dir
         self.clock = clock
+        self.fraud_pause = timedelta(seconds=max(0, fraud_pause_s))
         self.delay = timedelta(milliseconds=max(0, processing_delay_ms))
         self.otp_ttl = timedelta(seconds=otp_ttl_s)
         self.requests: deque[dict[str, Any]] = deque(maxlen=500)  # что спросили у банка: для журнала и пульта
@@ -177,6 +179,7 @@ class TzBank:
         self.signed: dict[tuple[int, str], tuple[int, str]] = {}  # (клиент, ключ) → (документ, тело)
         self.accepted_at: dict[int, datetime] = {}
         self.codes: dict[int, dict[str, Any]] = {}
+        self.holds: dict[int, dict[str, Any]] = {}  # документ → пауза «похоже на обман»
         self.phone: dict[int, list[dict[str, Any]]] = {}
         self.faults.clear()
         self.requests.clear()
@@ -387,10 +390,36 @@ class TzBank:
         elif name == A_PURPOSE and len(value) > 210:
             raise ApiError(422, "Назначение платежа длиннее 210 знаков")
 
+    # --- пауза «похоже на обман» -------------------------------------------------------------------------------------
+    def hold(self, client_id: int, doc_id: int, signals: list[str]) -> dict[str, Any]:
+        """Приостановить документ: до конца паузы банк не выдаёт код и не принимает подпись. В описании API такой
+        точки нет — это внутреннее дело банка. Паузу можно только поставить и дополнить; снять её запросом нельзя."""
+        doc = self.own(client_id, doc_id)
+        if doc["status"]["id"] not in (DRAFT, READY):
+            raise ApiError(409, f"Документ id={doc_id} уже не ждёт подписи: статус '{doc['status']['name']}'")
+        hold = self.holds.get(doc_id)
+        if hold is None:
+            hold = self.holds[doc_id] = {"signals": [], "setAt": self.now(), "releaseAt": self.now() + self.fraud_pause}
+            self.codes.pop(doc_id, None)  # код, выданный до паузы, больше не действует
+        hold["signals"] = sorted({*hold["signals"], *(str(s) for s in signals)})
+        left = max(0, int((hold["releaseAt"] - self.now()).total_seconds()))
+        return {"documentId": doc_id, "signals": hold["signals"], "setAt": hold["setAt"].isoformat(),
+                "releaseAt": hold["releaseAt"].isoformat(), "pauseSeconds": int(self.fraud_pause.total_seconds()),
+                "secondsLeft": left}  # fmt: skip
+
+    def _held(self, doc_id: int) -> None:
+        hold = self.holds.get(doc_id)
+        if hold is None or self.now() >= hold["releaseAt"]:
+            return
+        left = int((hold["releaseAt"] - self.now()).total_seconds()) + 1
+        raise ApiError(409, f"Документ id={doc_id} приостановлен банком: похоже на обман. Подписать можно через "
+                            f"{left} с. Положите трубку и позвоните в банк сами.")  # fmt: skip
+
     # --- код подписи и подпись --------------------------------------------------------------------------------------
     def send_code(self, client_id: int, doc_id: int) -> dict[str, Any]:
         """Одноразовый код на «телефон» клиента. В описании API такой точки нет: это внутреннее дело банка."""
         doc = self.own(client_id, doc_id)
+        self._held(doc_id)
         if doc["status"]["id"] != READY:
             raise ApiError(409, f"Документ id={doc_id} не готов к подписанию: статус '{doc['status']['name']}'")
         code = f"{secrets.randbelow(10**6):06d}"
@@ -426,6 +455,7 @@ class TzBank:
         if doc["status"]["id"] != READY:
             status = doc["status"]
             raise ApiError(409, f"Документ id={doc_id} нельзя подписать: статус '{status['name']}' ({status['id']})")
+        self._held(doc_id)
         if kind != "OTP_SMS":
             raise ApiError(422, "Ошибка проверки ЭЦП: в прототипе проверяется только одноразовый код (OTP_SMS)")
         sent = self.codes.get(doc_id)

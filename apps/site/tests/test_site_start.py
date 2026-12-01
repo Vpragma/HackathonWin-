@@ -114,3 +114,13 @@ def test_clients_of_the_assistant_drop_idle_connections_first():
         assert pool._keepalive_expiry == settings.IDLE_CONNECTION_S
         # пределы прежние: Limits с одним сроком простоя снимал их вовсе — соединений становилось сколько угодно
         assert (pool._max_connections, pool._max_keepalive_connections) == (100, 20)
+
+
+def test_site_turns_the_tz_bank_and_its_model_on_unless_told_otherwise():
+    """Банк из ТЗ на сайте — с помощником и моделью (слово человека 01.12, 15:15). Заданное на сервере — главнее."""
+    env: dict[str, str] = {}
+    prepare_env(env)
+    assert env["HW_BANK_TZ"] == "1" and env["HW_TZ_CLOUD_MODEL"] == "1"
+    closed = {"HW_BANK_TZ": "0", "HW_TZ_CLOUD_MODEL": "0"}
+    prepare_env(closed)
+    assert closed["HW_BANK_TZ"] == "0" and closed["HW_TZ_CLOUD_MODEL"] == "0"

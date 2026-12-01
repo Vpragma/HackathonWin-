@@ -207,6 +207,8 @@ async def assistant_mode(request: Request, authorization: str | None = Header(de
     out = {"rules_only": rules, "note": note, "max_message": svc.guests.max_message(ident)}
     if (line := contour.line(svc.settings, bank, provider.name)) is not None:
         out["contour"] = line  # только у банка с закрытым контуром: у остальных ответ прежний
+    if (shown := contour.model_line(svc.settings, bank, provider.name, rules)) is not None:
+        out["model_line"] = shown  # банк из ТЗ: строка «Модель: …» на экране — всегда
     return out
 
 

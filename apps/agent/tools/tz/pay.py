@@ -205,7 +205,9 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
         return asked
     chosen = chosen or variants[0]
     number = (chosen["document_ids"] or [""])[0]
-    if not chosen["in_directory"]:
+    if chosen["source"] == "invoice":
+        notes.append(T("pay.from_invoice", counterparty=cp.name))  # получатель из приложенного счёта
+    elif not chosen["in_directory"]:
         # контрагента нет в справочнике банка: реквизиты — из прошлого платежа, и человек об этом знает
         notes.append(T("pay.from_history", counterparty=cp.name, number=number))
         assume(result, "requisites_from_document", counterparty=cp.name, number=number)
