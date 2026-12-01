@@ -320,3 +320,9 @@
 :root[data-theme] .app4 .signq .row4[aria-current="true"] { background: var(--p7-tint); }
 :root[data-theme] .app4 .signq .row4::before { content: none; }
 :root[data-theme] .app4 .signq .rows4 { overflow: clip; }
+
+/* «Недавние»: длинная реплика — с многоточием */
+@media (min-width: 1024px) {
+  :root[data-theme] .app4 .side__group--past :is(.side__docs, .side__docs > li) { min-width: 0; max-width: 100%; }
+  :root[data-theme] .app4 .side__group--past .side__ask { width: 100%; max-width: 100%; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+}
