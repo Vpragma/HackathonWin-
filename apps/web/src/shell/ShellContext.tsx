@@ -11,7 +11,7 @@ export interface ShellValue {
   turns: ChatTurn[];
   busy: boolean;
   /** voice — реплику надиктовали: пометка для журнала. NOT_SENT — не принята (идёт ответ): текст остаётся у человека. */
-  send(text: string, optionId?: string, file?: File, voice?: boolean): Promise<void> | void;
+  send(text: string, optionId?: string, file?: File, voice?: boolean, label?: string): Promise<void> | void;
   /** Спросить из любого раздела: реплика уходит, открывается разговор с помощником. */
   ask(text: string, voice?: boolean): boolean | void;
   /** Открыть разговор с начатой фразой в поле ввода: человек допишет и отправит сам. */

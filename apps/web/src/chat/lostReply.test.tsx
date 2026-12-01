@@ -240,3 +240,68 @@ describe("страницу перезагрузили раньше ответа"
     expect(after.result.current.turns).toEqual([]);
   });
 });
+
+describe("в ленте видно то, что человек нажал", () => {
+  it("кнопка совета: уходит фраза, в ленте — надпись; и после перезагрузки тоже", async () => {
+    const streamChat = vi.fn(async (_a: string, _r: unknown, emit: Emit) => {
+      emit({ type: "state", data: { state: "planning", trace_id: "tr_1", session_id: "ses_1", turn: 1 } });
+      emit({ type: "answer", data: answer });
+      return { closed: true };
+    });
+    const { result } = chat({ streamChat });
+    await act(async () => void (await result.current.send("Оформи карту «Обед»", undefined, undefined, undefined, "Оформить эту карту")));
+    expect(streamChat.mock.calls[0][1]).toMatchObject({ message: "Оформи карту «Обед»" });
+    expect(result.current.turns[0]).toMatchObject({ text: "Оформи карту «Обед»", label: "Оформить эту карту" });
+    const history = { session_id: "ses_1", turns: [{ turn: 1, created_at: "2026-11-30T10:00:00+03:00", user_message: "Оформи карту «Обед»", trace_id: "tr_1", response: answer }] };
+    const after = chat({ getSession: vi.fn(async () => history) } as unknown as Partial<AgentApi>);
+    await waitFor(() => expect(after.result.current.turns[0]?.label).toBe("Оформить эту карту"));
+  });
+
+  it("набрал ту же фразу сам — в ленте его слова", async () => {
+    const streamChat = vi.fn(async (_a: string, _r: unknown, emit: Emit) => {
+      emit({ type: "answer", data: answer });
+      return { closed: true };
+    });
+    const { result } = chat({ streamChat });
+    await act(async () => void (await result.current.send("Оформи карту «Обед»")));
+    expect(result.current.turns[0].label).toBeUndefined();
+  });
+
+  it("на экране — надпись, а не фраза", () => {
+    const noop = () => undefined;
+    const turn: ChatTurn = { key: "t1", text: "Оформи карту «Обед»", label: "Оформить эту карту", askedAt: "2026-11-30T10:00:00+03:00", plan: [], steps: [], phase: "done", recoverTries: 0, answer };
+    render(
+      <SessionProvider api={createApi("mock")}>
+        <MemoryRouter>
+          <TurnView turn={turn} busy={false} onChoose={noop} onAsk={noop} onPrefill={noop} onBankChanged={noop} onRetry={noop} />
+        </MemoryRouter>
+      </SessionProvider>,
+    );
+    expect(screen.getByText("Оформить эту карту")).toBeInTheDocument();
+    expect(screen.queryByText("Оформи карту «Обед»")).toBeNull();
+  });
+});
+
+describe("вопрос прошлого хода", () => {
+  it("варианты видны, но неактивны: отправить нечего", () => {
+    const choose = vi.fn();
+    const noop = () => undefined;
+    const asked: ChatTurn = {
+      key: "t1", text: "заплати 300", askedAt: "2026-11-30T10:00:00+03:00", plan: [], steps: [], phase: "done", recoverTries: 0,
+      answer: { ...answer, kind: "clarification", summary: "Кому заплатить?", options: [{ id: "o1", label: "ИП Ковалёв С. М." }, { id: "own", label: "Напишу сам", payload: { action: "write" } }] } as AgentResponse,
+    };
+    render(
+      <SessionProvider api={createApi("mock")}>
+        <MemoryRouter>
+          <TurnView turn={asked} past busy={false} onChoose={choose} onAsk={noop} onPrefill={noop} onBankChanged={noop} onRetry={noop} />
+        </MemoryRouter>
+      </SessionProvider>,
+    );
+    for (const name of ["ИП Ковалёв С. М.", "Напишу сам"]) {
+      const button = screen.getByText(name).closest("button")!;
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+    }
+    expect(choose).not.toHaveBeenCalled();
+  });
+});

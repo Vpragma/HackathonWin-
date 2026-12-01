@@ -117,7 +117,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
         </p>
         {turn.text ? (
           <blockquote className="turn__text" ref={bubble}>
-            <BankText value={turn.text} />
+            <BankText value={turn.label ?? turn.text} />
           </blockquote>
         ) : null}
         {turn.file ? <AttachmentChip file={turn.file} /> : null}

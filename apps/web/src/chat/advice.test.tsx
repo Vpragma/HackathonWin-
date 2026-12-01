@@ -52,7 +52,7 @@ describe("советы в ответе", () => {
     const send = panel([savings, turn("b", ADVICE[0][1], { summary: "Топливо выросло." })]);
     expect(disabled()).toEqual([true, false, false]);
     fireEvent.click(screen.getByRole("button", { name: "Показать списания" }));
-    expect(send).toHaveBeenCalledWith(ADVICE[1][1]);
+    expect(send).toHaveBeenCalledWith(ADVICE[1][1], undefined, undefined, undefined, ADVICE[1][0]);
   });
 
   it("нажали два — неактивны два; реплика не ушла — совет снова активен; другая реплика ничего не гасит", () => {

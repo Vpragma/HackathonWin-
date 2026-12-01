@@ -14,6 +14,8 @@ import { DEFAULT_LIMIT, isTooLong, tooLongText } from "./limit";
 export interface ChatTurn {
   key: string;
   text: string;
+  /** Надпись нажатой кнопки, если уходит другая фраза («Оформить эту карту» → «Оформи карту «Обед»»): в ленте видно нажатое. */
+  label?: string;
   /** Файл, приложенный к реплике: имя, размер и вид — для показа в реплике человека. */
   file?: { name: string; size: number; type: string };
   optionId?: string;
@@ -97,10 +99,29 @@ export function applyEvent(turn: ChatTurn, e: ChatStreamEvent): ChatTurn {
   }
 }
 
-function fromRecord(r: TurnRecord): ChatTurn {
+/** Надписи нажатых кнопок по номеру хода: после перезагрузки в ленте то же, что человек нажал. Только в этой вкладке. */
+const LABELS_KEY = "hw.chat.labels.v1";
+const LABELS_MAX = 40;
+
+function savedLabels(storage: Storage): Record<string, string> {
+  try {
+    const raw: unknown = JSON.parse(storage.getItem(LABELS_KEY) ?? "{}");
+    return raw && typeof raw === "object" ? (raw as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLabel(storage: Storage, traceId: string, label: string): void {
+  const all = Object.entries(savedLabels(storage)).filter(([id]) => id !== traceId);
+  storage.setItem(LABELS_KEY, JSON.stringify(Object.fromEntries([...all, [traceId, label]].slice(-LABELS_MAX))));
+}
+
+function fromRecord(r: TurnRecord, labels: Record<string, string>): ChatTurn {
   return {
     key: `t${++localSeq}`,
     text: r.user_message,
+    label: typeof labels[r.trace_id] === "string" ? labels[r.trace_id] : undefined,
     optionId: r.option_id ?? undefined,
     askedAt: r.created_at,
     traceId: r.trace_id,
@@ -223,7 +244,7 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
    * Принята — реплика уже стоит в ленте, дальше с ней разбирается разговор.
    */
   const send = useCallback(
-    (text: string, optionId?: string, file?: File, voice?: boolean): Promise<void> => {
+    (text: string, optionId?: string, file?: File, voice?: boolean, label?: string): Promise<void> => {
       const message = plainSpaces(text).trim(); // неразрывные пробелы подсказок — только для показа
       if ((!message && !optionId && !file) || busyRef.current) return NOT_SENT;
       const key = `t${++localSeq}`;
@@ -231,7 +252,7 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
       // «Повторить» после неудачи: та же реплика встаёт на место не ушедшей, а не второй раз
       setTurns((all) => all.filter((x) => x.failure?.kind !== "long" && !(x.failure?.kind === "send" && x.text === message && x.optionId === optionId)));
       const shown = file ? { name: file.name, size: file.size, type: file.type } : undefined;
-      const turn: ChatTurn = { key, text: message, file: shown, optionId, voice: voice || undefined, askedAt: new Date().toISOString(), plan: [], steps: [], phase: "streaming", recoverTries: 0 };
+      const turn: ChatTurn = { key, text: message, label: label && label !== message ? label : undefined, file: shown, optionId, voice: voice || undefined, askedAt: new Date().toISOString(), plan: [], steps: [], phase: "streaming", recoverTries: 0 };
       setTurns((all) => [...all, turn]);
       if (message && !file) storage.setItem(PENDING_KEY, JSON.stringify({ text: message, askedAt: turn.askedAt }));
 
@@ -254,6 +275,7 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
           if (e.type === "state") {
             traceId = e.data.trace_id;
             rememberSession(e.data.session_id);
+            if (turn.label) saveLabel(storage, e.data.trace_id, turn.label);
           }
           if (e.type === "answer") {
             answered = true;
@@ -313,7 +335,7 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
       (history) => {
         // пока история шла, человек мог начать новый разговор — её не показываем — или уже написать: реплика остаётся
         if (cancelled || storage.getItem(SESSION_KEY) !== id) return;
-        const restored = (history.turns ?? []).map(fromRecord);
+        const restored = (history.turns ?? []).map((r) => fromRecord(r, savedLabels(storage)));
         setTurns((now) => {
           // реплика, на которую ответ ещё идёт, на экране остаётся всегда
           const fresh = now.filter((x) => !known.has(x.key) || x.phase === "streaming");
@@ -371,7 +393,7 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
       agent.getSession(accessToken, id).then(
         (history) => {
           if (!here()) return;
-          const restored = (history.turns ?? []).map(fromRecord);
+          const restored = (history.turns ?? []).map((r) => fromRecord(r, savedLabels(storage)));
           // пока история шла, человек уже мог написать: его реплика остаётся под ней
           setTurns((now) => [...restored.filter((r) => !now.some((x) => x.traceId && x.traceId === r.traceId)), ...now]);
           resume(restored);
@@ -400,5 +422,6 @@ export function rememberChatSession(id: string, storage: Storage = sessionStorag
 
 export function clearChatSession(storage: Storage = sessionStorage): void {
   storage.removeItem(SESSION_KEY);
+  storage.removeItem(LABELS_KEY);
   storage.removeItem(PENDING_KEY);
 }

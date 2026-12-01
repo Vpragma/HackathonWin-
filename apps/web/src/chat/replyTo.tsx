@@ -60,6 +60,11 @@ export function useSaid(): (text: string) => boolean {
   return (text) => used.has(plainSpaces(text).trim());
 }
 
+/** Кнопка шлёт фразу, а в ленте видна её надпись. Вне разговора надписи нет — уходит одна фраза. */
+const Labelled = createContext<((text: string, label: string) => void) | null>(null);
+export const SayLabelled = Labelled.Provider;
+export const useSayLabelled = () => useContext(Labelled);
+
 /** Уже нажатые кнопки под ошибкой этой реплики. */
 export const UsedButtons = Used.Provider;
 
