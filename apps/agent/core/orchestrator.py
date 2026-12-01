@@ -808,6 +808,12 @@ class Orchestrator:
             return False
         if not target:
             return False
+        try:
+            rows = await run.gw.list_documents(limit=100)
+        except BankError:
+            return False
+        if not any(str(d.number) == target and d.status in EDITABLE_STATUSES for d in rows):
+            return False  # подписанный или неизвестный документ: что с ним можно, скажет обычный путь («уже не отменить»)
         last = run.session.last_draft_call
         amounts = intent.user_amounts(parsed[2] if parsed else other)
         fix: dict[str, Any] = {"action": "other"}
