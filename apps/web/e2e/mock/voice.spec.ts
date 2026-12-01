@@ -315,7 +315,7 @@ test("кнопка не уезжает из-под пальца: «стоп» т
     await page.waitForTimeout(300);
     const during = await box(stop(page));
     // залитая часть: 40 по высоте и не уже 40 (телефонный круг ставит 44); круга в виде v7 нет, место под палец — ниже
-    if (mobile) expect(await stop(page).evaluate((el) => [el.clientWidth >= 40, el.clientHeight, getComputedStyle(el).backgroundClip]), `${name}: «стоп»`).toEqual([true, 40, "padding-box"]);
+    if (mobile) expect(await stop(page).evaluate((el) => [el.clientWidth >= 40 && el.clientWidth <= 44, el.clientHeight, getComputedStyle(el).backgroundClip]), `${name}: «стоп»`).toEqual([true, 40, "padding-box"]);
     await hear(page, "заплати ковалёву");
     await page.waitForTimeout(200);
     const words = await box(stop(page));
@@ -333,7 +333,7 @@ test("кнопка не уезжает из-под пальца: «стоп» т
         expect(Math.round(size.width), `${name}: ${await b.getAttribute("aria-label")}`).toBeGreaterThanOrEqual(40);
       }
       // залитая кнопка — того же размера, что «стоп»
-      const filled = await send(page).evaluate((el) => [el.clientWidth >= 40, el.clientHeight, getComputedStyle(el).backgroundClip]);
+      const filled = await send(page).evaluate((el) => [el.clientWidth >= 40 && el.clientWidth <= 44, el.clientHeight, getComputedStyle(el).backgroundClip]);
       expect(filled, name).toEqual([true, 40, "padding-box"]);
     }
     // надиктованное видно целиком: поле растёт, кнопки остаются у нижнего края
