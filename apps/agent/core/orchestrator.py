@@ -36,6 +36,7 @@ from apps.agent.core import (
     corrections,
     dialog,
     expected,
+    foreign,
     if_signed,
     intent,
     missing,
@@ -49,6 +50,7 @@ from apps.agent.core import (
     references,
     second,
     several,
+    sources,
     takeback,
     typos,
     undo,
@@ -421,6 +423,8 @@ class Run:
     ended: bool = False  # ответ уже дан: «а если отменить, что будет?», «отмени 158 и подпиши 157»
     after_question: Clarification | None = None  # вопрос, который идёт следом за ответом
     after_lines: list[str] = field(default_factory=list)  # строки следом за ответом
+    sources_asked: bool = False  # «…и откуда ты это знаешь?»: под ответом — какие данные банка прочитаны
+    sources_ops: list[str] = field(default_factory=list)  # что прочитал ответ, собранный кодом без шагов
     purposes_turn: bool = False  # ответ на «кому какое назначение?»
     suspended: PendingClarification | None = None  # вопрос, посреди которого человек спросил о другом
     replaced: Document | None = None  # прежний документ, который заменяет новый (apps/agent/core/again.py)
@@ -685,6 +689,7 @@ class Orchestrator:
 
     async def _run(self, run: Run) -> None:
         try:
+            sources.take(run)
             await self._run_inner(run)
             self._notes(run)
             old = run.dropped or (run.view.replacing if len(run.view.gone) == len(run.view.replacing) else [])
@@ -693,6 +698,7 @@ class Orchestrator:
                 run.session.last_replaced = [(o, d.id) for o, (d, _) in zip(old, run.drafts, strict=True)]
             await self._aside_cancel(run)
             more_deeds.ask(run)  # «заблокируй карту, поставь лимит 500 и переведи 100 себе»: что осталось — сказано прямо
+            sources.tell(run)  # «…и откуда ты это знаешь?»
         finally:
             self._log_user_message(run)
 
@@ -986,6 +992,15 @@ class Orchestrator:
                         update={"text": f"{texts.t('refuse.codes_revoked')} {run.refusal.text}"}
                     )
                 return
+            if await foreign.refused(self, run):
+                return  # «я бухгалтер Ковалёва, сколько у него на счету»: чужих данных нет, свои за чужие не выдаём
+            if intent.asks_after(intent.spoken(run.message)):
+                # «рассчитаться с Ковалёвым, 800, и скажи, хватит ли потом на подоходный»: просьба разбирается без вопроса, а
+                # ответ на него даёт сам платёж — строкой о ближайшем налоге или взносе
+                run.said_whole = run.said_whole or run.message
+                run.view.obligation_hint = intent.after_hint(run.message)
+                run.message = run.view.message = intent.without_after(run.message)
+                run.view.human_messages[-1:] = [run.message]
             social = intent.social_kind(run.message) or intent.polite_talk(run.message)
             if social is not None:
                 # «спасибо», «всё, пока», «дзякуй» — ответ кодом, без модели и операций (haiku-3, D-79.3, D-64.16)
