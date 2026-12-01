@@ -213,6 +213,11 @@ def test_corrected_payee_replaces_the_wrong_document(guest, said):
     old = guest.pay(f"заплати {other} 50 за связь")
     before = guest.cancelled()
     done = guest.send(said.format(p=PAYEE[guest.name], o=other))
+    if done["kind"] == "clarification":
+        # круг 4, А8: назначение чужого получателя молча не переносится — вопрос, прежний документ ждёт до ответа
+        assert "назначени" in done["summary"] and guest.cancelled() == before and said.startswith("стоп"), done["summary"]
+        done = guest.send("за доставку")
+        assert "доставку" in purpose(guest, done)
     assert guest.cancelled() - before == {old}, (done["kind"], done["summary"])
     assert name not in done["summary"] and f"№ {old}" in done["summary"], done["summary"]
 
@@ -493,10 +498,12 @@ def test_missing_field_is_one_question_with_options(guest, said, question):
 
 @pytest.mark.parametrize("said", ["выставь счёт Пупкинзону 300 за доски", "выстави Пупкинзону счёт на 300 за доски", "выстави счёт для Пупкинзона на 300 за доски"])
 def test_unknown_name_is_told_and_not_skipped(guest, said):
-    """Имя названо, но в справочнике его нет: «не нашёл», а не «кому выставить?», будто имени не было."""
+    """Имя названо, но в справочнике его нет: «не нашёл», а не «кому выставить?», будто имени не было. С круга 4 (А4) — вопрос
+    с тем же «не нашёл»: дело не теряется, другое имя его продолжит."""
     had = guest.waiting()
     done = guest.send(said)
-    assert done["kind"] == "error" and "упкинзон" in done["error"]["what"] and guest.waiting() == had, (done["kind"], done["summary"])
+    assert done["kind"] == "clarification" and "Не нашёл" in done["summary"] and "упкинзон" in done["summary"], (done["kind"], done["summary"])
+    assert guest.waiting() == had and not done["pending_actions"]
 
 
 def test_whose_requisites_is_answered(guest):
