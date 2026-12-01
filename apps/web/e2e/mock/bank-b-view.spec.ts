@@ -123,7 +123,8 @@ test("второй банк: разделы — из его возможност
 
 test("второй банк: карточка счёта — остаток, полоса овердрафта и крупно «Доступно»", async ({ page, baseURL }, info) => {
   await enter(page, baseURL!, info);
-  await expect(page.getByText("Доступно с овердрафтом")).toBeVisible();
+  // на телефоне строка делит ширину с тратами: коротко, чтобы не заходить на соседа
+  await expect(page.getByText(isMobile(info) ? "С овердрафтом" : "Доступно с овердрафтом", { exact: true }).first()).toBeVisible();
   await go(page, "/bank");
   const card = page.getByRole("region", { name: "Текущий счёт BYN" });
   await expect(card.getByLabel("9 412,30 BYN")).toBeVisible();
