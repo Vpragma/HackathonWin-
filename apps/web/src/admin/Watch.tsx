@@ -315,7 +315,9 @@ function TurnView({ id, back }: { id: string; back: () => void }) {
   useEffect(() => setShown(null), [id]);
   const data = state.data;
   if (!data) return <Loading state={state} />;
-  const steps = all ? data.steps : data.steps.filter((s) => MAIN_EVENTS.has(s.event) && !(s.event === "policy_check" && s.status === "ok") && !(s.actor === "system" && s.event === "tool_call"));
+  // номера записей — по порядку цепочки, время — рядом (пробное жюри 01.12): сообщение клиента пишется в журнал после справочника меток
+  const chain = [...data.steps].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+  const steps = all ? chain : chain.filter((s) => MAIN_EVENTS.has(s.event) && !(s.event === "policy_check" && s.status === "ok") && !(s.actor === "system" && s.event === "tool_call"));
   return (
     <>
       <button type="button" className="adm-back" onClick={back}>
