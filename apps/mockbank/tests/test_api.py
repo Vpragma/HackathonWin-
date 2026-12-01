@@ -147,6 +147,28 @@ def test_counterparty_search_ambiguous_pairs_and_unp(bank: Bank) -> None:
     assert new["is_new"] and new["payments_count"] == 0
 
 
+def test_payee_numbers_are_fresh_whoever_changed_the_document(bank: Bank) -> None:
+    """Число платежей получателя — по документам сейчас: статус сменили мимо `touch`, убрали, собрали заново."""
+    core = bank.core
+    doc = next(d for d in core.data.documents if d.status == "EXECUTED" and d.counterparty_id)
+    payee = doc.counterparty_id
+
+    def count() -> int:
+        return core.stats_of(payee)["payments_count"]
+
+    was = count()
+    doc.status = "REJECTED"
+    assert count() == was - 1
+    doc.status = "EXECUTED"
+    assert count() == was
+    core.data.documents.remove(doc)
+    assert count() == was - 1
+    for _ in range(3):  # новый список не спутать со старым, даже если он лёг в память на то же место
+        core.reset()
+        assert count() == was
+
+
+
 def test_invoices_obligations_tariffs_limits_fx(bank: Bank) -> None:
     who = bank.login()
     params = {"direction": "incoming", "status": "unpaid", "due_before": "2026-11-27"}
