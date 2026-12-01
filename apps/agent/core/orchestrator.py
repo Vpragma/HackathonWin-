@@ -2054,6 +2054,8 @@ class Orchestrator:
         if distance < 1 or distance > 5:
             return None
         op_name = session.last_draft_call[2]
+        if intent.other_deed(run.raw_message or run.message, fx_order=op_name == "create_fx_order"):
+            return None  # другое дело (обмен валюты, вклад, кредит, лимит, справка…): прежний документ не трогаем
         if intent.counts_only(run.message):
             return None  # «скока выйдет, если поменять 100 евро в рубли» после заявки на доллары — расчёт, а не её правка
         if op_name == "create_certificate_request" and (lang := language_fix(run.raw_message or run.message)) is not None:
