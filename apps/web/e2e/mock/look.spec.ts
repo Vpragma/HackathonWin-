@@ -649,6 +649,8 @@ test("компьютер: верх листа на одной линии — г�
   const tops: Record<string, number> = { главная: await top(".ph__lead") };
   expect(await line(".p7-hello")).toBe("none");
   await go(page, "/bank");
+  await page.locator(".b7-account .p7-amount__n").first().waitFor();
+  await page.waitForTimeout(900);
   tops["обзор"] = await top(".b7-account");
   expect(await line(".says")).toBe("none");
   for (const [name, text, sheet] of [
