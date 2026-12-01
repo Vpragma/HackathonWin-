@@ -38,6 +38,7 @@ from apps.agent.core import (
     expected,
     if_signed,
     intent,
+    meanwhile,
     missing,
     money_words,
     more_deeds,
@@ -686,6 +687,8 @@ class Orchestrator:
     async def _run(self, run: Run) -> None:
         try:
             await self._run_inner(run)
+            if run.clarification is not None and (note := meanwhile.unanswered(run)):
+                run.clarification.question = f"{note} {run.clarification.question}"
             self._notes(run)
             old = run.dropped or (run.view.replacing if len(run.view.gone) == len(run.view.replacing) else [])
             if old and len(old) == len(run.drafts):
@@ -1617,6 +1620,10 @@ class Orchestrator:
             if not changed:
                 self._log_user_message(run)
             return changed
+        if (meantime := await meanwhile.paid(self, run, pending) or await meanwhile.pick(self, run, pending)) is not None:
+            if not meantime:
+                self._log_user_message(run)
+            return meantime
         if again.repeated(run.message, pending.root or pending.message) and not run.qa:
             self._ask_again(run, pending, "repeat")  # «положи на депозит 1000» дважды: повтор просьбы — не ответ на «какой срок?»
             return False
@@ -2066,6 +2073,8 @@ class Orchestrator:
         total = run.session.last_total
         current = session.doc_amount or session.last_amount
         found = corrections.find(message, current, fresh=distance == 1, total=total)
+        if found is not None and found.append:
+            return found.fields()  # «пусть будет 850 и добавь в назначение „за декабрь“»
         strong = found is not None and bool(corrections.ORDER_FIX_RE.search(intent.spoken(message))) and (
             found.purpose or found.amount is not None
         )
@@ -2262,6 +2271,10 @@ class Orchestrator:
         fields = set(op.input_model.model_fields)
         new = dict(args)
         done = False
+        if fix.get("purpose_add"):
+            # «добавь в назначение „за декабрь“»: прежнее назначение — из самого документа, дописанное — в конец
+            whole = corrections.joined_purpose((doc.fields.purpose if doc.fields else "") or "", str(fix["purpose_add"]))
+            fix = {**{k: v for k, v in fix.items() if k != "purpose_add"}, "purpose": whole, "purpose_exact": True}
         if "amount" in fix and "amount" in fields:
             new["amount"] = f"{fix['amount']:.2f}"
             done = True
