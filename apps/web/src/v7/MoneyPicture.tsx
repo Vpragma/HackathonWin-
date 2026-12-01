@@ -262,25 +262,15 @@ export function Ribbon({ parts, label }: { parts: Part[]; label: string }) {
   );
 }
 
-/** Те же штриховки для рисунков SVG: `${id}-1` … `${id}-5`; нулевая часть — сплошная. Цвет — currentColor. */
+/** Те же оттенки для рисунков SVG: `${id}-1` … `${id}-5`; нулевая часть — сплошная. Цвет — currentColor. */
 export function HatchDefs({ id }: { id: string }) {
   return (
     <defs>
-      <pattern id={`${id}-1`} width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-        <rect width="2.6" height="5" fill="currentColor" />
-      </pattern>
-      <pattern id={`${id}-2`} width="4" height="4" patternUnits="userSpaceOnUse">
-        <rect width="4" height="1.5" fill="currentColor" />
-      </pattern>
-      <pattern id={`${id}-3`} width="5" height="5" patternUnits="userSpaceOnUse">
-        <circle cx="2.5" cy="2.5" r="1.35" fill="currentColor" />
-      </pattern>
-      <pattern id={`${id}-4`} width="5" height="5" patternUnits="userSpaceOnUse">
-        <rect width="1.5" height="5" fill="currentColor" />
-      </pattern>
-      <pattern id={`${id}-5`} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
-        <rect width="1" height="6" fill="currentColor" />
-      </pattern>
+      {[0.72, 0.54, 0.4, 0.3, 0.22].map((opacity, i) => (
+        <pattern key={i} id={`${id}-${i + 1}`} width="5" height="5" patternUnits="userSpaceOnUse">
+          <rect width="5" height="5" fill="currentColor" opacity={opacity} />
+        </pattern>
+      ))}
     </defs>
   );
 }

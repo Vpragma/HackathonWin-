@@ -114,7 +114,7 @@
   text-underline-offset: 4px;
 }
 .app4 .turn .answer[data-hand] > .answer__summary > p {
-  font: italic 400 var(--p7-27) / 1.2 var(--p7-hand);
+  font: 600 var(--p7-27) / 1.2 var(--p7-hand);
   letter-spacing: -0.01em;
   text-wrap: balance;
 }
@@ -203,7 +203,7 @@
 }
 .app4 .turn .read__file { margin: 0; }
 .app4 .turn .read__save { flex-wrap: wrap; column-gap: 8px; }
-.app4 .turn .read__file-name { font-size: var(--p7-13); font-weight: 400; color: var(--p7-on-ink2); }
+.app4 .turn .read__file-name { font-size: var(--p7-13); font-weight: 400; color: var(--p7-on-fill2); }
 
 .app4 .turn .money-view { display: flex; flex-direction: column; gap: 0; }
 .app4 .turn .money-view__chart { margin: 0; padding: 0 var(--p7-pad) 12px; }
@@ -231,7 +231,7 @@
 .app4 .turn .money-view .button {
   min-height: 44px;
   border: 1px solid var(--p7-ink);
-  border-radius: 2px;
+  border-radius: var(--p7-r);
   background: none;
   color: var(--p7-ink);
   font: 500 var(--p7-15) / 1.2 var(--font-sans);
@@ -302,7 +302,7 @@
   margin: 0;
   padding: 14px var(--p7-pad) 6px;
   border: 0;
-  border-radius: 2px;
+  border-radius: var(--p7-r);
   background: var(--p7-paper);
   box-shadow: var(--p7-shadow);
   color: var(--p7-text);
@@ -350,7 +350,7 @@
 .app4 .turn .error-block--plain .error-block__what { font: 400 var(--p7-17) / 1.45 var(--font-sans); color: var(--p7-on); }
 .app4 .turn .error-block--plain .error-block__why { font-size: var(--p7-15); color: var(--p7-on2); }
 .app4 .turn .error-block--plain .clarification__options { display: flex; flex-wrap: wrap; gap: 8px; }
-.app4 .turn .error-block--plain .option-button { width: auto; min-height: 44px; padding: 0 14px; border: 1px solid var(--p7-on2); border-radius: 2px; color: var(--p7-on); }
+.app4 .turn .error-block--plain .option-button { width: auto; min-height: 44px; padding: 0 14px; border: 1px solid var(--p7-on2); border-radius: var(--p7-r); color: var(--p7-on); }
 
 .app4 .turn .refusal {
   display: block;
@@ -366,7 +366,7 @@
 .app4 .turn .refusal__text { margin: 0; font: 400 var(--p7-17) / 1.45 var(--font-sans); color: var(--p7-on); }
 
 /* ---------- прошлый лист строкой ---------- */
-.app4 .turn .past__row { box-shadow: var(--p7-shadow); border-radius: 2px; cursor: pointer; }
+.app4 .turn .past__row { box-shadow: var(--p7-shadow); border-radius: var(--p7-r); cursor: pointer; }
 .app4 .turn .past__chev { flex: none; color: var(--p7-text2); transition: transform 0.16s; }
 .app4 .turn .past:not([data-folded]) .past__chev { transform: rotate(180deg); }
 .app4 .turn .past__row + .past__card:not([hidden]) { margin-top: 8px; }
@@ -431,7 +431,7 @@
   min-height: 44px;
   padding: 0 14px;
   border: 1px solid var(--p7-desk-rule);
-  border-radius: 2px;
+  border-radius: var(--p7-r);
   background: none;
   box-shadow: none;
   color: var(--p7-on);
@@ -442,7 +442,7 @@
 
 /* ---------- сообщения о связи, сотрудник банка ---------- */
 .app4 .turn .notice { margin: 0; padding: 10px 8px; border: 0; border-radius: 0; background: none; color: var(--p7-on); font-size: var(--p7-17); line-height: 1.4; }
-.app4 .turn .notice .button { min-height: 44px; margin-top: 8px; border: 1px solid var(--p7-on2); border-radius: 2px; background: none; color: var(--p7-on); }
+.app4 .turn .notice .button { min-height: 44px; margin-top: 8px; border: 1px solid var(--p7-on2); border-radius: var(--p7-r); background: none; color: var(--p7-on); }
 .app4 .handoff { margin: 0; padding: 14px 8px; border: 0; background: none; }
 .app4 .handoff__line { margin: 0; padding: 4px 0; font-size: var(--p7-13); line-height: 1.4; color: var(--p7-on2); text-align: left; justify-content: flex-start; }
 .app4 .handoff__msg { max-width: none; margin: 10px 0 0; padding: 0; border: 0; border-radius: 0; background: none; color: var(--p7-on); }
@@ -451,7 +451,7 @@
 .app4 .handoff__msg[data-author="client"] .handoff__text::before { content: "— "; color: var(--p7-on2); }
 
 .app4 .answer--working { padding: 6px 8px; }
-.app4 .skeleton--line { background: var(--p7-desk-rule); border-radius: 2px; }
+.app4 .skeleton--line { background: var(--p7-desk-rule); border-radius: var(--p7-r); }
 
 /* ---------- подсказка «ответ на вопрос» над полем ---------- */
 .app4 .reply-to { border: 0; border-radius: 0; background: none; padding: 0 0 0 8px; }
@@ -475,8 +475,8 @@
   align-items: center;
   justify-content: center;
   min-height: var(--p7-strip);
-  background: var(--p7-ink);
-  color: var(--p7-on-ink);
+  background: var(--p7-fill);
+  color: var(--p7-on-fill);
   font: 600 var(--p7-22) / 1.2 var(--font-sans);
   letter-spacing: -0.01em;
   text-align: center;
@@ -581,7 +581,7 @@
 .app4 .length-note { color: var(--p7-on2); font-size: var(--p7-13); line-height: 1.4; }
 .app4 .composer .length-note.notice { padding: 6px 8px 0; background: none; color: var(--p7-on); font-size: var(--p7-15); }
 .app4 .turn .rate__form { gap: 8px; margin-top: 4px; }
-.app4 .turn .rate__input { min-height: 44px; padding: 0 12px; border: 1px solid var(--p7-desk-rule); border-radius: 2px; background: var(--p7-field); color: var(--p7-on); font: 400 1rem/1.3 var(--font-sans); }
+.app4 .turn .rate__input { min-height: 44px; padding: 0 12px; border: 1px solid var(--p7-desk-rule); border-radius: var(--p7-r); background: var(--p7-field); color: var(--p7-on); font: 400 1rem/1.3 var(--font-sans); }
 .app4 .turn .rate__form .rate__send { min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--p7-on); font: 500 var(--p7-15) / 1.2 var(--font-sans); text-decoration: underline; text-decoration-color: var(--p7-desk-rule); text-underline-offset: 4px; }
 .app4 .turn .rate__thanks { color: var(--p7-on2); font-size: var(--p7-13); }
 
@@ -649,13 +649,13 @@
     display: block;
     padding: 4px 20px 0;
   }
-  .app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) > .turn__ask :is(.turn__by, .turn__text) { display: inline; color: var(--p7-on-ink); font-size: 0.9375rem; line-height: 1.35; }
+  .app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) > .turn__ask :is(.turn__by, .turn__text) { display: inline; color: var(--p7-on-fill); font-size: 0.9375rem; line-height: 1.35; }
   .app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) > .turn__ask .turn__by { margin-right: 8px; }
   .app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) > .turn__ask .turn__by time { margin-left: 8px; }
   .app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]):not(:has(.code-entry)) .turn__body { display: flex; flex-direction: column; }
   .app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]):not(:has(.code-entry)) .turn__body > .turn__foot { order: -1; padding: 0 20px; }
   .app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) .why__link,
-  .app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) .why__link > svg { color: var(--p7-on-ink); }
+  .app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) .why__link > svg { color: var(--p7-on-fill); }
   .app4 .turn:last-of-type .sign-card[data-stop-first] .fraud-stop .fraud-stop__order { margin: 2px 0 6px -2px; font-size: min(58px, 15.4cqi); line-height: 0.95; }
   .app4 .turn:last-of-type .sign-card[data-stop-first] .fraud-stop .fraud-stop__say { padding-bottom: 12px; }
 }

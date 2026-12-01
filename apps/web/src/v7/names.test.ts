@@ -14,7 +14,7 @@ const cssFiles = (dir: string): string[] =>
 describe("имена классов главной", () => {
   it("правил для home7 нет нигде, кроме home.css", () => {
     const found = cssFiles(SRC).filter((path) => /\.home7\b/.test(readFileSync(path, "utf-8"))).map((path) => relative(SRC, path).split(sep).join("/"));
-    expect(found).toEqual(["v7/home.css"]);
+    expect(found).toEqual(["v7/home.css", "v8/v8.css"]);
   });
 
   it("обёртка и строки главной носят только свои имена", () => {

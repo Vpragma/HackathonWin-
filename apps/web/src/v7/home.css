@@ -8,7 +8,7 @@
 .home7-pile { --p7-strip: 60px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .home7-pile .p7-amount { padding-block: 16px 14px; --p7-amount-cap: 104px; }
 .home7-pile .p7[data-state="draft"] .p7-amount__n { color: var(--p7-text); }
-.home7-pile > .p7-edge { margin: 0; border-radius: 2px; }
+.home7-pile > .p7-edge { margin: 0; border-radius: var(--p7-r); }
 .p7-edge .p7-row__a { font-weight: 500; }
 
 .p7-line {
@@ -44,7 +44,7 @@
     list-style: none;
     background: var(--p7-paper);
     color: var(--p7-text);
-    border-radius: 2px;
+    border-radius: var(--p7-r);
     box-shadow: var(--p7-shadow);
   }
   .home7-rows > li { min-width: 0; }

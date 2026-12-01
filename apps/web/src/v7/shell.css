@@ -22,21 +22,21 @@ html, body, .app4 {
   min-height: 52px;
   padding: 4px;
   border: 1px solid var(--p7-field-edge);
-  border-radius: 2px;
+  border-radius: var(--p7-r);
   background: var(--p7-field);
   box-shadow: none;
 }
 .app4 .composer .composer__box:focus-within { border-color: var(--p7-ink-on-desk); }
 .app4 .composer textarea.composer__input { font-size: 1.0625rem; color: var(--p7-on); }
 .app4 .composer .composer__input::placeholder { color: var(--p7-on2); }
-.app4 .composer .composer__send, .app4 .composer .composer__attach, .app4 .composer .voice-button { border-radius: 2px; }
+.app4 .composer .composer__send, .app4 .composer .composer__attach, .app4 .composer .voice-button { border-radius: var(--p7-r); }
 .app4 .composer .composer__send:disabled {
   background: none;
   color: var(--p7-on2);
 }
 .app4 .composer .composer__send:not(:disabled) {
-  background: var(--p7-ink-on-desk);
-  color: var(--p7-on-ink);
+  background: var(--p7-fill);
+  color: var(--p7-on-fill);
 }
 
 /* ======================= Телефон ======================= */
@@ -100,9 +100,9 @@ html, body, .app4 {
     height: 18px;
     margin-left: 4px;
     padding: 0 4px;
-    border-radius: 2px;
-    background: var(--p7-ink-on-desk);
-    color: var(--p7-on-ink);
+    border-radius: var(--p7-r);
+    background: var(--p7-fill);
+    color: var(--p7-on-fill);
     font-size: 0.8125rem;
     line-height: 18px;
     font-weight: 600;
@@ -147,7 +147,7 @@ html, body, .app4 {
     min-height: 48px;
     padding: 4px 10px;
     border: 1px solid var(--p7-desk-rule);
-    border-radius: 2px;
+    border-radius: var(--p7-r);
     background: none;
     color: var(--p7-on);
   }
@@ -156,7 +156,7 @@ html, body, .app4 {
     min-height: 44px;
     padding: 0 10px;
     border: 0;
-    border-radius: 2px;
+    border-radius: var(--p7-r);
     background: var(--p7-field);
     color: var(--p7-on);
     font-size: 1.0625rem;
@@ -165,7 +165,7 @@ html, body, .app4 {
   .app4 .side__link {
     min-height: 42px;
     padding: 0 10px;
-    border-radius: 2px;
+    border-radius: var(--p7-r);
     background: none;
     color: var(--p7-on2);
     font-size: 1.0625rem;
@@ -183,9 +183,9 @@ html, body, .app4 {
     min-width: 24px;
     height: 24px;
     margin-left: auto;
-    border-radius: 2px;
-    background: var(--p7-ink-on-desk);
-    color: var(--p7-on-ink);
+    border-radius: var(--p7-r);
+    background: var(--p7-fill);
+    color: var(--p7-on-fill);
     font-size: 0.9375rem;
     font-weight: 600;
     line-height: 24px;
@@ -224,7 +224,7 @@ html, body, .app4 {
     bottom: 4px;
     width: 12px;
     height: 8px;
-    background: var(--p7-ink-on-desk);
+    background: var(--p7-fill);
     clip-path: polygon(4px 0, 100% 0, 100% 100%, 4px 100%, 0 50%);
     content: "";
   }
@@ -267,7 +267,7 @@ html, body, .app4 {
     min-height: 44px;
     padding: 0 13px;
     border: 1px solid var(--p7-on2);
-    border-radius: 2px;
+    border-radius: var(--p7-r);
     background: none;
     color: var(--p7-on);
     font-size: 0.9375rem;
@@ -375,7 +375,7 @@ html, body, .app4 {
   .table__tag,
   .offer__badge
 ) {
-  border-radius: 2px;
+  border-radius: var(--p7-r);
 }
 .app4 .avatar { border-radius: 50%; }
 
@@ -387,7 +387,7 @@ html, body, .app4 {
   color: var(--p7-text);
 }
 .app4 .client-menu__panel .icon { color: var(--p7-text2); }
-.app4 .client-menu__panel .count-badge { background: var(--p7-ink); color: var(--p7-on-ink); }
+.app4 .client-menu__panel .count-badge { background: var(--p7-fill); color: var(--p7-on-fill); }
 
 @media (min-width: 1700px) {
   .app4 { grid-template-columns: 380px minmax(0, 1fr); }

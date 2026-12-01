@@ -44,23 +44,14 @@ export function HomeSheet({ accounts, waiting, due, today, onAsk, onDraft }: Pro
     <div className="home7-pile">
       {due ? (
         <Paper className="ph__lead" state="draft" data-enter="true">
-          <PaperHead as="h2" title={order} note={t("v7.home.blank")} seed={due.id} />
+          <PaperHead as="h2" title={due.what} note={t("v7.home.blank", { order, date: due.date })} seed={due.id} />
           <PaperAmount className="ph__amount" amount={due.sum} currency={due.currency} />
-          <PaperCells>
-            {due.payee ? (
-              <PaperCell label={t("v7.home.payee")} half size={narrow ? "text" : "name"}>
-                {due.payee}
-              </PaperCell>
-            ) : null}
-            {narrow ? null : (
-              <PaperCell label={t("v7.home.until")} half size="name">
-                <span className="num">{due.date}</span>
-              </PaperCell>
-            )}
-            <PaperCell label={t("v7.home.what")} half={narrow && Boolean(due.payee)}>
-              {narrow ? due.what : due.full}
-            </PaperCell>
-          </PaperCells>
+          {narrow ? null : (
+            <PaperCells>
+              {due.payee ? <PaperCell label={t("v7.home.payee")}>{due.payee}</PaperCell> : null}
+              <PaperCell label={t("v7.home.what")}>{due.full}</PaperCell>
+            </PaperCells>
+          )}
           <PaperStrip className="ph__go" onClick={() => onAsk(due.ask)}>
             {t("v6.due.action")}
           </PaperStrip>

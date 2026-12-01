@@ -74,7 +74,7 @@
 }
 .leaf .button--secondary,
 .leaf .button--text { color: var(--p7-text); }
-.leaf .button--secondary { padding: 0 14px; border: 1.5px solid var(--p7-rule); border-radius: 2px; text-align: center; }
+.leaf .button--secondary { padding: 0 14px; border: 1.5px solid var(--p7-rule); border-radius: var(--p7-r); text-align: center; }
 
 /* ---------- шапка, сумма, графы ---------- */
 .leaf .p7-tick { top: 7px; }
@@ -151,8 +151,8 @@
   width: 100%;
   min-height: var(--p7-strip);
   padding: 8px var(--p7-pad);
-  background: var(--p7-ink);
-  color: var(--p7-on-ink);
+  background: var(--p7-fill);
+  color: var(--p7-on-fill);
   font-size: var(--p7-22);
   line-height: 1.15;
   font-weight: 600;
@@ -160,9 +160,9 @@
   border-radius: 0;
   text-align: center;
 }
-.leaf .button--sign:hover { background: var(--p7-ink-deep); }
+.leaf .button--sign:hover { background: var(--p7-fill-deep); }
 .leaf .button--sign:disabled { background: var(--p7-tint); color: var(--p7-text2); }
-.leaf .button--sign:focus-visible { outline: 3px solid var(--p7-on-ink); outline-offset: -6px; }
+.leaf .button--sign:focus-visible { outline: 3px solid var(--p7-on-fill); outline-offset: -6px; }
 /* черта внутри кнопки: место вашей подписи */
 .leaf .sign-card__actions .button--sign { justify-content: flex-start; text-align: left; }
 .leaf .lf-go { flex: 1; min-width: 24px; align-self: flex-end; margin-bottom: calc((var(--p7-strip) - var(--p7-22)) / 2 - 9px); border-bottom: 2px solid currentColor; opacity: 0.55; }
@@ -176,7 +176,7 @@
 .sign-card > .confirm { display: grid; gap: 6px; padding: 14px var(--p7-pad) 16px; border-top: 1px solid var(--p7-rule); font-size: var(--p7-15); line-height: 1.38; }
 .leaf .confirm__title { font-size: var(--p7-22); line-height: 1.25; font-weight: 600; }
 .leaf .confirm__buttons { display: grid; gap: 8px; margin-top: 8px; }
-.leaf .confirm__buttons .button { min-height: 52px; border-radius: 2px; font-size: var(--p7-17); font-weight: 600; }
+.leaf .confirm__buttons .button { min-height: 52px; border-radius: var(--p7-r); font-size: var(--p7-17); font-weight: 600; }
 .leaf .confirm__buttons .button--primary { background: var(--p7-text); color: var(--p7-paper); }
 .leaf .confirm__buttons .button--secondary { border: 1.5px solid var(--p7-text); }
 
@@ -199,7 +199,7 @@
 .leaf[data-coding] .p7-amount__n { --fs: min(84px, calc((100cqi - 44px) / var(--k))); }
 .leaf .code-entry { display: block; position: relative; }
 .leaf .code-entry .p7-perf { margin: 0 0 2px; }
-.leaf .lf-say { display: flex; align-items: center; gap: 10px; padding: 10px var(--p7-pad) 0; font: italic 400 var(--p7-17) / 1.3 var(--p7-hand); color: var(--p7-text); }
+.leaf .lf-say { display: flex; align-items: center; gap: 10px; padding: 10px var(--p7-pad) 0; font: 600 var(--p7-17) / 1.3 var(--p7-hand); color: var(--p7-text); }
 
 .leaf .lf-codehead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px var(--p7-pad) 0; font-size: var(--p7-15); color: var(--p7-text2); }
 .leaf .code-entry__label { font-size: var(--p7-22); line-height: 1.27; font-weight: 600; color: var(--p7-text); }
@@ -207,7 +207,7 @@
 /* закладка — на полосе: шести местам кода отдана вся ширина листа */
 .leaf .code-entry > .button--sign:has(.p7-flag) { position: relative; justify-content: flex-start; padding-right: 64px; text-align: left; }
 .leaf .code-entry > .button--sign .p7-flag { top: calc(50% - 15px); bottom: auto; background: var(--p7-paper); color: var(--p7-ink); }
-.leaf .code-entry > .button--sign:disabled .p7-flag { background: var(--p7-ink); color: var(--p7-on-ink); }
+.leaf .code-entry > .button--sign:disabled .p7-flag { background: var(--p7-fill); color: var(--p7-on-fill); }
 .leaf .code-cells { display: block; position: relative; }
 .leaf .code-cells__input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 34px; color: transparent; caret-color: transparent; background: none; cursor: text; }
 .leaf .code-cells__row { display: flex; gap: 6px; }
@@ -215,7 +215,7 @@
 .leaf .code-cells__cell { flex: 1 1 0; min-width: 0; height: 56px; border-bottom: 2px solid var(--p7-text); font: 500 34px/52px var(--font-sans); text-align: center; color: var(--p7-ink); }
 .leaf .code-cells__cell:nth-child(4) { margin-left: 8px; }
 .leaf .code-cells__cell[data-next] { border-color: var(--p7-ink); box-shadow: 0 2px 0 var(--p7-ink); }
-.leaf .code-cells:has(.code-cells__input:focus) .code-cells__cell[data-next]::before { content: ""; display: block; width: 2px; height: 30px; margin: 13px auto 0; background: var(--p7-ink); animation: p7-blink 1.1s steps(2, jump-none) infinite; }
+.leaf .code-cells:has(.code-cells__input:focus) .code-cells__cell[data-next]::before { content: ""; display: block; width: 2px; height: 30px; margin: 13px auto 0; background: var(--p7-fill); animation: p7-blink 1.1s steps(2, jump-none) infinite; }
 .leaf .code-cells[data-invalid] .code-cells__cell { border-color: var(--p7-red); }
 .leaf .code-entry > .notice { margin: -4px 0 10px; }
 .leaf .lf-say + .notice { margin-top: 10px; }
@@ -263,9 +263,9 @@
 .leaf .stop { display: grid; grid-template-columns: 22px 1fr; min-height: 30px; position: relative; }
 .leaf .stop__dot { width: 11px; height: 11px; margin-top: 5px; border-radius: 50%; border: 2px solid var(--p7-text2); background: var(--p7-paper); z-index: 1; }
 .leaf .stop:not(:last-child)::before { content: ""; position: absolute; left: 5px; top: 12px; bottom: -6px; border-left: 1.5px solid var(--p7-rule); }
-.leaf .stop[data-path="done"] .stop__dot { background: var(--p7-ink); border-color: var(--p7-ink); }
+.leaf .stop[data-path="done"] .stop__dot { background: var(--p7-fill); border-color: var(--p7-ink); }
 .leaf .stop[data-path="executed"] .stop__dot { background: var(--p7-ok); border-color: var(--p7-ok); }
-.leaf .stop[data-path="rejected"] .stop__dot { background: var(--p7-red); border-color: var(--p7-red); }
+.leaf .stop[data-path="rejected"] .stop__dot { background: var(--p7-red-fill); border-color: var(--p7-red); }
 .leaf .stop__body { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; padding-bottom: 6px; font-size: var(--p7-15); }
 .leaf .stop__time,
 .leaf .stop__brief,
@@ -274,7 +274,7 @@
 .leaf .doc-path__bank-note { font-size: var(--p7-15); color: var(--p7-text2); }
 
 /* ---------- отменённый документ в разговоре — строкой ---------- */
-.sign-card--gone.leaf { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 10px var(--p7-pad); background: var(--p7-paper); color: var(--p7-text2); border-radius: 2px; font-size: var(--p7-15); }
+.sign-card--gone.leaf { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 10px var(--p7-pad); background: var(--p7-paper); color: var(--p7-text2); border-radius: var(--p7-r); font-size: var(--p7-15); }
 .sign-card--gone.leaf a { color: var(--p7-text); text-underline-offset: 3px; }
 .sign-card--gone.leaf .button { min-height: 44px; color: var(--p7-text); font-size: var(--p7-15); }
 
@@ -307,12 +307,12 @@
   display: flex;
   flex-direction: column;
   padding: 18px var(--p7-edge) 10px;
-  background: var(--p7-red);
-  color: var(--p7-on-ink);
-  border-radius: 2px;
+  background: var(--p7-red-fill);
+  color: var(--p7-on-fill);
+  border-radius: var(--p7-r);
 }
 .fraud-stop__say { padding: 0 8px 16px; }
-.fraud-stop .fraud-stop__who { display: flex; align-items: center; gap: 10px; font: italic 400 var(--p7-22) / 1.25 var(--p7-hand); }
+.fraud-stop .fraud-stop__who { display: flex; align-items: center; gap: 10px; font: 600 var(--p7-22) / 1.25 var(--p7-hand); }
 .fraud-stop .fraud-stop__order { margin: 6px 0 10px -2px; font-size: min(68px, 17.2cqi); line-height: 0.96; font-weight: 600; letter-spacing: -0.04em; text-wrap: balance; }
 .fraud-stop .fraud-stop__title { font-size: var(--p7-17); line-height: 1.35; font-weight: 600; }
 .fraud-stop .fraud-stop__lead { font-size: var(--p7-17); line-height: 1.35; text-wrap: pretty; }
@@ -333,8 +333,8 @@
 .fraud-stop .p7-stop b { font-size: 19px; }
 .fraud-stop .fraud-stop__actions { display: grid; gap: 8px; margin: 0 0 16px; }
 .fraud-stop .fraud-stop__question .fraud-stop__actions { margin-top: 14px; }
-.fraud-stop .fraud-stop__actions .button { min-height: 54px; border-radius: 2px; font-weight: 500; text-align: center; box-shadow: inset 0 0 0 1.5px var(--p7-on-ink); color: var(--p7-on-ink); }
-.fraud-stop .fraud-stop__actions .button--primary { min-height: 60px; background: var(--p7-on-ink); color: var(--p7-red); font-size: var(--p7-22); font-weight: 600; letter-spacing: -0.01em; box-shadow: none; }
+.fraud-stop .fraud-stop__actions .button { min-height: 54px; border-radius: var(--p7-r); font-weight: 500; text-align: center; box-shadow: inset 0 0 0 1.5px var(--p7-on-fill); color: var(--p7-on-fill); }
+.fraud-stop .fraud-stop__actions .button--primary { min-height: 60px; background: var(--p7-on-fill); color: var(--p7-red); font-size: var(--p7-22); font-weight: 600; letter-spacing: -0.01em; box-shadow: none; }
 .fraud-stop .fraud-stop__continue { align-self: center; min-height: 44px; margin-top: 8px; padding: 0 16px; font-size: var(--p7-15); font-weight: 400; color: var(--p7-pale); }
 .fraud-stop .fraud-stop__info { padding: 16px 8px 0; }
 .fraud-stop .fraud-stop__title + .fraud-stop__advice { margin-top: 2px; }
@@ -342,8 +342,8 @@
 .fraud-stop .fraud-stop__question-text { font-size: var(--p7-22); line-height: 1.25; font-weight: 600; }
 .fraud-stop .fraud-stop__more { margin-top: 4px; padding: 0 8px; font-size: var(--p7-13); line-height: 1.4; color: var(--p7-pale); }
 .fraud-stop .fraud-stop__more summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; list-style: none; text-decoration: underline; text-underline-offset: 3px; }
-.sign-card > .confirm { background: var(--p7-paper); color: var(--p7-text); border: 0; margin: 0; font-family: var(--font-sans); box-shadow: 0 0 0 var(--p7-edge) var(--p7-red); }
-.leaf[data-stop-first] { background: var(--p7-red); }
+.sign-card > .confirm { background: var(--p7-paper); color: var(--p7-text); border: 0; margin: 0; font-family: var(--font-sans); }
+.leaf[data-stop-first] { background: var(--p7-red-fill); }
 .leaf[data-stop-first][data-confirm] { padding-bottom: 12px; }
 .leaf[data-stop-first] > .confirm { box-shadow: none; margin: 0 var(--p7-edge); }
 
@@ -363,21 +363,8 @@
   .fraud-stop .fraud-stop__doc { padding: 18px var(--p7-pad) 20px; }
 }
 
-/* «стоп» — последний ответ в разговоре: красный весь стол, а не карточка в ленте */
-:root[data-theme]:has(.conv > .turn:last-of-type .sign-card[data-stop-first]),
-:root[data-theme]:has(.page4__card .sign-card[data-stop-first]) {
-  --p7-desk: var(--p7-red);
-  --p7-on: var(--p7-on-ink);
-  --p7-on2: var(--p7-pale);
-  --p7-field: color-mix(in srgb, var(--p7-red) 78%, var(--p7-text));
-  --p7-desk-rule: color-mix(in srgb, var(--p7-red) 60%, var(--p7-pale));
-  --p7-field-edge: color-mix(in srgb, var(--p7-red) 45%, var(--p7-pale));
-  --p7-ink-on-desk: color-mix(in srgb, var(--p7-red) 62%, var(--p7-text));
-  --p7-accent-text: var(--p7-on-ink);
-}
-
 /* окно «телефон»: другая вещь — другой лист; в потоке, ничего не закрывает */
-.app4 > .phone { border-radius: 2px; }
+.app4 > .phone { border-radius: var(--p7-r); }
 @media (min-width: 1024px) {
   /* «телефон» — над полем помощника, по правому краю полей */
   .app4 > .phone,
@@ -438,17 +425,17 @@
 }
 .signq .p7-row { cursor: pointer; }
 .signq .rows4,
-.signq .held4 ul { list-style: none; margin: 0; padding: 0; box-shadow: var(--p7-shadow); background: var(--p7-paper); border-radius: 2px; }
+.signq .held4 ul { list-style: none; margin: 0; padding: 0; box-shadow: var(--p7-shadow); background: var(--p7-paper); border-radius: var(--p7-r); }
 .signq .rows4 li + li { border-top: 1px solid var(--p7-rule); }
 .signq .p7-row[aria-current] { box-shadow: inset 4px 0 0 var(--p7-ink); }
 .signq .p7-row:focus-visible { outline: 2px solid var(--p7-ink); outline-offset: -4px; }
 .signq .held4__title { margin: 0 0 8px; font: 500 var(--p7-15) / 1.3 var(--font-sans); color: var(--p7-on2); }
 .signq .hold-mark { padding: 0; margin: 0; background: none; border: 0; font: inherit; font-weight: 600; color: var(--p7-red); }
-.signq .count-badge { border-radius: 2px; }
+.signq .count-badge { border-radius: var(--p7-r); }
 /* «Если подписать все: на счёте останется …» — строкой над стопкой */
 .signq > .empty4__sub { margin: 0; padding: 0 8px; max-width: none; font: 400 var(--p7-15) / 1.4 var(--font-sans); color: var(--p7-on2); text-align: left; }
 .signq > .empty4__sub[data-tone="warn"] { font-weight: 600; color: var(--p7-on); }
-.signq .page4__card > .button { margin-top: 12px; border-radius: 2px; }
+.signq .page4__card > .button { margin-top: 12px; border-radius: var(--p7-r); }
 @media (min-width: 1024px) {
   /* края и поле помощника — как на главной и в разделах: лист слева, стопка и поле на полях справа */
   .app4:has(.signq) .app4__scroll { scrollbar-gutter: auto; }
@@ -478,9 +465,9 @@
 
 /* ---------- паспорт: тот же лист, под ним — приложение с разбором ---------- */
 @media screen {
-  .passport .card { padding: 0; border: 0; border-radius: 2px; background: var(--p7-paper); color: var(--p7-text); box-shadow: var(--p7-shadow); overflow: hidden; }
-  .passport__payment .passport__top { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 12px var(--p7-pad); background: var(--p7-ink); color: var(--p7-on-ink); }
-  .passport__payment .passport__top .card__title { margin: 0; padding: 0; font: 600 var(--p7-17) / 1.3 var(--font-sans); color: var(--p7-on-ink); }
+  .passport .card { padding: 0; border: 0; border-radius: var(--p7-r); background: var(--p7-paper); color: var(--p7-text); box-shadow: var(--p7-shadow); overflow: hidden; }
+  .passport__payment .passport__top { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 12px var(--p7-pad); background: var(--p7-fill); color: var(--p7-on-fill); }
+  .passport__payment .passport__top .card__title { margin: 0; padding: 0; font: 600 var(--p7-17) / 1.3 var(--font-sans); color: var(--p7-on-fill); }
   .passport__payment .stamp { position: relative; padding: 4px 12px 5px; border-color: var(--p7-ink); border-radius: 0; background: var(--p7-paper); color: var(--p7-ink); }
   .passport__payment .passport__sum { margin: 0; padding: 18px var(--p7-pad) 14px; font-size: clamp(44px, 15vw, 84px); line-height: 1; font-weight: 600; letter-spacing: -0.04em; color: var(--p7-text); }
   .passport__payment .passport__sum .big-money { font: inherit; letter-spacing: inherit; }
@@ -551,7 +538,7 @@
 /* окно «телефон» на компьютере: сбоку, тем же материалом, что поле ввода */
 @media (min-width: 1024px) {
   .app4 > .phone { background: var(--p7-field); color: var(--p7-on); border: 1px solid var(--p7-desk-rule); box-shadow: var(--p7-shadow); }
-  .app4 > .phone .phone__head { background: none; color: var(--p7-on); border-radius: 2px; }
+  .app4 > .phone .phone__head { background: none; color: var(--p7-on); border-radius: var(--p7-r); }
   .app4 > .phone .phone__message { background: none; border: 0; border-top: 1px solid var(--p7-desk-rule); border-radius: 0; padding: 12px 0 0; color: var(--p7-on); }
   .app4 > .phone :is(.phone__sender, .phone__hint, .phone__time) { color: var(--p7-on2); }
   .app4 > .phone .phone__code { color: var(--p7-accent-text); }
@@ -580,17 +567,17 @@
 /* телефон: до полосы «Подписать» — пять строк. Чернильная шапка несёт и число, и имя бланка; графы — подпись слева,
    значение справа; остальное — под полосой на том же листе. */
 @media (max-width: 1023px) {
-  .leaf .lf-band { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 12px; padding: 12px var(--p7-pad); background: var(--p7-ink); border-radius: 2px 2px 0 0; }
+  .leaf .lf-band { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 12px; padding: 12px var(--p7-pad); background: var(--p7-fill); border-radius: var(--p7-r) var(--p7-r) 0 0; }
   .leaf .lf-band .p7-amount { padding: 0; container-type: normal; }
   .leaf .lf-band .p7-amount .p7-label { display: none; }
-  .leaf .lf-band .p7-amount__n { --fs: min(60px, 15.5cqi); color: var(--p7-on-ink); }
+  .leaf .lf-band .p7-amount__n { --fs: min(60px, 15.5cqi); color: var(--p7-on-fill); }
   .leaf .lf-band .p7-amount[data-step="1"] .p7-amount__n { --fs: min(54px, 13.8cqi); }
-  .leaf .lf-band .p7-amount__c { margin-left: 3px; font-size: var(--p7-13); color: var(--p7-on-ink2); }
-  .leaf .lf-band .lf-calm { padding: 0; color: var(--p7-on-ink); }
+  .leaf .lf-band .p7-amount__c { margin-left: 3px; font-size: var(--p7-13); color: var(--p7-on-fill2); }
+  .leaf .lf-band .lf-calm { padding: 0; color: var(--p7-on-fill); }
   .leaf .lf-band .p7-head { display: block; max-width: 106px; padding: 0; overflow: visible; background: none; text-align: right; }
   .leaf .lf-band .p7-net { display: none; }
-  .leaf .lf-band .p7-head__title { font-size: var(--p7-13); line-height: 1.25; font-weight: 600; color: var(--p7-on-ink); }
-  .leaf .lf-band .p7-head__sub { font-size: var(--p7-13); line-height: 1.3; color: var(--p7-on-ink2); }
+  .leaf .lf-band .p7-head__title { font-size: var(--p7-13); line-height: 1.25; font-weight: 600; color: var(--p7-on-fill); }
+  .leaf .lf-band .p7-head__sub { font-size: var(--p7-13); line-height: 1.3; color: var(--p7-on-fill2); }
   .leaf .lf-band .p7-head__sub [data-part="date"],
   .leaf .lf-band .p7-head__sub [data-part="dash"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   /* длинная сумма — во всю ширину, имя бланка строкой под ней; документ без денег — имя первой строкой */
@@ -680,7 +667,7 @@
 
 /* «Изменить» и «Отменить»: две кнопки, отмена узнаваема — крестик и своя рамка */
 .leaf .sign-card__actions .sign-card__secondary { gap: 12px; padding: 10px var(--p7-pad) 12px; }
-.leaf .sign-card__actions .sign-card__secondary .button { flex: 1 1 0; justify-content: center; min-height: 44px; padding: 0 12px; border: 1.5px solid var(--p7-rule); border-radius: 2px; text-align: center; }
+.leaf .sign-card__actions .sign-card__secondary .button { flex: 1 1 0; justify-content: center; min-height: 44px; padding: 0 12px; border: 1.5px solid var(--p7-rule); border-radius: var(--p7-r); text-align: center; }
 .leaf .sign-card__actions .sign-card__secondary .button:only-child { flex: 0 1 auto; margin-left: auto; }
 .leaf .sign-card__actions .sign-card__secondary .button--danger { border-color: var(--p7-text2); }
 .leaf .sign-card__actions .sign-card__secondary .button--danger svg { width: 14px; height: 14px; }
@@ -698,7 +685,7 @@
 .fraud-stop .fraud-stop__todo { margin: 0; }
 .fraud-stop .fraud-stop__todo .fraud-stop__order { display: block; }
 .fraud-stop .fraud-stop__call { display: block; font-size: var(--p7-22); line-height: 1.22; font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }
-.fraud-stop .fraud-stop__actions .button--secondary { border: 0; color: var(--p7-on-ink); font-weight: 600; } /* рамка одна — внутренняя */
+.fraud-stop .fraud-stop__actions .button--secondary { border: 0; color: var(--p7-on-fill); font-weight: 600; } /* рамка одна — внутренняя */
 .fraud-stop .fraud-stop__from { display: block; margin-top: 2px; font-size: var(--p7-15); color: var(--p7-text2); }
 .fraud-stop .fraud-stop__signals li { padding-left: 1.5em; text-wrap: pretty; }
 .fraud-stop .fraud-stop__title + .fraud-stop__lead { margin-top: 2px; font-size: var(--p7-15); }
@@ -713,13 +700,13 @@
   .leaf .lf-band .p7-head__title { text-wrap: balance; }
   .leaf .lf-band .p7-head__title,
   .leaf .lf-band .p7-head__sub { font-size: 0.78125rem; line-height: 1.24; }
-  .leaf .lf-band .lf-bandrow { display: block; white-space: nowrap; color: var(--p7-on-ink2); }
+  .leaf .lf-band .lf-bandrow { display: block; white-space: nowrap; color: var(--p7-on-fill2); }
   .leaf .lf-band [data-part="note"]:not([data-only]) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .leaf .sign-card__prepared > .fields > .p7-cell { grid-template-columns: 70px minmax(0, 1fr); gap: 0 8px; }
   .leaf .sign-card__prepared > .fields > .fields__row--main dd { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; font-size: 1rem; padding-right: 20px; }
   .leaf .sign-card__prepared > .fields > .fields__row--main .sign-card__acc { display: inline; margin: 0; white-space: nowrap; }
   .leaf .sign-card__prepared .p7-tick { right: 13px; width: 15px; height: 13px; top: 11px; }
-  .leaf .sign-card__actions .button--sign { width: calc(100% - 2 * var(--p7-pad)); margin: 10px var(--p7-pad) 4px; padding-left: 14px; padding-right: 62px; border-radius: 2px; }
+  .leaf .sign-card__actions .button--sign { width: calc(100% - 2 * var(--p7-pad)); margin: 10px var(--p7-pad) 4px; padding-left: 14px; padding-right: 62px; border-radius: var(--p7-r); }
   .leaf .sign-card__actions .button--sign .p7-flag { right: -24px; }
   .leaf .sign-card__prepared > .fields > .p7-cell:last-child { border-bottom: 1px solid var(--p7-rule); }
   .leaf[data-coding] .sign-card__prepared > .fields > .p7-cell:last-child { border-bottom: 0; }
@@ -771,10 +758,6 @@
 
 /* на красном столе: ни тёмных пятен тени, ни синей башни */
 :root[data-theme]:has(.conv > .turn:last-of-type .sign-card[data-stop-first]) .p7-paperlink__leaf { box-shadow: none; filter: none; }
-:root[data-theme]:has(.conv > .turn:last-of-type .sign-card[data-stop-first]) .bank-switch__button :is(img, svg:first-child, .art4, .art, .bank-mark) { filter: brightness(0) invert(1); }
-.bank-switch__plain { display: none; flex: none; }
-:root[data-theme]:has(.conv > .turn:last-of-type .sign-card[data-stop-first]) .bank-switch__button .brama-mark { display: none; }
-:root[data-theme]:has(.conv > .turn:last-of-type .sign-card[data-stop-first]) .bank-switch__button .bank-switch__plain { display: block; color: var(--p7-on); }
 
 @media (max-width: 1023px) {
   .leaf .sign-card__actions .sign-card__secondary .button { flex: 1 1 auto; white-space: nowrap; gap: 8px; }

@@ -23,15 +23,16 @@ import "./styles/v6-second.css";
 import "./styles/phone.css";
 import "./styles/phone-second.css";
 // Вид v7 «Лист»: последним — сильнее прошлых кругов (src/v7/README.md)
-import "@fontsource/ibm-plex-sans/400.css";
-import "@fontsource/ibm-plex-sans/500.css";
-import "@fontsource/ibm-plex-sans/600.css";
-import "@fontsource-variable/literata/opsz-italic.css";
+
+
+
+
 import "./v7/tokens.css";
 import "./v7/paper.css";
 import "./v7/shell.css";
 import "./v7/bank.css";
 import "./v7/home.css";
+import "./v8/v8.css";
 import { App } from "./App";
 import { createApi } from "./api";
 import { bankName } from "./bankChoice";
