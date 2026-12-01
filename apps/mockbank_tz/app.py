@@ -11,7 +11,9 @@
 - `/internal/v1/phone/messages` — «телефон» клиента: туда приходит код;
 - `/internal/v1/clients/{id}/documents/{documentId}/hold` — пауза «похоже на обман»: до её конца банк не выдаёт код
   и не принимает подпись;
-- `/_service/…` — сброс, переключатели сбоев и список запросов; только по служебному ключу.
+- `/internal/v1/faults` — учебные сбои «500 / пусто / долго» на каждый из семи запросов: включает сам клиент на экране,
+  действуют только на его запросы и сами выключаются через десять минут;
+- `/_service/…` — сброс, общие переключатели сбоев и список запросов; только по служебному ключу.
 
 Границу подписи держит пропуск: `…/sign` принимает только пропуск подписи, которого у помощника нет.
 """
@@ -169,9 +171,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
             raise ApiError(400, "Тело запроса — объект JSON")
         return body
 
-    async def fault(endpoint: str) -> bool:
+    async def fault(endpoint: str, client_id: int | None = None) -> bool:
         """Сбой, включённый для показа: 500, пустой ответ или задержка. Возвращает «ответить пусто»."""
-        found = bank.take_fault(endpoint)
+        found = bank.take_fault(endpoint, client_id)
         if found is None:
             return False
         if found["mode"] == "500":
@@ -189,7 +191,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         claims = who(request, "read")
         cid = _int(client_id, "id")
         same_client(claims, cid)
-        empty = await fault("client")
+        empty = await fault("client", cid)
         found = dict(bank.client(cid))
         if empty:
             found["accounts"] = []
@@ -198,7 +200,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
     @app.get(API + "/accounts/{account}/balance")
     async def get_balance(account: str, request: Request) -> Response:
         claims = who(request, "read")
-        if await fault("balance"):
+        if await fault("balance", int(claims["sub"])):
             raise ApiError(404, f"Счет {account} не найден", "ACCOUNT_NOT_FOUND")
         return JSONResponse(bank.balance(int(claims["sub"]), account))
 
@@ -207,7 +209,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         claims = who(request, "read")
         cid = _int(client_id, "id")
         same_client(claims, cid)
-        if await fault("counterparties"):
+        if await fault("counterparties", cid):
             return JSONResponse([])
         q = request.query_params
         return JSONResponse(bank.counterparties(cid, q.get("unp"), q.get("name")))
@@ -225,7 +227,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         status_id = _int(q["statusId"], "statusId") if q.get("statusId") else None
         date_from, date_to = _day(q.get("dateFrom"), "dateFrom"), _day(q.get("dateTo"), "dateTo")
         favorite = _flag(q.get("isFavorite"), "isFavorite")
-        if await fault("documents"):
+        if await fault("documents", cid):
             return JSONResponse([])
         rows = bank.list_documents(cid, doc_type=q.get("docType"), status_id=status_id, date_from=date_from,
                                    date_to=date_to, favorite=favorite, limit=limit, offset=offset)  # fmt: skip
@@ -238,7 +240,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         key = key_of(request)
         same_client(claims, cid)
         body = await body_of(request)
-        await fault("create")
+        await fault("create", cid)
         doc_id = bank.create(cid, int(claims.get("uid") or 0), body, key)
         return JSONResponse(
             {"id": doc_id}, status_code=201, headers={"Location": f"{API}/clients/{cid}/documents/{doc_id}"}
@@ -250,7 +252,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         cid, did = _int(client_id, "id"), _int(document_id, "documentId")
         same_client(claims, cid)
         body = await body_of(request)
-        await fault("fill")
+        await fault("fill", cid)
         return JSONResponse(bank.fill(cid, did, body))
 
     @app.post(API + "/clients/{client_id}/documents/{document_id}/sign")
@@ -260,7 +262,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         key = key_of(request)
         same_client(claims, cid)
         body = await body_of(request)
-        await fault("sign")
+        await fault("sign", cid)
         return JSONResponse(bank.sign(cid, int(claims.get("uid") or 0), did, body, key))
 
     # --- внутреннее: вход, код подписи, «телефон» -------------------------------------------------------------------
@@ -307,6 +309,20 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         if not isinstance(signals, list) or not signals:
             raise ApiError(400, "Поле signals обязательно: список признаков")
         return JSONResponse(bank.hold(cid, did, signals))
+
+    @app.get(INTERNAL + "/faults")
+    async def own_faults(request: Request) -> Response:
+        """Учебные сбои этого клиента — для переключателей на экране приложения («500 / пусто / долго»)."""
+        claims = who(request, "read")
+        return JSONResponse({"endpoints": list(ENDPOINTS), "modes": list(FAULT_MODES),
+                             "faults": bank.client_faults(int(claims["sub"]))})  # fmt: skip
+
+    @app.put(INTERNAL + "/faults/{endpoint}")
+    async def set_own_fault(endpoint: str, request: Request) -> Response:
+        """Включить или выключить сбой для своего клиента. Чужому не мешает; сам выключается через десять минут."""
+        claims = who(request, "read")
+        bank.set_client_fault(int(claims["sub"]), endpoint, (await body_of(request)).get("mode"))
+        return JSONResponse({"faults": bank.client_faults(int(claims["sub"]))})
 
     @app.get(INTERNAL + "/actions")
     async def actions(request: Request) -> Response:

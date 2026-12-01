@@ -82,6 +82,8 @@ SERVICE_TYPES = ("MOBILE_CLIENT", "INTERNET_CLIENT")
 SIGN_TYPES = ("OTP_SMS", "GOS_ECP")
 ENDPOINTS = ("client", "balance", "counterparties", "documents", "create", "fill", "sign")
 FAULT_MODES = ("500", "empty", "slow")
+CLIENT_FAULT_TTL = timedelta(minutes=10)  # сбой, включённый на экране, сам выключается
+CLIENT_SLOW_S = 8.0  # «долго»: дольше, чем помощник ждёт чтение (5 секунд), — он честно скажет «банк не ответил»
 OTP_ATTEMPTS = 3
 
 
@@ -180,6 +182,7 @@ class TzBank:
         self.accepted_at: dict[int, datetime] = {}
         self.codes: dict[int, dict[str, Any]] = {}
         self.holds: dict[int, dict[str, Any]] = {}  # документ → пауза «похоже на обман»
+        self.own_faults: dict[int, dict[str, dict[str, Any]]] = {}  # клиент → точка → сбой, включённый на экране
         self.phone: dict[int, list[dict[str, Any]]] = {}
         self.faults.clear()
         self.requests.clear()
@@ -491,8 +494,31 @@ class TzBank:
             raise ApiError(400, f"Нет такого сбоя: {mode}")
         self.faults[endpoint] = {"mode": mode, "left": count, "seconds": seconds}
 
-    def take_fault(self, endpoint: str) -> dict[str, Any] | None:
-        """Сбой для этого запроса, если он включён. Сбой «на N запросов» сам выключается."""
+    # Сбои, которые человек включил сам на экране приложения: действуют только на запросы его клиента и сами
+    # выключаются через `CLIENT_FAULT_TTL` — на сайте клиент общий, забытый сбой не должен мешать следующему.
+    def client_faults(self, client_id: int) -> dict[str, dict[str, Any]]:
+        mine = self.own_faults.get(client_id, {})
+        for endpoint in [e for e, f in mine.items() if self.now() >= f["until"]]:
+            del mine[endpoint]
+        return {
+            e: {"mode": f["mode"], "seconds": f["seconds"], "until": f["until"].isoformat()} for e, f in mine.items()
+        }
+
+    def set_client_fault(self, client_id: int, endpoint: str, mode: str | None) -> None:
+        if endpoint not in ENDPOINTS:
+            raise ApiError(400, f"Нет такой точки: {endpoint}")
+        mine = self.own_faults.setdefault(client_id, {})
+        if mode in (None, "", "off"):
+            mine.pop(endpoint, None)
+            return
+        if mode not in FAULT_MODES:
+            raise ApiError(400, f"Нет такого сбоя: {mode}")
+        mine[endpoint] = {"mode": mode, "left": None, "seconds": CLIENT_SLOW_S, "until": self.now() + CLIENT_FAULT_TTL}
+
+    def take_fault(self, endpoint: str, client_id: int | None = None) -> dict[str, Any] | None:
+        """Сбой для этого запроса, если он включён: свой у клиента или общий. Сбой «на N запросов» сам выключается."""
+        if client_id is not None and endpoint in self.client_faults(client_id):
+            return dict(self.own_faults[client_id][endpoint])
         found = self.faults.get(endpoint)
         if found is None:
             return None

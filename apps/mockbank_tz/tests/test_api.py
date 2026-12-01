@@ -256,3 +256,26 @@ def test_faults_for_the_jury_and_request_log(bank):
     assert log[-1]["status"] == 502 and log[-1]["path"].endswith("/balance")
     assert bank.http.post("/_service/reset", headers=svc).json()["clients"] == 10
     assert bank.get(f"/accounts/{ACC_1}/balance").status_code == 200
+
+
+def test_client_switches_faults_for_himself_only(bank):
+    """Переключатели сбоев на экране приложения: сбой действует на запросы этого клиента, соседу не мешает, служебного
+    ключа не требует и сам выключается через десять минут."""
+    me, other = bank.head(), bank.head(2000000021)
+    assert bank.http.get("/internal/v1/faults", headers=me).json()["faults"] == {}
+    on = bank.http.put("/internal/v1/faults/documents", json={"mode": "500"}, headers=me)
+    assert on.status_code == 200 and on.json()["faults"]["documents"]["mode"] == "500"
+    assert bank.http.get(f"/api/v1/clients/{MAIN}/documents", headers=me).status_code == 500
+    assert bank.http.get("/api/v1/clients/2000000021/documents", headers=other).status_code == 200
+    assert bank.http.get("/internal/v1/faults", headers=other).json()["faults"] == {}
+    bank.http.put("/internal/v1/faults/documents", json={"mode": "empty"}, headers=me)
+    assert bank.http.get(f"/api/v1/clients/{MAIN}/documents", headers=me).json() == []
+    assert bank.http.put("/internal/v1/faults/nothing", json={"mode": "500"}, headers=me).status_code == 400
+    assert bank.http.put("/internal/v1/faults/documents", json={"mode": "boom"}, headers=me).status_code == 400
+    bank.clock.advance(minutes=11)
+    assert bank.http.get("/internal/v1/faults", headers=bank.head()).json()["faults"] == {}
+    assert bank.http.get(f"/api/v1/clients/{MAIN}/documents", headers=bank.head()).status_code == 200
+    bank.http.put("/internal/v1/faults/balance", json={"mode": "500"}, headers=bank.head())
+    bank.http.put("/internal/v1/faults/balance", json={"mode": "off"}, headers=bank.head())
+    assert bank.http.get("/internal/v1/faults", headers=bank.head()).json()["faults"] == {}
+

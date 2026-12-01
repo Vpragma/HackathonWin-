@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 const MAIN = "Васин";
 const SHOTS = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "../../../../work/screens/tz-app");
-const SCREENS = ["/tz", "/tz/documents", "/tz/create", "/tz/products", "/tz/info", "/tz/profile", "/tz/actions", "/tz/accounts", "/tz/bank", "/tz/bank-day", "/tz/about"];
+const SCREENS = ["/tz", "/tz/documents", "/tz/create", "/tz/products", "/tz/info", "/tz/profile", "/tz/actions", "/tz/accounts", "/tz/bank", "/tz/bank-day", "/tz/about", "/tz/check", "/tz/faults"];
 
 // Банк один на весь прогон: перед каждой проверкой он возвращается к данным организаторов (служебная точка, по ключу).
 const BANK = `http://127.0.0.1:${Number(process.env.HW_PORT_BASE ?? 8230) + 4}`;

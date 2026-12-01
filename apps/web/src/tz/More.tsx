@@ -78,6 +78,13 @@ export function Info() {
       ],
     ],
     [
+      "Для проверки",
+      [
+        ["Проверка по ТЗ", "check", "/tz/check"],
+        ["Сбои банка", "bolt", "/tz/faults"],
+      ],
+    ],
+    [
       "Обратная связь",
       [
         ["Написать в чат", "chat", "chat"],
@@ -118,9 +125,9 @@ export function Info() {
           <Icon name="exit" size={20} />
         </button>
       </header>
-      <button type="button" className="tz-banner" onClick={() => tz.stub("Обучение в прототипе не подключено.")}>
-        <strong>Обучение</strong>
-        <span>Узнайте все возможности приложения</span>
+      <button type="button" className="tz-banner" onClick={() => navigate("/tz/check")}>
+        <strong>Проверка по ТЗ</strong>
+        <span>Все сценарии оценки — по одной фразе на каждый</span>
       </button>
       {groups.map(([title, links]) => (
         <section key={title} className="tz-card tz-menu">

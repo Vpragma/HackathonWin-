@@ -101,7 +101,9 @@ class Guests:
                 return "GUEST_DAY", {"limit": str(s.guest_messages)}
             now = self._mono()
             # кнопку под ответом нажимают сразу: для неё пауза короткая, дневной предел — общий
-            if now - row.last_at < (min(s.guest_gap_s, PRESS_GAP_S) if pressed else s.guest_gap_s):
+            # в банке из ТЗ фразы шлют кнопками («Почему ты так решил?», строки «Проверки по ТЗ»): пауза — как у нажатия
+            quick = pressed or not is_guest(ident.client_id)
+            if now - row.last_at < (min(s.guest_gap_s, PRESS_GAP_S) if quick else s.guest_gap_s):
                 return "GUEST_RATE", {}
             row.messages += 1
             row.last_at = now

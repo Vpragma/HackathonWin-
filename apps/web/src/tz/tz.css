@@ -1733,6 +1733,96 @@
   font-weight: 500;
 }
 
+/* --- проверка по ТЗ и учебные сбои --- */
+.tz-faultstrip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% - 24px);
+  min-height: 40px;
+  margin: 6px 12px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: var(--tz-c61);
+  color: var(--tz-red);
+  font-size: 12px;
+  text-align: left;
+}
+.tz-faultstrip span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tz-faultstrip em {
+  flex: none;
+  font-style: normal;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.tz-note {
+  margin-bottom: 8px;
+  padding: 12px 14px;
+  color: var(--tz-muted);
+  font-size: 13px;
+}
+.tz-note p + p {
+  margin-top: 6px;
+}
+.tz-note strong {
+  color: var(--tz-ink);
+  font-weight: 600;
+}
+.tz-fault {
+  margin-bottom: 8px;
+  padding: 12px 14px;
+}
+.tz-fault h2 {
+  font-size: 15px;
+  font-weight: 500;
+}
+.tz-fault p {
+  margin: 2px 0 10px;
+  color: var(--tz-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.tz-checkgroup {
+  margin-bottom: 4px;
+}
+.tz-checkrow {
+  margin-bottom: 8px;
+  padding: 12px 14px;
+}
+.tz-checkrow h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 500;
+}
+.tz-checkrow h3 span {
+  flex: none;
+  min-width: 22px;
+  color: var(--tz-teal);
+  font-size: 13px;
+  font-weight: 600;
+}
+.tz-checkrow p {
+  margin: 4px 0 0 30px;
+  color: var(--tz-muted);
+  font-size: 13px;
+}
+.tz-checkrow__who {
+  color: var(--tz-ink) !important;
+}
+.tz-checkrow .tz-chip,
+.tz-checkrow .tz-second {
+  margin: 10px 0 0 30px;
+  width: calc(100% - 30px);
+}
+
 @media print {
   .tz-nav,
   .tz-fab,

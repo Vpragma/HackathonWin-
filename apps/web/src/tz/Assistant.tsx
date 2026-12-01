@@ -9,6 +9,7 @@ import { attachProblem, fileSize } from "../chat/Attachment";
 import { t } from "../texts";
 import { useVoice } from "../voice/useVoice";
 import { bank, type Doc, statusKind } from "./api";
+import { FaultStrip } from "./Check";
 import { SignSheet } from "./Documents";
 import { useTz } from "./TzApp";
 import { Icon } from "./ui";
@@ -259,6 +260,7 @@ export function Assistant({ hidden, onClose, say }: Props) {
           </button>
         </div>
       </header>
+      <FaultStrip />
       <div className="tz-chat__list">
         {items.length === 0 ? (
           <div className="tz-chat__hello">

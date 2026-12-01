@@ -3,8 +3,9 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
 
-import { A, attr, bank, BankError, type Client, type ClientRow, type Counterparty, type Doc, isCleared, loadSession, saveSession, type Session } from "./api";
+import { A, attr, bank, BankError, type Client, type ClientRow, type Counterparty, type Doc, type FaultMode, type Faults, isCleared, loadSession, saveSession, type Session } from "./api";
 import { Assistant } from "./Assistant";
+import { CheckList, Faults as FaultsPage, FaultStrip } from "./Check";
 import { CreateList, PaymentForm } from "./Create";
 import { DocumentCard, Documents } from "./Documents";
 import { AccountSettings, Home, Requisites, Statement } from "./Home";
@@ -38,6 +39,9 @@ type Tz = {
   openChat: (say?: string) => void;
   prefs: Prefs;
   savePrefs: (prefs: Prefs) => void;
+  /** Учебные сбои, включённые на экране «Сбои банка». */
+  faults: Faults;
+  setFault: (endpoint: string, mode: FaultMode | "off") => Promise<void>;
 };
 
 const Ctx = createContext<Tz | null>(null);
@@ -150,7 +154,10 @@ function Shell({ children, chat = false }: { children: ReactNode; chat?: boolean
   const tz = useTz();
   return (
     <div className="tz-screen">
-      <div className="tz-scroll">{children}</div>
+      <div className="tz-scroll">
+        <FaultStrip />
+        {children}
+      </div>
       {chat ? (
         <button type="button" className="tz-fab" onClick={() => tz.openChat()} aria-label="Чат с помощником">
           <Icon name="chat" size={24} />
@@ -197,6 +204,7 @@ export default function TzApp() {
   const [chatUsed, setChatUsed] = useState(false); // окно открывали: разговор живёт, пока человек ходит по приложению
   const [say, setSay] = useState<{ text: string; n: number } | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(NO_PREFS);
+  const [faults, setFaults] = useState<Faults>({});
   const navigate = useNavigate();
   const location = useLocation();
   const turn = useRef(0);
@@ -211,6 +219,9 @@ export default function TzApp() {
     setClient(null);
     setDocs([]);
     setBalances({});
+    setFaults({});
+    setChat(false);
+    setSay(null);
     navigate("/tz", { replace: true });
   }, [navigate]);
 
@@ -219,6 +230,11 @@ export default function TzApp() {
       const mine = ++turn.current;
       setState("loading");
       setError("");
+      // сбои спрашиваем отдельно: при включённом сбое данные клиента могут не прийти, а переключатель обязан работать
+      bank
+        .faults(s)
+        .then((f) => mine === turn.current && setFaults(f.faults))
+        .catch(() => undefined);
       try {
         const [c, d, cp] = await Promise.all([bank.client(s), bank.documents(s), bank.counterparties(s)]);
         if (mine !== turn.current) return;
@@ -266,6 +282,9 @@ export default function TzApp() {
       setClient(null);
       setDocs([]);
       setBalances({});
+      setFaults({});
+      setChat(false);
+      setSay(null); // фраза прошлого клиента новому не уходит
       setSession(next);
       navigate("/tz", { replace: true });
     },
@@ -298,6 +317,13 @@ export default function TzApp() {
         setChat(true);
         if (text) setSay((prev) => ({ text, n: (prev?.n ?? 0) + 1 }));
       },
+      faults,
+      setFault: async (endpoint, mode) => {
+        const changed = await bank.setFault(session, endpoint, mode);
+        setFaults(changed.faults);
+        // сбой сняли — данные приложения перечитываются; включили — экраны покажут свою ошибку при следующем запросе
+        if (Object.keys(changed.faults).length === 0) void load(session);
+      },
       prefs,
       savePrefs: (next) => {
         setPrefs(next);
@@ -308,7 +334,7 @@ export default function TzApp() {
         }
       },
     };
-  }, [session, client, docs, balances, directory, state, error, load, logout, enter, toast, prefs]);
+  }, [session, client, docs, balances, directory, state, error, load, logout, enter, toast, prefs, faults]);
 
   if (!session || !value) {
     return (
@@ -336,6 +362,8 @@ export default function TzApp() {
             <Route path="info" element={<Shell><Info /></Shell>} />
             <Route path="profile" element={<Guard><Profile /></Guard>} />
             <Route path="actions" element={<ActionLog />} />
+            <Route path="faults" element={<FaultsPage />} />
+            <Route path="check" element={<CheckList />} />
             <Route path="bank" element={<Guard><BankRequisites /></Guard>} />
             <Route path="bank-day" element={<BankDay />} />
             <Route path="about" element={<About />} />

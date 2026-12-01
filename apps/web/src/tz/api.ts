@@ -44,6 +44,9 @@ export type Doc = {
 
 /** Запись журнала действий. actor: запрос сделал помощник или сам человек в приложении. */
 export type Action = { at: string; method: string; path: string; requestId: string; status: number; ms: number; actor?: "assistant" | "client" };
+/** Учебный сбой на запросе API: включается на экране «Сбои банка», действует на своего клиента, сам выключается. */
+export type FaultMode = "500" | "empty" | "slow";
+export type Faults = Record<string, { mode: FaultMode; until: string }>;
 export type PhoneMessage = { id: string; receivedAt: string; text: string; code: string; documentId: number };
 
 /** Отказ банка: код ответа и текст, который банк написал сам. */
@@ -163,6 +166,9 @@ export const bank = {
     }),
   phone: (s: Session) => call<PhoneMessage[]>("GET", `${INTERNAL}/phone/messages`, { token: s.phoneToken }),
   actions: (s: Session, signal?: AbortSignal) => call<Action[]>("GET", `${INTERNAL}/actions`, { token: s.accessToken, signal }),
+  faults: (s: Session) => call<{ faults: Faults }>("GET", `${INTERNAL}/faults`, { token: s.accessToken }),
+  setFault: (s: Session, endpoint: string, mode: FaultMode | "off") =>
+    call<{ faults: Faults }>("PUT", `${INTERNAL}/faults/${encodeURIComponent(endpoint)}`, { token: s.accessToken, body: { mode } }),
 };
 
 // --- реквизиты документа -------------------------------------------------------------------------------------------
