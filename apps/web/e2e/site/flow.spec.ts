@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { ask, expect, expectFits, expectSense, goTo, noProblems, press, readCode, said, settled, sign, test, turns } from "./site";
+import { ask, expect, expectFits, expectSense, goTo, isMobile, noProblems, press, readCode, said, settled, sign, test, turns } from "./site";
 
 // Круг живых проверяющих, разделы А2–А8: путь гостя от фразы до бумаги. Разговор с уточнением в три хода, подпись → итог →
 // «Ждут подписи», ссылка из ответа → те же строки, печать паспорта, поиск на «Операциях», оценка, оператор.
@@ -282,13 +282,33 @@ test.describe("А5: печать паспорта", () => {
   });
 });
 
+/** Строка ответа: операция («24.11.2026 — списание …») или месяц выписки («Ноябрь 2026 — поступлений: 2, на …»). */
+const ROW = /^\s*\d{2}\.\d{2}\.\d{4}\s—|—\s(?:поступлений|списаний):\s\d/;
+
+/**
+ * Сколько строк в ответе. На телефоне продолжение списка — листом по «Показать всё»: человек нажимает, видит строки и закрывает
+ * лист, под ответом остаётся ссылка. На компьютере строки обязаны быть в самом ответе.
+ */
+async function rowsOf(page: Page, turn: Locator, phone: boolean): Promise<number> {
+  const seen = await turn.locator(".money-view__list li, .tx__row, .finding, table tbody tr").count();
+  const more = turn.locator(".answer__more", { hasText: /^Показать\sвс[её]/ });
+  if (seen || !phone || !(await more.count())) return seen;
+  await more.first().click();
+  const sheet = page.locator(".sheet__box");
+  await expect(sheet, "«Показать всё» открывает лист").toBeVisible();
+  const lines = await sheet.locator(".answer__summary p, .answer__summary li").allInnerTexts();
+  await page.keyboard.press("Escape");
+  await expect(sheet, "лист закрыт: ссылка под ответом доступна").toHaveCount(0);
+  return lines.filter((line) => ROW.test(line)).length;
+}
+
 test.describe("А6: ссылка из ответа ведёт к тем же строкам", () => {
   for (const phrase of ["найди куда 800 рублей пропало", "Покажи поступления от Evolution с лета", "Выписка за три месяца, только где есть Evolution"]) {
-    test(`«${phrase}»`, async ({ home: page, problems }) => {
+    test(`«${phrase}»`, async ({ home: page, problems }, info) => {
       const turn = await ask(page, phrase);
       const text = await said(turn);
       const said_ = text.match(/(?:Подходящих операций|Операций|операций)[^0-9]{0,12}(\d+)/) ?? text.match(/(\d+)\s+операц/);
-      const rows = await turn.locator(".money-view__list li, .tx__row, .finding, table tbody tr").count();
+      const rows = await rowsOf(page, turn, isMobile(info));
       if (said_ && Number(said_[1]) > 0) expect.soft(rows, `сказано «нашёл ${said_[1]}», а строк в ответе нет. Ответ: ${text.slice(0, 200)}`).toBeGreaterThan(0);
       const link = turn.getByRole("link", { name: /выписк|операци/i }).first();
       if (!(await link.count())) {
