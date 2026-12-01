@@ -126,11 +126,17 @@ def document(core: BankCore, doc: Document) -> c.Document:
         reject_reason=reject,
         flags=[
             f for f in doc.flags if f in ("suspicious_content", "new_payee", "duplicate_suspected", "unusual_amount")
+            and not (f == "duplicate_suspected" and _twin_is_gone(core, doc))
         ],  # fmt: skip
         expires_at=doc.expires_at if doc.status in ("DRAFT", "AWAITING_SIGNATURE") else None,
         trace_id=doc.trace_id,
         fraud_hold=fraud_hold(core, doc),
     )
+
+
+def _twin_is_gone(core: BankCore, doc: Document) -> bool:
+    """Похожий документ, из-за которого стоит пометка, с тех пор отменили: о двойной оплате предупреждать не о чем."""
+    return doc.status in ("DRAFT", "AWAITING_SIGNATURE") and core.similar_recent(doc) is None
 
 
 def fraud_hold(core: BankCore, doc: Document) -> c.FraudHold | None:

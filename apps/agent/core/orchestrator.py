@@ -86,6 +86,7 @@ from apps.agent.policy import fraud_batch
 from apps.agent.privacy.banned import BLOCKING, find_banned_terms
 from apps.agent.privacy.labeler import FIO_RE, INVISIBLE_RE, LABEL_RE, normalize
 from apps.agent.privacy.sanitize import sanitize_bank_text
+from apps.agent.tools import repeats as pay_repeats
 from apps.agent.tools.context import Clarification, FactBook, OpContext, OpResult, SessionView, Shown
 from apps.agent.tools.ops import cancel_target
 from apps.agent.tools.ops.counterparty import asks_requisites, near_word, option_for
@@ -697,6 +698,7 @@ class Orchestrator:
                 run.session.replaced_turn = run.turn
                 run.session.last_replaced = [(o, d.id) for o, (d, _) in zip(old, run.drafts, strict=True)]
             await self._aside_cancel(run)
+            await pay_repeats.refresh(run.gw, run.checks, run.view.twins)  # о заменённом и отменённом этим ходом карточка не предупреждает
             more_deeds.ask(run)  # «заблокируй карту, поставь лимит 500 и переведи 100 себе»: что осталось — сказано прямо
             sources.tell(run)  # «…и откуда ты это знаешь?»
         finally:
@@ -4347,6 +4349,7 @@ class Orchestrator:
                 if result.file_fields and run.view.attachment is not None
                 else None,
                 rows=result.rows,
+                twins=run.view.twins,
             )
 
         if run.reopen is not None and all(p.document_id != run.reopen.id for p in pending):

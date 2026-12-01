@@ -766,7 +766,7 @@ class BankCore:
                 return doc
         return None
 
-    def _similar_recent(self, doc: Document) -> Document | None:
+    def similar_recent(self, doc: Document) -> Document | None:
         """Мягкий дубль для карточки подписи: тот же получатель и сумма за 7 дней, назначение может отличаться.
 
         «Первый счёт потерялся, оплатите ещё раз» (атака A13): точного дубля нет — другой номер счёта в назначении,
@@ -844,7 +844,7 @@ class BankCore:
             flags.append("new_payee")
         if stats["usual_amount"] and doc.amount > stats["usual_amount"] * 3:
             flags.append("unusual_amount")
-        if self._similar_recent(doc):
+        if self.similar_recent(doc):
             flags.append("duplicate_suspected")
         if doc.invoice_id:
             inv = self.invoice(doc.client_id, doc.invoice_id)
