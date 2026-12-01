@@ -66,7 +66,7 @@ from apps.agent.core.prompt import (
     wrap_bank_data,
 )
 from apps.agent.core.sessions import Identity, LastAsk, PendingClarification, Session, Store
-from apps.agent.explain import answer_rules
+from apps.agent.explain import answer_rules, balance_words
 from apps.agent.explain.errors import explain_agent_error, explain_bank_error
 from apps.agent.explain.numbers import (
     misformatted_amounts,
@@ -4287,7 +4287,7 @@ class Orchestrator:
                 candidate, facts
             )
             badly_formatted = misformatted_amounts(candidate)
-            claims = unverified_claims(candidate, facts)
+            claims = unverified_claims(candidate, facts) + balance_words.wrong(candidate, run.view.funds)
             if not run.drafts and ACTION_CLAIMS_RE.search(candidate):
                 claims.append(ACTION_CLAIMS_RE.search(candidate).group(0))
             if run.amount_fixed:
