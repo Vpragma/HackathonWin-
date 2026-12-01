@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import { orderName } from "../bankb/docs";
+import { useOrderTitle } from "../bankb/orderTitle";
 import { ATTACH_ACCEPT } from "../chat/Attachment";
 import { docTitle } from "../components/docTitle";
 import type { AccountWithBalance } from "../components/AccountsPanel";
@@ -38,11 +39,12 @@ export function HomeSheet({ accounts, waiting, due, today, onAsk, onDraft }: Pro
   const first = waiting[0];
   const main = accounts.find((a) => a.account.is_default) ?? accounts[0];
   const narrow = useNarrow();
+  const order = useOrderTitle();
   return (
     <div className="home7-pile">
       {due ? (
         <Paper className="ph__lead" state="draft" data-enter="true">
-          <PaperHead as="h2" title={t("v7.home.order")} note={t("v7.home.blank")} seed={due.id} />
+          <PaperHead as="h2" title={order} note={t("v7.home.blank")} seed={due.id} />
           <PaperAmount className="ph__amount" amount={due.sum} currency={due.currency} />
           <PaperCells>
             {due.payee ? (

@@ -478,9 +478,21 @@ html, body, .app4 {
 @media (min-width: 1024px) {
   .app4 .side { box-sizing: border-box; max-height: 100dvh; }
   .app4 .side > * { flex: none; }
-  .app4 .side > .side__group[data-papers],
-  .app4 .side > .side__group--past { flex: 0 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
-  .app4 .side > .side__group--past { flex-shrink: 1000; } /* первыми уступают место прошлые разговоры */
+  .app4 .side > .side__group[data-papers] { flex: 0 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
+  /* прошлым разговорам — всё место, что осталось; строка либо целиком, либо её нет, без единой строки нет и заголовка */
+  .app4 .side > .side__group--past { flex: 1 1 0; min-height: 0; margin: 0; padding: 0; gap: 0; align-content: start; overflow: hidden; container: past / size; }
+  .app4 .side__group--past > .side__title { box-sizing: border-box; height: 36px; margin: 0; padding-block: 6px; line-height: 24px; }
+  .app4 .side__group--past .side__docs > li { height: 36px; }
+  .app4 .side__group--past .side__ask { display: block; box-sizing: border-box; height: 36px; padding-block: 6px; line-height: 24px; white-space: nowrap; text-overflow: ellipsis; }
+  .app4 .side__group--past .side__docs > li:nth-child(n + 9) { display: none; }
+  @container past (height < 72px) { .app4 .side__group--past > :is(.side__title, .side__docs) { display: none; } }
+  @container past (height < 108px) { .app4 .side__group--past .side__docs > li:nth-child(n + 2) { display: none; } }
+  @container past (height < 144px) { .app4 .side__group--past .side__docs > li:nth-child(n + 3) { display: none; } }
+  @container past (height < 180px) { .app4 .side__group--past .side__docs > li:nth-child(n + 4) { display: none; } }
+  @container past (height < 216px) { .app4 .side__group--past .side__docs > li:nth-child(n + 5) { display: none; } }
+  @container past (height < 252px) { .app4 .side__group--past .side__docs > li:nth-child(n + 6) { display: none; } }
+  @container past (height < 288px) { .app4 .side__group--past .side__docs > li:nth-child(n + 7) { display: none; } }
+  @container past (height < 324px) { .app4 .side__group--past .side__docs > li:nth-child(n + 8) { display: none; } }
   /* голос на главной: поле стоит у низа окна — «Слушаю» и «Проверьте, кому и сколько» ложатся над ним, на место подсказок */
   .app4 .home4[data-empty="true"] .assistant__start > .composer[data-hero="true"] > .voice-line:is([data-state="listening"], [data-state="starting"], [data-state="recognized"]) { inset: auto 0 calc(100% + 8px); }
 }

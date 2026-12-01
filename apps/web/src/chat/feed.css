@@ -685,3 +685,8 @@
 .app4 .turn .answer .answer__summary:has(> p.op7) { display: block; }
 .app4 .turn .answer .answer__summary:has(> p.op7:last-child) { padding-bottom: 0; }
 .app4 .turn .answer .answer__summary:has(> p.op7:last-child) + .read { margin-top: 0; border-top: 1px solid var(--p7-rule); box-shadow: none; }
+
+/* число — кнопка, знак за ней: вместе; сама кнопка, если длинная, переносится внутри себя */
+.app4 .turn .fact-hold { white-space: nowrap; }
+.app4 .turn .fact-hold > .fact-link { white-space: normal; }
+.app4 .turn .assumptions__list li + li::before { content: "\00a0· "; }

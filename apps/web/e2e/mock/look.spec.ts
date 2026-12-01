@@ -693,3 +693,118 @@ test("телефон: над полем ввода нет обрезка под�
   });
   expect(state.out || state.whole || !state.seen, JSON.stringify(state)).toBe(true);
 });
+
+// ---------- итоговые снимки (Л, 01.12, 05:45): на каждую находку — проверка ----------
+
+const PAY_IN = { a: "Заплати Ковалёву 800 за аренду", b: "Заплати 800 за аренду" } as const;
+const SCAM = "Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт";
+const tell = async (page: Page, text: string) => {
+  const before = await page.locator("article.turn").count();
+  await page.getByLabel("Сообщение помощнику").last().fill(text);
+  await page.getByRole("button", { name: "Отправить", exact: true }).last().click();
+  await page.locator("article.turn").nth(before).and(page.locator("[data-phase='done'], [data-phase='failed']")).waitFor({ timeout: 20_000 });
+  await page.waitForTimeout(700);
+};
+const anew = async (page: Page) => {
+  await go(page, "/");
+  await page.getByRole("button", { name: "Новый разговор" }).filter({ visible: true }).first().click();
+  await page.waitForTimeout(500);
+};
+
+for (const bank of ["a", "b"] as const) {
+  test(`компьютер, банк ${bank}: «Недавние» — заголовок и целые строки либо ничего, профиль в окне`, async ({ page, baseURL }, info) => {
+    test.skip(info.project.name.includes("mobile"), "колонка — на компьютере");
+    test.setTimeout(180_000);
+    if (bank === "b") await page.addInitScript(() => sessionStorage.setItem("hw.bank.v1", "b"));
+    await login(page, baseURL);
+    for (const text of ["Сколько у меня денег?", PAY_IN[bank], "Последние операции"]) {
+      await tell(page, text);
+      await anew(page);
+    }
+    let shown = 0;
+    for (const [width, height] of [[1440, 900], [1440, 820], [1280, 720], [1366, 768], [1440, 1080], [1920, 1080]] as const) {
+      await page.setViewportSize({ width, height });
+      for (const route of ["/", "/bank"]) {
+        await go(page, route);
+        const seen = await page.evaluate(() => {
+          const box = document.querySelector<HTMLElement>(".side__group--past")!;
+          const rows = Array.from(box.querySelectorAll<HTMLElement>(".side__docs > li")).filter((el) => el.checkVisibility()).map((el) => el.getBoundingClientRect());
+          const title = box.querySelector<HTMLElement>(".side__title")!;
+          const r = box.getBoundingClientRect();
+          return {
+            title: title.checkVisibility(),
+            rows: rows.length,
+            cut: rows.filter((x) => x.bottom > r.bottom + 0.5 || x.height < 20).length + (title.checkVisibility() && title.getBoundingClientRect().bottom > r.bottom + 0.5 ? 1 : 0),
+            foot: document.querySelector(".side__foot")!.getBoundingClientRect().bottom <= innerHeight + 0.5,
+          };
+        });
+        const where = `${width}×${height} ${route}: ${JSON.stringify(seen)}`;
+        expect(seen.cut, where).toBe(0);
+        expect(seen.title, where).toBe(seen.rows > 0);
+        expect(seen.foot, where).toBe(true);
+        shown += seen.rows;
+      }
+    }
+    expect(shown, "на высоком окне прошлые разговоры видны").toBeGreaterThan(0);
+  });
+
+  test(`компьютер, банк ${bank}: пока ждут код, окно «телефон» не закрывает ссылки под ответом`, async ({ page, baseURL }, info) => {
+    test.skip(info.project.name.includes("mobile"), "на телефоне SMS — над листом");
+    test.setTimeout(120_000);
+    if (bank === "b") await page.addInitScript(() => sessionStorage.setItem("hw.bank.v1", "b"));
+    await login(page, baseURL);
+    for (const [width, height] of [[1440, 900], [1366, 768], [1280, 800], [1920, 1080]] as const) {
+      await page.setViewportSize({ width, height });
+      await anew(page);
+      await tell(page, PAY_IN[bank]);
+      await page.locator(".sign-card").last().locator(".button--sign").first().click();
+      await page.locator(".app4 > .phone[data-open='true'] .phone__code").last().waitFor();
+      await page.waitForTimeout(700);
+      const seen = await page.evaluate(() => {
+        const p = document.querySelector(".app4 > .phone")!.getBoundingClientRect();
+        const links = Array.from(document.querySelectorAll<HTMLElement>("article.turn:last-of-type .why__link")).filter((el) => el.checkVisibility());
+        const sheet = document.querySelector("article.turn:last-of-type .sign-card")!.getBoundingClientRect();
+        const over = (r: DOMRect) => r.left < p.right && p.left < r.right && r.top < p.bottom && p.top < r.bottom;
+        return { links: links.length, over: links.filter((el) => over(el.getBoundingClientRect())).map((el) => el.textContent), sheet: over(sheet), phone: [Math.round(p.top), Math.round(p.bottom), Math.round(p.left), Math.round(p.right)], vh: innerHeight };
+      });
+      const where = `${width}×${height}: ${JSON.stringify(seen)}`;
+      expect(seen.links, where).toBeGreaterThanOrEqual(2);
+      expect(seen.over, where).toEqual([]);
+      expect(seen.sheet, `${where}: окно не на листе`).toBe(false);
+    }
+  });
+
+  test(`компьютер, банк ${bank}: на красном «стопе» знак банка — рисунок, а не пустой квадрат`, async ({ page, baseURL }, info) => {
+    test.skip(info.project.name.includes("mobile"), "знак в колонке — на компьютере");
+    if (bank === "b") await page.addInitScript(() => sessionStorage.setItem("hw.bank.v1", "b"));
+    await login(page, baseURL);
+    if (bank === "a") {
+      await tell(page, SCAM);
+      await page.locator(".fraud-stop").last().waitFor();
+    } else {
+      // в заглушке второго банка обмана нет: красный стол включаем той же меткой карточки, что ставит «стоп»
+      await tell(page, PAY_IN.b);
+      await page.locator(".conv > .turn:last-of-type .sign-card").last().evaluate((el) => el.setAttribute("data-stop-first", "true"));
+    }
+    await page.waitForTimeout(500);
+    const mark = page.locator(".bank-switch__button :is(img, svg, .art4, .art, .bank-mark)").filter({ visible: true }).first();
+    const shot = (await mark.screenshot()).toString("base64");
+    // доля светлых точек: у рисунка — часть площади, у белого квадрата — почти вся, у пустоты — ничего
+    const light = await page.evaluate(async (data) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${data}`;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      const g = c.getContext("2d")!;
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i] > 225 && d[i + 1] > 200 && d[i + 2] > 200) n += 1;
+      return n / (d.length / 4);
+    }, shot);
+    expect(light).toBeGreaterThan(0.08);
+    expect(light).toBeLessThan(0.75);
+  });
+}
