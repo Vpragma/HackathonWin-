@@ -432,3 +432,30 @@ def test_public_mode_from_env():
     assert not serve.is_public_mode({"HW_PROFILE": "demo"})
     lim = serve.PublicLimits.from_env({"HW_PUBLIC_RATE_PER_MIN": "3", "HW_TRUST_FORWARDED": "1"})
     assert lim.rate_per_min == 3 and lim.trust_forwarded and lim.chat_per_day == serve.PublicLimits.chat_per_day
+
+
+def test_writes_never_reuse_an_idle_connection(dist):
+    """Запись повторить нельзя, поэтому она не должна уйти в соединение, которое сервис уже закрыл: у записи свой
+    клиент без простаивающих соединений. Полный прогон 01.12: один из 171 сценариев получил 502 «ReadError» на POST
+    помощнику."""
+    used: list[tuple[str, str]] = []
+    with make_client(dist, lambda request: httpx.Response(200, json={"ok": True})) as client:
+        state = client.app.state
+        for name in ("client", "client_write"):
+            inner = getattr(state, name)
+
+            async def spy(request, *args, _name=name, _send=inner.send, **kwargs):
+                used.append((_name, request.method))
+                return await _send(request, *args, **kwargs)
+
+            inner.send = spy
+        assert client.get("/bank/api/v1/accounts").status_code == 200
+        assert client.post("/agent/api/v1/chat/stream", content="тело").status_code == 200
+        assert client.patch("/bank/api/v1/documents/1", content="{}").status_code == 200
+    assert used == [("client", "GET"), ("client_write", "POST"), ("client_write", "PATCH")]
+    # настоящий транспорт: у клиента записи простаивающих соединений нет вовсе
+    targets = {"/bank/api": ("http://127.0.0.1:9", "Банк А")}
+    with TestClient(serve.create_app(web_dist=dist, admin_dist=dist / "nope", targets=targets)) as real:
+        pool = real.app.state.client_write._transport._pool
+        assert pool._max_keepalive_connections == 0
+        assert real.app.state.client._transport._pool._max_keepalive_connections == 20

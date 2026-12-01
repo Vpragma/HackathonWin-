@@ -73,7 +73,7 @@ class Guests:
     def limited(self, ident: Identity) -> bool:
         """На кого действуют пределы: гость сайта и — на сайте по ссылке — клиент банка из ТЗ. В тот банк входят
         без пароля, выбором клиента из списка: это тот же посетитель с улицы, и модель он тратит из потолка гостей."""
-        return is_guest(ident.client_id) or (self.settings.is_public and (ident.bank or "") == OPEN_DOOR_BANK)
+        return is_guest(ident.client_id) or (self.settings.is_public and getattr(ident, "bank", "") == OPEN_DOOR_BANK)
 
     def _key(self, ident: Identity) -> str:
         """Чей счётчик: у гостя — его номер; у клиента банка из ТЗ — его вход (клиент там общий на всех посетителей)."""

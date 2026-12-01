@@ -413,10 +413,17 @@ def create_app(
         # простаивающее соединение закрываем раньше сервиса: иначе запрос уходит в закрытое и человек видит 502 (С18)
         # (все три числа названы: без первых двух httpx снимает пределы соединений вовсе)
         limits_idle = httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=2.0)
-        async with httpx.AsyncClient(
-            timeout=timeout, transport=transport, follow_redirects=False, limits=limits_idle
-        ) as client:
+        # Запись (POST, PATCH…) повторить нельзя, поэтому она не должна попасть в соединение, которое сервис уже закрыл:
+        # у записи свой клиент без простаивающих соединений — каждый запрос открывает новое (сервисы рядом, это
+        # миллисекунда). Полный прогон 01.12: один из 171 сценариев получил 502 «ReadError» на POST помощнику.
+        limits_fresh = httpx.Limits(max_connections=100, max_keepalive_connections=0)
+        common = {"timeout": timeout, "transport": transport, "follow_redirects": False}
+        async with (
+            httpx.AsyncClient(limits=limits_idle, **common) as client,
+            httpx.AsyncClient(limits=limits_fresh, **common) as fresh,
+        ):
             app.state.client = client
+            app.state.client_write = fresh
             yield
 
     async def proxy(request: Request, prefix: str) -> Response:
@@ -435,7 +442,8 @@ def create_app(
         url = upstream + tail
         if request.url.query:
             url += "?" + request.url.query
-        client: httpx.AsyncClient = request.app.state.client
+        reads = request.method in ("GET", "HEAD", "OPTIONS")
+        client: httpx.AsyncClient = request.app.state.client if reads else request.app.state.client_write
         body = await request.body()
         if public:
             stop = public_gate(request, prefix, tail, body)
