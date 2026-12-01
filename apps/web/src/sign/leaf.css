@@ -689,7 +689,7 @@
 .fraud-stop .fraud-stop__todo { margin: 0; }
 .fraud-stop .fraud-stop__todo .fraud-stop__order { display: block; }
 .fraud-stop .fraud-stop__call { display: block; font-size: var(--p7-22); line-height: 1.22; font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }
-.fraud-stop .fraud-stop__actions .button--secondary { color: var(--p7-on-ink); font-weight: 600; }
+.fraud-stop .fraud-stop__actions .button--secondary { border: 0; color: var(--p7-on-ink); font-weight: 600; } /* рамка одна — внутренняя */
 .fraud-stop .fraud-stop__from { display: block; margin-top: 2px; font-size: var(--p7-15); color: var(--p7-text2); }
 .fraud-stop .fraud-stop__signals li { padding-left: 1.5em; text-wrap: pretty; }
 .fraud-stop .fraud-stop__title + .fraud-stop__lead { margin-top: 2px; font-size: var(--p7-15); }
