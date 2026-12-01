@@ -461,10 +461,11 @@ def test_invoice_with_what_for_is_still_prepared(stand: Stand) -> None:
 
 
 def test_reconcile_looks_for_the_named_company(shared: Stand) -> None:
-    """E-53: имени нет в справочнике — «не нашёл», а не «С кем сверить расчёты?»: имя человек назвал."""
+    """E-53: имени нет в справочнике — «не нашёл такого, с кем?», а не просто «С кем сверить расчёты?»: имя человек назвал."""
     named = shared.say("a", "Сверь расчёты с Несуществующим Заводом за год")
-    assert named.body["kind"] == "error" and named.body["error"]["code"] == "NOT_FOUND", named.text
-    assert shared.say("a", "Сверь расчёты с одним из получателей").body["kind"] == "clarification"
+    assert named.body["kind"] == "clarification" and "Не нашёл" in named.text and "Завод" in named.text, named.text
+    blank = shared.say("a", "Сверь расчёты с одним из получателей")
+    assert blank.body["kind"] == "clarification" and "Не нашёл" not in blank.text, blank.text
 
 
 def test_digits_after_unp_are_not_a_sum(shared: Stand) -> None:
