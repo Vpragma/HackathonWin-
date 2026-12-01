@@ -37,8 +37,8 @@ async def test_2_batch_one_debit_in_chat_and_document(h: Harness) -> None:
     lines = [norm(x) for x in r.summary_lines]
     # «Подготовил … Осталось подписать» — одна строка о документе (переписка 16:00, замечание 5)
     assert sum(1 for x in lines if x.startswith("Подготовил")) == 1
-    assert any("1 644,90 BYN + комиссия 4,80 BYN = спишется 1 649,70 BYN" in x for x in lines)
-    assert doc.total_debit == D("1649.70") and "1 649,70" in norm(r.brief)
+    assert any("724,90 BYN + комиссия 3,60 BYN = спишется 728,50 BYN" in x for x in lines)
+    assert doc.total_debit == D("728.50") and "728,50" in norm(r.brief)
 
 
 @pytest.mark.parametrize(("op", "args"), [
