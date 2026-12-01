@@ -202,3 +202,100 @@ def test_not_every_add_is_about_the_purpose(said):
 
 def test_ordinal_is_read_without_sums():
     assert meanwhile._without_sums("второму 2 рубля").strip() == "второму"
+
+
+# --- подсказка первого экрана и строки таблицы кнопок (npm run test:site, 01.12 утром) ------------------------------------------------------
+FIND = "Какой платёж найти? Назовите сумму, получателя или дату."
+
+
+@pytest.mark.parametrize("said", ["Найти платёж", "найди платёж", "найди мне какой-нибудь перевод", "надо найти операцию", "найти платеж!"])
+def test_find_a_payment_is_a_question(guest, said):
+    """Чип первого экрана «Найти платёж» отвечал общей справкой."""
+    had = guest.waiting()
+    asked = guest.send(said)
+    assert asked["kind"] == "clarification" and asked["summary"] == FIND and guest.waiting() == had, asked["summary"]
+
+
+@pytest.mark.parametrize("said", ["30.11.2026", "вчера", "{who}", "800"])
+def test_answer_to_which_payment_is_searched(guest, said):
+    guest.send("Найти платёж")
+    done = guest.send(said.format(who="ковалёву" if guest.name == "a" else "гурко павлу"))
+    assert done["kind"] == "answer" and [s["operation"] for s in done["steps"]] == ["search_transactions"] and not done["pending_actions"], done["summary"]
+    assert "Посмотрел выписку" in done["summary"] or "BYN" in done["summary"]
+
+
+@pytest.mark.parametrize("said", ["ромашке", "абракадабра"])
+def test_unknown_answer_to_which_payment_is_asked_again(guest, said):
+    guest.send("Найти платёж")
+    done = guest.send(said)
+    assert done["kind"] == "clarification" and FIND in done["summary"], done["summary"]
+
+
+def test_other_request_instead_of_which_payment(guest):
+    who = "ковалёву" if guest.name == "a" else "гурко павлу"
+    guest.send("Найти платёж")
+    assert str(card(guest, guest.send(f"заплати {who} 50 за аренду")).amount) == "50.00"
+    guest.send("Найти платёж")
+    assert "ничего не делаю" in guest.send("не надо")["summary"]
+
+
+@pytest.mark.parametrize("said", ["найди платёж ковалёву", "найди контрагента Пупкинзон", "найди платёж на 800"])
+def test_named_payment_is_not_asked_about(banks, said):
+    assert FIND not in Guest(banks, "a").send(said)["summary"]
+
+
+@pytest.mark.parametrize("said", ["что по кредитам", "что там с кредитами?", "як там па крэдытах", "ну что по кредитам"])
+def test_credits_in_short_ask_which(banks, said):
+    g = Guest(banks, "a")
+    asked = g.send(said)
+    assert asked["kind"] == "clarification" and [o["label"] for o in asked["options"]] == ["Мой кредит", "Предложения банка"], asked["summary"]
+    assert [s["operation"] for s in g.press("o1")["steps"]] == ["get_loan_info"]
+
+
+@pytest.mark.parametrize("said", ["что у меня по кредитам", "что по моему кредиту", "что там с моим кредитом?"])
+def test_own_credit_is_shown_at_once(banks, said):
+    done = Guest(banks, "a").send(said)
+    assert done["kind"] == "answer" and [s["operation"] for s in done["steps"]] == ["get_loan_info"], done["summary"]
+
+
+@pytest.mark.parametrize("said", ["что по кредитам", "что у меня по кредитам", "какие кредиты доступны"])
+def test_bank_without_credits_says_so(banks, said):
+    done = Guest(banks, "b").send(said)
+    assert done["kind"] == "answer" and "кредитов нет" in done["summary"], done["summary"]
+
+
+@pytest.mark.parametrize("said", ["заплати кредитору ковалёву 50 за аренду", "внеси досрочно 2000 по кредиту"])
+def test_word_like_credit_is_not_the_question(banks, said):
+    assert "Показать ваш кредит" not in Guest(banks, "a").send(said)["summary"]
+
+
+def test_why_this_sum_when_the_person_named_it(guest):
+    """«а почему 250?» отвечало только о комиссии: спрашивали про сумму, а её назвал сам человек."""
+    who = "ковалёву" if guest.name == "a" else "гурко павлу"
+    card(guest, guest.send(f"заплати {who} 250 за аренду"))
+    done = guest.send("а почему 250?")
+    lines = done["summary"].replace("\xa0", " ").split("\n")
+    assert done["kind"] == "answer" and lines[0] == "Сумму назвали вы: 250,00 BYN." and "250,00" in lines[1] and not done["options"], done["summary"]
+
+
+@pytest.mark.parametrize("said", ["а почему столько?", "откуда комиссия?"])
+def test_other_why_is_answered_as_before(guest, said):
+    who = "ковалёву" if guest.name == "a" else "гурко павлу"
+    card(guest, guest.send(f"заплати {who} 250 за аренду"))
+    assert "Сумму назвали вы" not in guest.send(said)["summary"]
+
+
+def test_sum_from_the_invoice_is_not_yours(banks):
+    """Сумму взяли из счёта: «её назвали вы» было бы неправдой."""
+    g = Guest(banks, "a")
+    g.send(ASK["a"])
+    doc = card(g, g.send("первому, сумма по счёту"))
+    assert "Сумму назвали вы" not in g.send(f"а почему {doc.amount:.0f}?")["summary"]
+
+
+def test_another_sum_is_still_asked_with_buttons(guest):
+    who = "ковалёву" if guest.name == "a" else "гурко павлу"
+    card(guest, guest.send(f"заплати {who} 250 за аренду"))
+    asked = guest.send("я же просил 240")
+    assert [o["id"] for o in asked["options"]] == ["fix", "keep"]
+    assert str(card(guest, guest.press("fix")).amount) == "240.00"

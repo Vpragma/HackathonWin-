@@ -228,6 +228,9 @@ async def explain_document(orch: Orchestrator, run: Run) -> bool:
         if view.fee > 0:
             lines.append(_breakdown(view))
     else:
+        if _sum_is_yours(run, ask, view):
+            # «а почему 250?»: сумму назвал сам человек — это и есть ответ, комиссия — второй строкой
+            lines.append(texts.t("about_doc.sum_is_yours", amount=format_money(view.amount or Decimal("0"), doc.currency)))
         if view.amount is None:
             lines += [_what(run, doc, ask.summary), _state(doc)]
         elif view.fee > 0:
@@ -237,6 +240,13 @@ async def explain_document(orch: Orchestrator, run: Run) -> bool:
         else:
             lines.append(texts.t("about_doc.no_fee", total=format_money(view.total or view.amount, doc.currency)))
     return _answer(run, [x for x in lines if x], doc)
+
+
+def _sum_is_yours(run: Run, ask: Any, view: _DocView) -> bool:
+    """Спрашивают о самой сумме документа («а почему 250?»), и её назвал человек в просьбе или в ответе на вопрос."""
+    asked = [a for a in intent.user_amounts(run.message) if a > 0]
+    said = {a for text in ask.said for a in intent.user_amounts(text)}
+    return bool(asked) and view.amount is not None and all(a == view.amount for a in asked) and view.amount in said
 
 
 async def _pays_another(run: Run, doc: Document) -> bool:
@@ -524,6 +534,11 @@ _LOOK = (
     r"(?:какие|какая|каки[ея]|што\s+за|что\s+за|доступн\w*|есть|имеются|вариант\w*|посмотр\w*|"
     r"глян\w*|показ\w*|список|перечень)"
 )
+# «что по кредитам», «как там с кредитом», «што па крэдытах»
+_CREDIT_NEWS = (
+    r"(?<![а-я])(?:что|чего|че|чо|шо|што|як|как|какие\s+новости)\s+(?:(?:там|тут|сейчас|вообще|у\s+меня|у\s+нас|с\s+моим\w*|мой|моим|моему|моими|нашим\w*|па|по|с|со|насчет|за)\s+)*"
+    r"(?:кредит(?!ор|ов?к)\w*|крэды[тц]\w*)"
+)
 AMBIGUITIES: tuple[Ambiguity, ...] = (
     Ambiguity(
         key="cards",
@@ -544,7 +559,7 @@ AMBIGUITIES: tuple[Ambiguity, ...] = (
         key="credits",
         ask=re.compile(
             r"(?:какие|какой)\s+(?:есть\s+)?кредит\w*(?:\s+(?:доступн\w*|есть|имеются))*\s*\??$|доступн\w*\s+кредит\w*|"
-            r"кредит\w*\s+доступн\w*"
+            r"кредит\w*\s+доступн\w*|" + _CREDIT_NEWS + r"[\s?.!]*$"
         ),
         own=re.compile(_OWN),
         other=re.compile(_NEW + r"|овердрафт"),
@@ -573,6 +588,15 @@ def ambiguous_topic(text: str) -> Ambiguity | None:
             if a.ask.search(part) and not a.own.search(low) and not a.other.search(part):
                 return a
     return None
+
+
+OWN_CREDIT_RE = re.compile(r"^(?:а\s+|ну\s+|и\s+|слушай\s+)*" + _CREDIT_NEWS + r"[\s?.!]*$")
+
+
+def own_credit(text: str) -> bool:
+    """«что у меня по кредитам», «что по моему кредиту» — свой кредит, спрашивать не о чем."""
+    low = S(text).strip()
+    return bool(OWN_CREDIT_RE.match(low)) and re.search(r"(?<![а-я])(?:у\s+меня|у\s+нас|мо(?:й|им\w*|ему|ем)|наш\w*)(?![а-я])", low) is not None
 
 
 def ask_ambiguous(run: Run, a: Ambiguity) -> None:
