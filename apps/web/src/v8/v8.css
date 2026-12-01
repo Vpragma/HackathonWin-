@@ -251,3 +251,8 @@
   :root[data-theme] .b7-account .m7__field { height: 68px; }
   :root[data-theme] .app4 .b7-account .action:first-child { margin: 4px var(--p7-pad) 8px; }
 }
+@media (max-width: 1023px) {
+  :root[data-theme] .leaf .code-entry > .sign-card__secondary { flex-wrap: nowrap; gap: 8px; padding-bottom: 4px; }
+  :root[data-theme] .leaf .code-entry > .sign-card__secondary .button.button { flex: 0 1 auto; min-height: 44px; padding: 0; font-size: 0.875rem; white-space: nowrap; border: 0; }
+  :root[data-theme] .leaf[data-coding] .lf-codeline.lf-codeline { padding-bottom: 12px; }
+}
