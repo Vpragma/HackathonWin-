@@ -795,7 +795,7 @@
     "_about": "Сколько заплачено названным получателям за период (apps/agent/core/meanwhile.py).",
     "one": "С {date_from} по {date_to} вы заплатили: {parts}.",
     "many": "С {date_from} по {date_to} вы заплатили им {total}: {parts}.",
-    "nothing": "С {date_from} по {date_to} платежей не было: {payee}.",
+    "nothing": "Платежей получателю {payee} с {date_from} по {date_to} не было.",
     "part": "{payee} — {amount}",
     "part_none": "{payee} — ничего"
   },
