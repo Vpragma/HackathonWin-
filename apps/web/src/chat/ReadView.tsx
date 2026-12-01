@@ -164,7 +164,7 @@ export function SummaryText({
     </button>
   );
 
-  const body = (list: Part[][], more: boolean) =>
+  const body = (list: Part[][], more: boolean, compact = true) =>
     blocksOf(list).map((b, i) =>
       b.list ? (
         <ul key={i} className="answer__list">
@@ -173,12 +173,29 @@ export function SummaryText({
           ))}
         </ul>
       ) : (
-        b.lines.map((l, j) => (
-          <p key={`${i}-${j}`}>
-            {render(l, i * 100 + j)}
-            {more && lead && i === 0 && j === 0 ? <> {moreButton}</> : null}
-          </p>
-        ))
+        b.lines.map((l, j) => {
+          // телефон: операция — две строки листа вместо четырёх строк слов; вслух и для пульта — те же слова сервера
+          const op = compact && narrow && !lead ? operationOf(l) : null;
+          return op ? (
+            <p key={`${i}-${j}`} className="op7">
+              <span className="visually-hidden">{render(l, i * 100 + j)}</span>
+              <span className="op7__date num" aria-hidden="true">
+                {op.date}
+              </span>
+              <b className="op7__sum num" data-in={op.income ? "true" : undefined} aria-hidden="true">
+                {op.sum}
+              </b>
+              <span className="op7__who" aria-hidden="true">
+                <BankText value={op.who} />
+              </span>
+            </p>
+          ) : (
+            <p key={`${i}-${j}`}>
+              {render(l, i * 100 + j)}
+              {more && lead && i === 0 && j === 0 ? <> {moreButton}</> : null}
+            </p>
+          );
+        })
       ),
     );
 
@@ -188,11 +205,27 @@ export function SummaryText({
       {cut && !lead ? moreButton : null}
       {narrow && all ? (
         <Sheet title={t("v4.more")} onClose={() => setAll(false)}>
-          <div className="answer__summary">{body([...whole, ...tail], false)}</div>
+          <div className="answer__summary">{body([...whole, ...tail], false, false)}</div>
         </Sheet>
       ) : null}
     </div>
   );
+}
+
+export interface OperationLine {
+  date: string;
+  sum: string;
+  income: boolean;
+  who: string;
+}
+
+const OPERATION = /^(\d{2}\.\d{2}\.\d{4}) — (списание|поступление) ([\d\s\u00a0]+,\d{2}[\s\u00a0][A-Z]{3}): (.+?)(?:, «.+»)?\.?$/u;
+
+/** Строка операции словами сервера → дата, сумма, кто. Назначение — в «Показать все» и в выписке. Не операция — null. */
+export function operationOf(line: Part[]): OperationLine | null {
+  if (line.some((p) => p.fact_id)) return null;
+  const m = OPERATION.exec(line.map((p) => p.text ?? "").join("").trim());
+  return m ? { date: m[1], sum: `${m[2] === "поступление" ? "+" : "\u2212"}${m[3]}`, income: m[2] === "поступление", who: m[4] } : null;
 }
 
 /** Служебные слова итога: сами по себе ничего не говорят — фразой над карточкой быть не могут. */

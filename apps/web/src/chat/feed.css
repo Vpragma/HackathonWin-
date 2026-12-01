@@ -662,3 +662,25 @@
 
 /* вопрос из двух фраз: сказанное до вопроса — мелко под ним */
 .app4 .turn[data-kind="clarification"] .answer > .answer__summary > p.answer__before { margin: 6px 0 0; font: 400 var(--p7-15) / 1.4 var(--font-sans); letter-spacing: 0; color: var(--p7-on2); }
+
+/* операция на телефоне — строкой листа: дата и сумма, под ними — кто */
+.app4 .turn .answer .answer__summary > p.op7 {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 12px;
+  align-items: baseline;
+  margin: 0 -8px;
+  padding: 9px var(--p7-pad) 10px;
+  background: var(--p7-paper);
+  color: var(--p7-text);
+}
+.app4 .turn .answer .answer__summary > p:not(.op7) + p.op7 { margin-top: 10px; }
+.app4 .turn .answer .answer__summary > p.op7 + p.op7 { border-top: 1px solid var(--p7-rule); }
+.app4 .turn .answer .answer__summary > p.op7 + p:not(.op7) { margin-top: 10px; }
+.app4 .turn .op7__date { font-size: var(--p7-13); color: var(--p7-text2); }
+.app4 .turn .op7__sum { font-size: var(--p7-17); font-weight: 600; white-space: nowrap; }
+.app4 .turn .op7__sum[data-in] { color: var(--p7-ok); }
+.app4 .turn .op7__who { grid-column: 1 / -1; font-size: var(--p7-15); line-height: 1.3; }
+.app4 .turn .answer .answer__summary:has(> p.op7:last-child) { padding-bottom: 0; }
+.app4 .turn .answer .answer__summary:has(> p.op7:last-child) + .read { margin-top: 0; border-top: 1px solid var(--p7-rule); }
