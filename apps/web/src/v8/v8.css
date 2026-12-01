@@ -274,7 +274,7 @@
 :root[data-theme] .adm .adm-stats { border-radius: 20px; overflow: clip; }
 :root[data-theme] .adm .adm-stats > .adm-stat { border-radius: 0; }
 :root[data-theme] .adm .adm-panel .adm-stats { border-radius: 14px; }
-:root[data-theme] .adm .adm-stop__btn { background: var(--p7-red-fill); color: #fff; }
+:root[data-theme] .adm .adm-stop__btn { background: var(--p7-red-fill); color: var(--p7-on-fill); }
 /* вход в пульт на телефоне: кнопка лежит поверх строки — наведение её не закрашивает */
 @media (max-width: 1023px) {
   :root[data-theme] .adm-login .adm-people li .adm-btn.adm-btn:is(:hover, :active):not(:disabled) { background: none; }
