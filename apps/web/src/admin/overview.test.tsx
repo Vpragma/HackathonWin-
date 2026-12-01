@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import { at } from "./text";
 import type { Overview } from "./types";
 import { DeskProvider, type Desk } from "./ui";
-import { OverviewSection } from "./Watch";
+import { JournalSection, OverviewSection } from "./Watch";
 
 // «Обзор» пульта: «Денег ушло без подписи» — крупно и первым (пробное жюри 01.12, шаг 6 показа).
 
@@ -51,5 +51,26 @@ describe("обзор: денег ушло без подписи", () => {
     const { box } = await stat({ executed: 382, unsigned_out: 0, silent: 1 }, at("overview.unsigned"));
     expect(box).toHaveTextContent(at("overview.unsigned_part"));
     expect(box).toHaveAttribute("data-tone", "warn");
+  });
+});
+
+describe("запись разговора: номера по порядку цепочки", () => {
+  it("сообщение клиента записано в журнал позже справочника меток — на экране порядок номеров не нарушен", async () => {
+    const step = (seq: number, event: string, at_ms: number) => ({
+      event_id: `e${seq}`, at_ms, actor: "agent", event, tool: null, title: "", brief: `шаг ${seq}`, status: "ok", error_code: null, duration_ms: null, model: null, seq, hash: "9f00",
+    });
+    const turn = {
+      trace_id: "tr_1", session_id: "s", at: "2026-12-01T10:00:00+03:00", channel: "web", turn: 1, question: "сколько денег", user: "u", client_id: "c", name: "Ольга",
+      kind: "answer", answer: "100", operations: [], duration_ms: 1, document: false, signed: false, documents: [], seen_by_model: [], neighbours: [], calls_to_model: 0, calls_to_bank: 0, usd: "0", can_reveal: false,
+      steps: [step(685, "user_message", 0), step(681, "answer", 286), step(690, "refusal", 400)],
+    };
+    const desk = { api: { turn: async () => turn }, header: { now: "2026-12-01T10:00:00+03:00", me: { rights: [], sections: ["journal"] } }, open: vi.fn(), reload: vi.fn() };
+    const { container } = render(
+      <DeskProvider value={desk as unknown as Desk}>
+        <JournalSection query={new URLSearchParams("trace=tr_1")} />
+      </DeskProvider>,
+    );
+    await screen.findByText("шаг 685");
+    expect([...container.querySelectorAll(".adm-step__text")].map((el) => el.textContent)).toEqual(["шаг 681", "шаг 685", "шаг 690"]);
   });
 });
