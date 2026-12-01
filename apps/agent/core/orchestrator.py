@@ -891,6 +891,8 @@ class Orchestrator:
         ask = session.last_ask
         if ask is None or run.turn - ask.turn != 1 or not answers.denies(text) or wishes.pay_clause(intent.spoken(text)):
             return False
+        if undo.may_refuse(text) and await self._refuses_card(run):
+            return True  # «я просто спросил», «убери эту заявку» следом за карточкой — отказ от неё: отменяет код (круг 2, п. 41)
         try:
             doc = await run.gw.get_document(session.labeler.unmask_text(str(ask.document_id)))
         except BankError:
