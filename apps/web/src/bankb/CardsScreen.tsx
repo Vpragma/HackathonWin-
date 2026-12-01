@@ -42,7 +42,7 @@ function MyCards() {
       {(items) => (
         <ul className="bb-mycards">
           {items.map((c) => (
-            <li key={c.id} className="bb-block">
+            <li key={c.id} className="bb-block p7-scope">
               <MyCard card={c} />
             </li>
           ))}

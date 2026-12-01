@@ -34,6 +34,10 @@ PAID_RE = re.compile(
     r"(?:за|о|у|про|вы|пере)?плат(?:ил|ила|или|ив)|(?:за|у|о)плачен\w*|заплаци(?:л|у|ла|ли)|перев(?:ел|ела|ели|одил\w*)|перавев|пераводзи\w*|отправ(?:ил|лял)\w*|"
     r"перечисл(?:ил|ял)\w*|отдал\w*|потратил\w*|ушло|ушла|пошло|скинул\w*|кинул\w*)(?![а-я]))"
 )
+# «им», «обоим», «каждому» — речь о тех, кого предложили на выбор
+THEM_RE = re.compile(
+    r"(?<![а-я])(?:им|обоим|обеим|ему|ей|этим|этому|этой|каждому|каждой|всем|тому|той|двоим|троим|яму|ёй|еи|абодвум|кожнаму)(?![а-я])"
+)
 _ORD = (
     (r"перв\w+|пярш\w+|1(?:-?(?:му|й|ый|ого))?", 0), (r"втор\w+|друг(?:ому|ой|ого|ая)|2(?:-?(?:му|й|ой|ого))?", 1), (r"трет\w+|трэц\w+|3(?:-?(?:му|й|ий|ого))?", 2),
     (r"четв[её]рт\w+|4(?:-?(?:му|й|ый|ого))?", 3), (r"последн\w+|апошн\w+", -1),
@@ -78,6 +82,8 @@ async def paid(orch: Orchestrator, run: Run, pending: PendingClarification) -> b
     except BankError:
         named = []
     one = _ordinal(text, options)
+    if not named and one is None and THEM_RE.search(spoken(text)) is None:
+        return None  # «сколько я потратил на рекламу» — не о тех, из кого выбирают
     ids = [c.id for c in named] or ([str(one.payload["counterparty_id"])] if one else [str(o.payload["counterparty_id"]) for o in options])
     today = orch.clock.today()
     period = resolve_period(text, today)

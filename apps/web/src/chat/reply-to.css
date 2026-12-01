@@ -1,3 +1,5 @@
+/* Слой legacy2: сильнее прошлых кругов (legacy), слабее вида v7 (вне слоёв). */
+@layer legacy2 {
 /* Подсказка над полем: на какой вопрос ответит набранное («Напишу сам», «Уточню запрос»). */
 
 .reply-to {
@@ -44,4 +46,5 @@
 .error-block .option-button:disabled {
   opacity: 0.5;
   cursor: default;
+}
 }

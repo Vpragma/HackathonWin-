@@ -6,7 +6,7 @@
 // не грузится, экран не пустой, надписи не обрезаны и не перекрыты. В конце — что снято, что пропущено и почему.
 import { chromium } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { clipped } from "../e2e/lib/legible.ts";
@@ -61,7 +61,10 @@ const wants = (...ids) => !only || ids.some((id) => only.includes(id));
 
 mkdirSync(outDir, { recursive: true });
 const listFile = path.join(outDir, "shots.json");
-const shots = existsSync(listFile) ? JSON.parse(readFileSync(listFile, "utf-8")) : {};
+// Полный прогон начинает список заново: снимок прежнего вида не должен остаться на странице, если новый не снялся.
+const whole = !["only", "bank", "theme", "width"].some(option);
+const before = existsSync(listFile) ? JSON.parse(readFileSync(listFile, "utf-8")) : {};
+const shots = whole ? {} : before;
 const skipped = [];
 const notes = [];
 let taken = 0;
@@ -132,7 +135,7 @@ async function say(page, text) {
   await on.send(page).click();
   const turn = on.turns(page).nth(before);
   await on.answered(turn).waitFor({ timeout: 120_000 });
-  if (/не уложился во время/.test(await turn.innerText())) throw new Error("помощник не уложился во время: компьютер занят");
+  if (/не\s+уложился\s+во\s+время/.test(await turn.innerText())) throw new Error("помощник не уложился во время: компьютер занят");
   return turn;
 }
 
@@ -202,7 +205,12 @@ async function client(site, context, where) {
       await on.code(page).fill(digits);
       await on.sign(page).click();
       await on.signed(page).waitFor({ timeout: 30_000 });
-      await page.waitForFunction(() => /EXECUTED|ACCEPTED/.test([...document.querySelectorAll("[data-doc-status]")].at(-1)?.getAttribute("data-doc-status") ?? ""), null, { timeout: 25_000 });
+      // Банк исполняет через несколько секунд после подписи: на снимке нужен последний шаг пути. Не дождались — снимаем как есть и пишем.
+      const reached = (...statuses) => page.waitForFunction((list) => list.includes([...document.querySelectorAll("[data-doc-status]")].at(-1)?.getAttribute("data-doc-status")), statuses, { timeout: 40_000 });
+      await reached("EXECUTED").catch(async () => {
+        await reached("EXECUTED", "ACCEPTED");
+        notes.push(`signed · ${BANKS[bank]} · ${THEMES[theme]} · ${where.width}: банк ещё не исполнил, снято на «Принят банком»`);
+      });
       await foldPhone(page);
       await toTop(on.turns(page).last());
     });
@@ -453,6 +461,9 @@ try {
   await browser?.close();
   mock?.stop();
   site.stop();
+}
+for (const name of whole ? Object.keys(before) : []) {
+  if (!shots[name] && /^[\w-]+\.png$/.test(name)) rmSync(path.join(outDir, name), { force: true });
 }
 const files = writeIndex();
 const mb = files.reduce((sum, [name]) => sum + statSync(path.join(outDir, name)).size, 0) / 1048576;

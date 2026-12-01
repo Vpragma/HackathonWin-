@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
@@ -65,6 +65,14 @@ describe("расчёт досрочного погашения", () => {
     expect(firstAmount({ balance: "150.00", min_early: "100.00" })).toBe("100");
     expect(firstAmount({ balance: "2000.00", min_early: "99.50" })).toBe("1000");
   });
+});
+
+// периоды экранов считаются от сегодня, а операции заглушки — на 25.11.2026: без этого числа теста менялись бы в полночь
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-25T10:00:00+03:00") });
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("экраны «Деньги под контролем»", () => {

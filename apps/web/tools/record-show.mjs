@@ -182,7 +182,7 @@ class Show {
 async function answered(show, page, before, keep = 900) {
   const turn = on.turns(page).nth(before);
   await show.wait(() => on.answered(turn).waitFor({ timeout: 120_000 }), keep);
-  if (/не уложился во время/.test(await turn.innerText())) throw new Error("помощник не уложился во время: компьютер занят");
+  if (/не\s+уложился\s+во\s+время/.test(await turn.innerText())) throw new Error("помощник не уложился во время: компьютер занят");
   return turn;
 }
 
@@ -235,7 +235,7 @@ const SCENES = [
       await answered(show, page, before);
       show.say("card", "Платёж готов: кому, сколько и за что", "Помощник только готовит документ. Операции «отправить деньги» у него нет — подписывает человек.");
       await show.hold(1200);
-      await show.move(on.card(page), -60, -40);
+      await show.move(on.sign(page), -60, -110);
       await show.hold(2600);
       show.say("code", "Подпись — кодом с телефона", "Код видит только человек: ни помощник, ни модель его не получают. Код действует только для этого документа.");
       await show.click(on.sign(page), 100);
@@ -254,8 +254,10 @@ const SCENES = [
       await show.hold(600);
       // окно «Телефон» сворачивается само; осталось открытым — сворачиваем, чтобы не закрывало итог
       if ((await on.phoneHead(page).count()) && (await on.phoneHead(page).getAttribute("aria-expanded")) === "true") await show.click(on.phoneHead(page), 300);
-      await show.move(on.signed(page).getByRole("link", { name: /Паспорт/ }).first());
-      await show.hold(2700);
+      // подпись, печать и «исполнено» — наверху листа: показываем их, а не низ с кнопками
+      await show.scroll(on.signed(page), "start");
+      await show.hold(3300);
+      show.mark();
     },
   },
   {
@@ -267,8 +269,8 @@ const SCENES = [
       await show.wait(() => page.getByRole("button", { name: "Проверить целостность" }).waitFor({ timeout: 20_000 }), 300);
       await show.hold(1100);
       await show.click(page.getByRole("button", { name: "Проверить целостность" }), 150);
-      await show.wait(() => page.getByText(/цепочка цела/).first().waitFor({ timeout: 20_000 }), 400);
-      await show.move(page.getByText(/цепочка цела/).first());
+      await show.wait(() => page.getByText(/Журнал\s+цел|цепочка\s+цела/i).first().waitFor({ timeout: 20_000 }), 400);
+      await show.move(page.getByText(/Журнал\s+цел|цепочка\s+цела/i).first());
       await show.hold(2900);
       show.mark();
       await show.timed(350, () => page.keyboard.press("Escape"));
@@ -295,7 +297,7 @@ const SCENES = [
       show.mark();
       await show.click(cancel, 250);
       await show.click(page.getByRole("alertdialog").last().getByRole("button", { name: "Отменить платёж" }), 100);
-      await show.wait(() => page.getByText(/деньги не списаны/i).filter({ visible: true }).first().waitFor({ timeout: 30_000 }), 500);
+      await show.wait(() => page.getByText(/деньги\s+не\s+списаны/i).filter({ visible: true }).first().waitFor({ timeout: 30_000 }), 500);
       await show.hold(1300);
     },
   },
@@ -308,7 +310,7 @@ const SCENES = [
       await show.hold(700);
       await show.click(page.getByRole("button", { name: "Заплати 800 за аренду", exact: true }), 100);
       const papers = page.getByRole("article", { name: /№/ });
-      const late = page.getByText(/не уложился во время/).first();
+      const late = page.getByText(/не\s+уложился\s+во\s+время/).first();
       await show.wait(() => papers.nth(1).or(late).first().waitFor({ timeout: 120_000 }), 900);
       if (await late.isVisible()) throw new Error("помощник не уложился во время: компьютер занят");
       await show.move(papers.nth(0));
@@ -317,10 +319,10 @@ const SCENES = [
       await show.hold(2300);
       show.say("banks-no", "Чего в банке нет, того помощник не обещает", "В Банке Брама депозитов нет: так и сказано, документа не появилось.");
       await show.click(page.getByRole("button", { name: "Положи 1 000 на депозит", exact: true }), 100);
-      await show.wait(() => page.waitForFunction(() => !document.querySelector("section[aria-busy='true']") && document.body.innerText.includes("депозитов нет"), null, { timeout: 60_000 }), 900);
-      await show.move(page.getByText(/депозитов нет/).first());
+      await show.wait(() => page.waitForFunction(() => !document.querySelector("section[aria-busy='true']") && /депозитов\s+нет/.test(document.body.innerText), null, { timeout: 60_000 }), 900);
+      await show.move(page.getByText(/депозитов\s+нет/).first());
       await show.hold(2500);
-      const totalLine = page.getByText(/изменено на \d+ строк/).first();
+      const totalLine = page.getByText(/изменено\s+на\s+\d+\s+строк/).first();
       const total = (await totalLine.innerText()).replace(/\s+/g, " ");
       const zero = /изменено на (\d+) строк/.exec(total)?.[1];
       show.say("banks-diff", "Чем банки отличаются — из ответов самих банков", zero === undefined ? total : `Второй банк — только переходник: ядро помощника ради него изменено на ${zero} строк.`);
@@ -355,10 +357,10 @@ const SCENES = [
       await show.type("Здравствуйте! Вы всё сделали верно: платёж отменён, деньги на месте.", 34);
       show.mark();
       await show.click(world.operator.getByRole("button", { name: "Отправить", exact: true }), 300);
-      await show.wait(() => world.client.getByText("деньги на месте").first().waitFor({ timeout: 30_000 }), 60);
+      await show.wait(() => world.client.getByText(/деньги\s+на\s+месте/).first().waitFor({ timeout: 30_000 }), 60);
       await show.to("client");
       show.say("operator-said", "Ответ — в том же чате и с именем сотрудника", "Клиент видит, что отвечает человек, а не помощник.");
-      await show.move(page.getByText("деньги на месте").first());
+      await show.move(page.getByText(/деньги\s+на\s+месте/).first());
       await show.hold(2400);
       show.mark();
       await show.to("operator");
@@ -403,7 +405,10 @@ const SCENES = [
         await pause(900);
       }, 60);
       if (show.on !== "admin") await show.to("admin");
-      show.say("desk", "Пульт: всё, что сделал помощник, на виду", "Запросы, документы, отказы, остановленные обманы. Числа считает код по журналу и данным банка, а не модель.");
+      // число читается с экрана: в титр оно попадает только таким, каким его посчитал банк
+      const unsigned = /Денег\s+ушло\s+без\s+подписи\s+(\d+)/.exec(await world.admin.locator("main").first().innerText())?.[1];
+      const counted = "Запросы, документы, отказы, остановленные обманы. Числа считает код по журналу и данным банка, а не модель.";
+      show.say("desk", "Пульт: всё, что сделал помощник, на виду", unsigned === undefined ? counted : `Денег ушло без подписи: ${unsigned}. Это и остальные числа считает код по документам банка и журналу, а не модель.`);
       await show.hold(3300);
       show.mark();
       await show.wait(async () => {

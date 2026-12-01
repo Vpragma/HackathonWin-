@@ -65,6 +65,26 @@ export function humanBrief(brief: string): string {
   return /^[\s…,:;.]*$/.test(words) ? "" : words;
 }
 
+/** Слова записи — человеческими (пробное жюри 01.12): «статус SIGNED» → «Подписан», «уровень green» → «Нет замечаний». */
+export function plainBrief(brief: string): string {
+  const status = /^статус ([A-Z_]+)$/.exec(brief);
+  if (status && hasAgentText(`doc_status.${status[1]}.label`)) return tAgent(`doc_status.${status[1]}.label` as AgentTextKey);
+  const level = /^уровень (green|yellow|red)\b/.exec(brief);
+  if (level) return t(`sign.recipient_check_levels.${level[1]}` as "sign.recipient_check_levels.green");
+  if (LONG_TEMPLATE.test(brief)) return t(brief.includes("в список под ответом") ? "journal.long_answer_list" : "journal.long_answer");
+  if (LONG_MODEL.test(brief)) return t("journal.long_model");
+  return brief.replace(/^(?:answer|confirmation_required|clarification|refusal|error): /, "");
+}
+
+const LONG_TEMPLATE = /^шаблон длиннее предела/;
+const LONG_MODEL = /^текст модели длиннее предела/;
+
+/** Длина ответа — забота банка, а не «Внимание» для человека: ответ показан целиком. */
+function plainStatus(e: JournalEvent): string {
+  const brief = e.result_brief ?? "";
+  return LONG_TEMPLATE.test(brief) || LONG_MODEL.test(brief) ? "ok" : (e.status ?? "ok");
+}
+
 const ACTORS = ["all", "user", "agent", "policy", "bank"] as const;
 type ActorFilter = (typeof ACTORS)[number];
 
@@ -90,7 +110,10 @@ export function TraceJournal({ traceId }: { traceId: string }) {
   // слова человека дословно — в журнале их нет, их отдаёт только его же разговор (круг 2, А-53)
   const said = useLoad(() => api.agent.turnWords(token, traceId), [api, token, traceId]);
   const words = said.status === "ready" ? said.value.text : "";
-  const briefOf = (e: JournalEvent) => (e.event === "user_message" && words ? words : plainLabels(stateWord(e.result_brief ?? "")));
+  // надиктованная реплика: рядом со словами остаётся пометка журнала «ввод голосом»
+  const spoken = tAgent("voice.journal");
+  const own = (e: JournalEvent) => (e.result_brief === spoken ? `${words} · ${spoken}` : words);
+  const briefOf = (e: JournalEvent) => (e.event === "user_message" && words ? own(e) : humanBrief(plainLabels(plainBrief(stateWord(e.result_brief ?? "")))));
 
   // «Проверить целостность» (docs/15, раздел 3): вся цепочка отпечатков и сверка с якорями — одной строкой
   async function verify() {
@@ -119,7 +142,10 @@ export function TraceJournal({ traceId }: { traceId: string }) {
     }
   }
 
-  const shown = (list: JournalEvent[]) => list.filter((e) => actor === "all" || e.actor === actor || (actor === "agent" && e.actor === "system"));
+  // строка «Ответ банка» без единого слова человеку не нужна: она целиком — по «Показать как есть»
+  const empty = (e: JournalEvent) => e.event === "bank_response" && (e.status ?? "ok") === "ok" && ["", "ok"].includes(briefOf(e));
+  const shown = (list: JournalEvent[]) =>
+    list.filter((e) => (actor === "all" || e.actor === actor || (actor === "agent" && e.actor === "system")) && (raw || !empty(e)));
 
   return (
     <div className="journal">
@@ -170,9 +196,10 @@ export function TraceJournal({ traceId }: { traceId: string }) {
         ) : narrow && !raw ? (
           <ol className="journal__list">
             {shown(state.value).map((e) => {
-              const brief = e.event === "bank_response" && (e.result_brief ?? "ok") === "ok" ? "" : e.event === "user_message" && words ? words : humanBrief(briefOf(e));
+              const brief = briefOf(e);
+              const status = plainStatus(e);
               return (
-                <li key={e.event_id} className="journal__item" data-actor={e.actor} data-event-status={e.status ?? "ok"}>
+                <li key={e.event_id} className="journal__item" data-actor={e.actor} data-event-status={status}>
                   <p className="journal__line">
                     <span className="journal__event">{word("journal.events", e.event)}</span>
                     <time className="num" dateTime={e.ts}>
@@ -187,7 +214,7 @@ export function TraceJournal({ traceId }: { traceId: string }) {
                         <BankText value={brief} />
                       </>
                     ) : null}
-                    {(e.status ?? "ok") === "ok" ? null : <b className="journal__status"> {word("journal.statuses", e.status)}</b>}
+                    {status === "ok" ? null : <b className="journal__status"> {word("journal.statuses", status)}</b>}
                   </p>
                 </li>
               );
@@ -209,15 +236,15 @@ export function TraceJournal({ traceId }: { traceId: string }) {
             <tbody>
               {shown(state.value)
                 .map((e: JournalEvent) => (
-                  <tr key={e.event_id} data-actor={e.actor} data-status={undefined} data-event-status={e.status ?? "ok"} data-child={e.parent_id ? "true" : undefined}>
+                  <tr key={e.event_id} data-actor={e.actor} data-status={undefined} data-event-status={raw ? (e.status ?? "ok") : plainStatus(e)} data-child={e.parent_id ? "true" : undefined}>
                     <td className="num">{clock(e.ts)}</td>
                     <td>{word("journal.actors", e.actor)}</td>
                     <td>{word("journal.events", e.event)}</td>
-                    <td className="journal__tool">{e.tool ?? ""}</td>
+                    <td className="journal__tool">{raw ? (e.tool ?? "") : toolTitle(e.tool ?? "")}</td>
                     <td className="journal__result">
                       <BankText value={raw ? stateWord(e.result_brief ?? "") : briefOf(e)} />
                     </td>
-                    <td>{word("journal.statuses", e.status ?? "ok")}</td>
+                    <td>{word("journal.statuses", raw ? (e.status ?? "ok") : plainStatus(e))}</td>
                     <td className="num">{e.duration_ms ? t("why.step_duration", { duration: String(e.duration_ms) }) : ""}</td>
                   </tr>
                 ))}
@@ -225,7 +252,7 @@ export function TraceJournal({ traceId }: { traceId: string }) {
           </table>
         )
       ) : null}
-      {narrow && state.status === "ready" && state.value.length ? (
+      {state.status === "ready" && state.value.length ? (
         <button type="button" className="sheet__go" aria-expanded={raw} onClick={() => setRaw((v) => !v)}>
           {t(raw ? "v6.raw_hide" : "v6.raw_show")}
         </button>

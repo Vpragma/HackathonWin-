@@ -42,6 +42,14 @@ function FactButton({ fact, label, active, onFact, controls, big = false }: { fa
 /** Строка-пункт: со знаком списка или с номером документа. */
 const ITEM = /^\s*(?:[-–—•*]\s|\d+[.)]\s|№)/;
 const LIST_MARK = /^\s*(?:[-–—•*]|\d+[.)])\s+/;
+/** Операция и месяц выписки: «24.11.2026 — списание 800,00 BYN: …», «Ноябрь 2026 — поступлений: 2, на …». Период — не строка. */
+const DATED =
+  /^\s*(?:\d{2}\.\d{2}\.\d{4}|(?:январь|февраль|март|апрель|май|июнь|июль|август|сентябрь|октябрь|ноябрь|декабрь)(?:\s\d{4})?)\s[—–]\s(?!\d{2}\.\d{2}\.\d{4})/i;
+
+/** Строка списка: пункт, документ, операция, месяц. Дата в строке — ссылка на факт, поэтому смотрим на строку целиком. */
+function isRow(line: Part[]): boolean {
+  return (!line[0]?.fact_id && ITEM.test(line[0]?.text ?? "")) || DATED.test(line.map((p) => p.text ?? "").join(""));
+}
 
 /**
  * Итог текстом: переносы строк — переносы, строки «- …», «• …», «1. …» — список (hq-web: список одной строкой
@@ -147,14 +155,16 @@ export function SummaryText({
   };
 
   // список не рвётся посередине: видно начало, кнопка под ним называет, сколько строк всего, и открывает список целиком
-  const items = [...whole, ...tail].filter((line) => !line[0].fact_id && ITEM.test(line[0].text ?? "")).length;
+  const items = [...whole, ...tail].filter(isRow).length;
+  // все строки уже на виду, спрятаны только слова под ними — «Показать все 3» звало бы к тому, что и так видно
+  const hidden = items > shown.filter(isRow).length;
   const moreButton = (
     <button type="button" className="answer__more" onClick={() => setAll(true)}>
-      {lead || !(tail.length || items > 1) ? t("v4.more") : items > 1 ? t("v6.all_rows", { count: String(items) }) : t("v6.show_all")}
+      {lead || !(tail.length || items > 1) || (items > 1 && !hidden) ? t("v4.more") : items > 1 ? t("v6.all_rows", { count: String(items) }) : t("v6.show_all")}
     </button>
   );
 
-  const body = (list: Part[][], more: boolean) =>
+  const body = (list: Part[][], more: boolean, compact = true) =>
     blocksOf(list).map((b, i) =>
       b.list ? (
         <ul key={i} className="answer__list">
@@ -163,12 +173,29 @@ export function SummaryText({
           ))}
         </ul>
       ) : (
-        b.lines.map((l, j) => (
-          <p key={`${i}-${j}`}>
-            {render(l, i * 100 + j)}
-            {more && lead && i === 0 && j === 0 ? <> {moreButton}</> : null}
-          </p>
-        ))
+        b.lines.map((l, j) => {
+          // телефон: операция — две строки листа вместо четырёх строк слов; вслух и для пульта — те же слова сервера
+          const op = compact && narrow && !lead ? operationOf(l) : null;
+          return op ? (
+            <p key={`${i}-${j}`} className="op7">
+              <span className="visually-hidden">{render(l, i * 100 + j)}</span>
+              <span className="op7__date num" aria-hidden="true">
+                {op.date}
+              </span>
+              <b className="op7__sum num" data-in={op.income ? "true" : undefined} aria-hidden="true">
+                {op.sum}
+              </b>
+              <span className="op7__who" aria-hidden="true">
+                <BankText value={op.who} />
+              </span>
+            </p>
+          ) : (
+            <p key={`${i}-${j}`}>
+              {render(l, i * 100 + j)}
+              {more && lead && i === 0 && j === 0 ? <> {moreButton}</> : null}
+            </p>
+          );
+        })
       ),
     );
 
@@ -178,11 +205,27 @@ export function SummaryText({
       {cut && !lead ? moreButton : null}
       {narrow && all ? (
         <Sheet title={t("v4.more")} onClose={() => setAll(false)}>
-          <div className="answer__summary">{body([...whole, ...tail], false)}</div>
+          <div className="answer__summary">{body([...whole, ...tail], false, false)}</div>
         </Sheet>
       ) : null}
     </div>
   );
+}
+
+export interface OperationLine {
+  date: string;
+  sum: string;
+  income: boolean;
+  who: string;
+}
+
+const OPERATION = /^(\d{2}\.\d{2}\.\d{4}) — (списание|поступление) ([\d\s\u00a0]+,\d{2}[\s\u00a0][A-Z]{3}): (.+?)(?:, «.+»)?\.?$/u;
+
+/** Строка операции словами сервера → дата, сумма, кто. Назначение — в «Показать все» и в выписке. Не операция — null. */
+export function operationOf(line: Part[]): OperationLine | null {
+  if (line.some((p) => p.fact_id)) return null;
+  const m = OPERATION.exec(line.map((p) => p.text ?? "").join("").trim());
+  return m ? { date: m[1], sum: `${m[2] === "поступление" ? "+" : "\u2212"}${m[3]}`, income: m[2] === "поступление", who: m[4] } : null;
 }
 
 /** Служебные слова итога: сами по себе ничего не говорят — фразой над карточкой быть не могут. */
@@ -258,16 +301,18 @@ const FIRST_ROWS = 3;
  * первом экране не было ни одного счёта — итог и кнопка (круг 3 проверяющих, А32). Не список — null.
  */
 export function firstRows(lines: Part[][]): { lines: Part[][]; cut: boolean } | null {
-  const row = (line: Part[]) => !line[0].fact_id && ITEM.test(line[0].text ?? "");
-  const from = lines.findIndex(row);
+  const from = lines.findIndex(isRow);
   let to = from;
-  while (to >= 0 && to < lines.length && to - from < FIRST_ROWS && row(lines[to])) to += 1;
+  while (to >= 0 && to < lines.length && to - from < FIRST_ROWS && isRow(lines[to])) to += 1;
   if (from < 0 || to - from < 2) return null;
   return { lines: lines.slice(0, to), cut: to < lines.length };
 }
 
 /** Конец фразы: точка, «!» или «?» перед пробелом и заглавной — но не точка инициала («С. М.»). */
 const SENTENCE_END = /(?<![\s.(«][А-ЯЁA-Z])[.!?](?=\s+[А-ЯЁA-Z«])/;
+
+/** Сразу после двоеточия — одно число и конец фразы. */
+const COUNT = /^\s*\d{1,3}(?=\s*(?:[.!]|$))/;
 
 /**
  * Первая фраза строки, а в ней — только сказанное до двоеточия: «Подготовил платёж: ИП Ковалёв С. М., 800,00 BYN.» →
@@ -286,6 +331,18 @@ export function firstSentence(line: Part[]): { line: Part[]; cut: boolean } {
     const m = SENTENCE_END.exec(text);
     const colon = text.indexOf(":");
     if (colon >= 0 && (!m || colon < m.index)) {
+      // «Подготовил документов: 2.» — после двоеточия одно число, оно и есть смысл фразы: без него фраза сломана
+      const after = text.slice(colon + 1);
+      const count = COUNT.exec(after);
+      if (count) {
+        out.push({ text: `${text.slice(0, colon + 1)}${count[0].trimEnd()}.` });
+        return { line: out, cut: Boolean(after.slice(count[0].length).replace(/^[.!]/, "").trim()) || i < line.length - 1 };
+      }
+      const next = line[i + 1];
+      if (!after.trim() && next && /^\d{1,3}$/.test((next.text ?? "").trim())) {
+        out.push({ text }, next, { text: "." });
+        return { line: out, cut: i + 2 < line.length };
+      }
       out.push({ text: `${text.slice(0, colon).trimEnd()}.` });
       return { line: out, cut: true };
     }
@@ -388,7 +445,7 @@ export function ReadView({ answer, activeFact, onFact }: { answer: AgentResponse
   const few = narrow && rows.length > ROWS + 1;
 
   return (
-    <div className="read" data-bare={view.headline_label || headline || view.period_text || assumptions ? undefined : "true"}>
+    <div className="read p7" data-bare={view.headline_label || headline || view.period_text || assumptions ? undefined : "true"}>
       {view.headline_label ? (
         <p className="read__label">{short(view.headline_label) === view.headline_label ? view.headline_label : t("v6.available_on", { account: short(view.headline_label) })}</p>
       ) : null}
@@ -420,8 +477,8 @@ export function ReadView({ answer, activeFact, onFact }: { answer: AgentResponse
       ) : null}
       {view.file_url && isOwnLink(view.file_url) ? (
         <p className="read__file">
-          <a href={view.file_url} download={view.file_name ?? undefined}>
-            <BankText value={view.file_name ?? view.file_url} />
+          <a className="p7-strip read__save" href={view.file_url} download={view.file_name ?? undefined}>
+            <span>{t("v7.feed.save")}</span> <BankText className="read__file-name" value={view.file_name ?? view.file_url} />
           </a>
         </p>
       ) : null}

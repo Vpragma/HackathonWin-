@@ -292,7 +292,7 @@ async def test_forecast_is_not_counted_further_than_a_year(h: Harness) -> None:
 
 
 async def test_not_found_says_where_it_looked(h: Harness) -> None:
-    """Разбор ошибки по четырём пунктам: у «не нашёл» есть «почему» — где искал."""
+    """Назван тот, кого в справочнике нет (круг 4): вопрос «не нашёл …, с кем?» — и в нём сказано, где искал."""
     r = await h.run("reconcile_counterparty", counterparty_id="Несуществующий Завод", period="за год")
-    assert r.status == "error" and r.error.code == "NOT_FOUND"
-    assert "справочнике контрагентов" in r.error.why
+    assert r.status == "clarification" and r.clarification.question.startswith("Не нашёл «Несуществующий Завод»")
+    assert "справочнике контрагентов" in r.clarification.reason

@@ -6,6 +6,7 @@ import { formatDate } from "../format/date";
 import { formatMoney } from "../format/money";
 import { useShell } from "../shell/ShellContext";
 import { EmptyNote } from "../v4/Art";
+import { PaperHead } from "../v7/Paper";
 import { AssistantSays } from "../v4/AssistantSays";
 import { BackToBank } from "../v4/BackToBank";
 import { hasAgentText, hasText, t, tAgent, type AgentTextKey } from "../texts";
@@ -14,6 +15,7 @@ import { shareText as share, SpendingDonut } from "./Donut";
 import { lastMonths, monthBounds } from "./num";
 import { Loaded, monthLabel, Operations, Panel, seasonLabel, Segmented } from "./parts";
 import { readPreset, type Preset } from "./preset";
+import "./fixed-note.css";
 import { useLoad } from "./useLoad";
 
 type View = "chart" | "table";
@@ -125,7 +127,8 @@ function Analytics({ preset }: { preset: Preset | null }) {
           <AnalyticsNote groups={categories.state.data.groups ?? []} />
         ) : null}
 
-        <div className="duo6">
+        <div className="duo6 p7">
+          <PaperHead as="p" title={t("money.analytics.total")} note={categories.state.status === "ready" ? `${formatDate(categories.state.data.date_from)} — ${formatDate(categories.state.data.date_to)}` : ""} seed={`analytics${months}`} />
           <section className="ring-tile" aria-labelledby="ring-title">
             <h2 id="ring-title" className="visually-hidden">
               {t("money.analytics.ring_title")}
@@ -135,6 +138,53 @@ function Analytics({ preset }: { preset: Preset | null }) {
               {(rep) => <SpendingDonut report={rep} selected={pick?.kind === "category" ? pick.key : null} />}
             </Loaded>
           </section>
+          <Panel
+            id="an-month"
+            title={t("money.analytics.by_month")}
+            aside={<Legend items={[{ key: "income", label: t("money.analytics.income"), line: true }, { key: "expenses", label: t("money.table.expenses") }]} />}
+          >
+            <Loaded state={monthly.state} reload={monthly.reload}>
+              {(rep) => {
+                const flows = rep.months ?? [];
+                const currency = rep.currency ?? "BYN";
+                // столбец — расходы месяца одним цветом: разбивка по категориям уже в кольце и списке рядом, а
+                // второй набор цветов на том же экране проверяющие читали как «несвязанные тона» (review-light)
+                const columns: Column[] = flows.map((m) => ({
+                  key: m.month,
+                  label: monthLabel(m.month, true),
+                  segments: [{ key: "expenses", value: m.expenses }],
+                  total: m.expenses,
+                  totalText: formatMoney(m.expenses, currency),
+                  line: m.income,
+                  lineText: formatMoney(m.income, currency),
+                }));
+                return view === "chart" ? (
+                  <>
+                    <MonthColumns columns={columns} label={t("money.analytics.by_month")} lineLabel={t("money.analytics.income")} selected={pick?.kind === "month" ? pick.key : null} onSelect={(key) => setPick(pick?.key === key ? null : { kind: "month", key })} />
+                  </>
+                ) : (
+                  <table className="table" aria-label={t("money.analytics.by_month")}>
+                    <thead>
+                      <tr>
+                        <th scope="col">{t("money.table.month")}</th>
+                        <th scope="col" className="amount-col">{t("money.analytics.income")}</th>
+                        <th scope="col" className="amount-col">{t("money.table.expenses")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {flows.map((m) => (
+                        <tr key={m.month}>
+                          <th scope="row">{monthLabel(m.month)}</th>
+                          <td className="amount-col num">{formatMoney(m.income, currency)}</td>
+                          <td className="amount-col num">{formatMoney(m.expenses, currency)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                );
+              }}
+            </Loaded>
+          </Panel>
           <div className="duo6__list">
             <Panel id="an-cat" title={t("money.analytics.by_category")} aside={toggle}>
               <Loaded state={categories.state} reload={categories.reload}>
@@ -159,7 +209,7 @@ function Analytics({ preset }: { preset: Preset | null }) {
                         </button>
                       ) : null}
                       {view === "chart" ? (
-                        <BarList rows={allCats ? bars : bars.slice(0, TOP_CATS)} total={rep.total} label={t("money.analytics.by_category")} selected={pick?.kind === "category" ? pick.key : null} onSelect={(key) => setPick(pick?.key === key ? null : { kind: "category", key })} />
+                        <BarList hatch rows={allCats ? bars : bars.slice(0, TOP_CATS)} total={rep.total} label={t("money.analytics.by_category")} selected={pick?.kind === "category" ? pick.key : null} onSelect={(key) => setPick(pick?.key === key ? null : { kind: "category", key })} />
                       ) : (
                         <table className="table" aria-label={t("money.analytics.by_category")}>
                           <thead>
@@ -197,58 +247,10 @@ function Analytics({ preset }: { preset: Preset | null }) {
             </Panel>
           </div>
         </div>
-        {picked && pick?.kind === "category" ? <Operations title={picked.title} items={picked.items} onClose={() => setPick(null)} /> : null}
+        {picked ? <Operations title={picked.title} items={picked.items} onClose={() => setPick(null)} /> : null}
 
         <div className="analytics">
           <div className="analytics__col">
-            <Panel
-              id="an-month"
-              title={t("money.analytics.by_month")}
-              aside={<Legend items={[{ key: "income", label: t("money.analytics.income"), line: true }, { key: "expenses", label: t("money.table.expenses") }]} />}
-            >
-              <Loaded state={monthly.state} reload={monthly.reload}>
-                {(rep) => {
-                  const flows = rep.months ?? [];
-                  const currency = rep.currency ?? "BYN";
-                  // столбец — расходы месяца одним цветом: разбивка по категориям уже в кольце и списке рядом, а
-                  // второй набор цветов на том же экране проверяющие читали как «несвязанные тона» (review-light)
-                  const columns: Column[] = flows.map((m) => ({
-                    key: m.month,
-                    label: monthLabel(m.month, true),
-                    segments: [{ key: "expenses", value: m.expenses }],
-                    total: m.expenses,
-                    totalText: formatMoney(m.expenses, currency),
-                    line: m.income,
-                    lineText: formatMoney(m.income, currency),
-                  }));
-                  return view === "chart" ? (
-                    <>
-                      <MonthColumns columns={columns} label={t("money.analytics.by_month")} lineLabel={t("money.analytics.income")} selected={pick?.kind === "month" ? pick.key : null} onSelect={(key) => setPick(pick?.key === key ? null : { kind: "month", key })} />
-                    </>
-                  ) : (
-                    <table className="table" aria-label={t("money.analytics.by_month")}>
-                      <thead>
-                        <tr>
-                          <th scope="col">{t("money.table.month")}</th>
-                          <th scope="col" className="amount-col">{t("money.analytics.income")}</th>
-                          <th scope="col" className="amount-col">{t("money.table.expenses")}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {flows.map((m) => (
-                          <tr key={m.month}>
-                            <th scope="row">{monthLabel(m.month)}</th>
-                            <td className="amount-col num">{formatMoney(m.income, currency)}</td>
-                            <td className="amount-col num">{formatMoney(m.expenses, currency)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  );
-                }}
-              </Loaded>
-            </Panel>
-            {picked && pick?.kind === "month" ? <Operations title={picked.title} items={picked.items} onClose={() => setPick(null)} /> : null}
             <Panel id="an-trend" title={t("money.analytics.trends")} sub={trends.state.status === "ready" ? t("money.analytics.trends_sub", { month: monthLabel(trends.state.data.month) }) : undefined}>
               <Loaded state={trends.state} reload={trends.reload}>
                 {(rep) => {

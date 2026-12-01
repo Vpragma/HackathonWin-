@@ -2,7 +2,6 @@ import { useState } from "react";
 import { bankName, type BankId } from "../bankChoice";
 import { ownDocumentName } from "../bankb/look";
 import { BankText } from "../components/BankText";
-import { BankMark } from "../components/Icon";
 import { StatusBadge } from "../components/StatusBadge";
 import type { AgentResponse } from "../contracts/agent_response";
 import type { Document } from "../contracts/bank";
@@ -12,6 +11,7 @@ import { hasText, t } from "../texts";
 import type { Side } from "./client";
 import { plural } from "./differences";
 import type { SideState } from "./useTwoBanks";
+import { BankSign } from "../v7/marks";
 import { WireView, type Pick } from "./Wire";
 
 /** Один банк на экране «Два банка»: кто вошёл, ответ помощника, документ и как помощник спросил банк. */
@@ -19,9 +19,11 @@ export function SidePanel({ bank, side, state, known, pick, onPick }: { bank: Ba
   // формат банка виден и тогда, когда к банку за ответом не ходили: его называет отчёт помощника
   const api = (state.phase === "done" ? state.wire?.api : undefined) ?? known;
   return (
-    <section className="tb-side" data-bank={bank} aria-label={bankName(bank)} aria-busy={state.phase === "busy"}>
+    <section className="tb-side p7-scope" data-bank={bank} aria-label={bankName(bank)} aria-busy={state.phase === "busy"}>
       <header className="tb-side__head">
-        <BankMark bank={bank} size={40} />
+        <span className="tb-sign" data-bank={bank}>
+          <BankSign bank={bank} size={26} />
+        </span>
         <div className="tb-side__who">
           <h2>{bankName(bank)}</h2>
           <p>{side ? <BankText value={side.client} /> : t("twobanks.entering")}</p>

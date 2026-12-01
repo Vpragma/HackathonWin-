@@ -1,9 +1,10 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { BankText } from "../components/BankText";
 import { Icon } from "../components/Icon";
 import { categoryIcon, type CategoryKey } from "../format/category";
 import { useNarrow } from "../components/useNarrow";
 import { formatMoney } from "../format/money";
+import { HATCHES, HatchDefs } from "../v7/MoneyPicture";
 import { kop } from "./num";
 
 /**
@@ -35,8 +36,11 @@ export function BarList({
   onSelect,
   label,
   total,
+  hatch = false,
 }: {
   rows: BarRow[];
+  /** Слева — образец штриховки части, тот же, что в кольце и ленте. */
+  hatch?: boolean;
   selected?: string | null;
   onSelect?: (key: string) => void;
   label: string;
@@ -47,12 +51,14 @@ export function BarList({
   const max = total ? Math.max(biggest, Math.abs(kop(total))) : biggest;
   return (
     <ul className="bars" aria-label={label}>
-      {rows.map((r) => {
+      {rows.map((r, i) => {
         const width = Math.max(0.6, (Math.abs(kop(r.value)) / max) * 100);
         const mark = r.baseline ? (Math.abs(kop(r.baseline)) / max) * 100 : null;
         const body: ReactNode = (
           <>
-            {r.cat ? (
+            {hatch ? (
+              <span className="h7 k7__swatch" data-hatch={i < HATCHES ? i : "rest"} aria-hidden="true" />
+            ) : r.cat ? (
               <span className="icon-tile" data-cat={r.cat}>
                 <Icon name={categoryIcon(r.cat)} size={18} />
               </span>
@@ -121,22 +127,25 @@ const PAD = { top: 26, right: 4, bottom: 30, left: 4 };
  */
 export function MonthColumns({ columns, selected, onSelect, label, lineLabel }: { columns: Column[]; selected?: string | null; onSelect?: (key: string) => void; label: string; lineLabel: string }) {
   const narrow = useNarrow();
-  const W = narrow ? 326 : 700;
-  const H = narrow ? 200 : 150;
+  const id = useId().replace(/:/g, "");
+  const W = narrow ? 326 : 456;
+  const H = narrow ? 200 : 170;
   const max = Math.max(1, ...columns.map((c) => Math.max(kop(c.total), kop(c.line ?? "0"))));
   const innerW = W - PAD.left - PAD.right;
   const innerH = H - PAD.top - PAD.bottom;
   const step = innerW / Math.max(1, columns.length);
-  const gap = narrow ? 4 : 8;
+  const gap = narrow ? 4 : 12;
   const barW = Math.min(narrow ? 22 : 34, step * 0.36);
   const y = (v: number) => PAD.top + innerH - (v / max) * innerH;
-  const figures = !narrow && barW >= 30; // сумма над столбцом — когда помещается
-  const bar = (key: string, x: number, value: number, kind: "income" | "expenses", text: string | undefined) => {
+  const roomy = !narrow && step >= 100; // сумма над каждым столбцом — когда помещается
+  const top = { income: Math.max(0, ...columns.map((c) => kop(c.line ?? "0"))), expenses: Math.max(0, ...columns.map((c) => kop(c.total))) };
+  const bar = (key: string, x: number, value: number, kind: "income" | "expenses", text: string | undefined, last: boolean) => {
+    const figures = roomy || (!narrow && step >= 60 && (last || value === top[kind])); // тесно — только последний месяц и самый высокий столбец
     const h = Math.max(value > 0 ? 3 : 0, (value / max) * innerH);
     if (h <= 0) return null;
     return (
       <g key={key}>
-        <rect className={kind === "income" ? "columns__in" : "columns__seg"} x={x} y={PAD.top + innerH - h} width={barW} height={h} rx={Math.min(4, h / 2)} />
+        <rect className={kind === "income" ? "columns__in" : "columns__seg"} style={{ fill: kind === "income" ? "currentColor" : `url(#${id}-1)` }} x={x} y={PAD.top + innerH - h} width={barW} height={h} rx={Math.min(4, h / 2)} />
         {figures && text ? (
           <text className="columns__sum" x={x + barW / 2} y={PAD.top + innerH - h - 8} textAnchor="middle">
             {text}
@@ -148,6 +157,7 @@ export function MonthColumns({ columns, selected, onSelect, label, lineLabel }: 
   return (
     <div className="columns">
       <svg className="columns__svg" viewBox={`0 0 ${W} ${H}`} role="group" aria-label={label}>
+        <HatchDefs id={id} />
         <line className="columns__grid" x1={PAD.left} x2={W - PAD.right} y1={y(0)} y2={y(0)} />
         {columns.map((c, i) => {
           const mid = PAD.left + step * i + step / 2;
@@ -173,8 +183,8 @@ export function MonthColumns({ columns, selected, onSelect, label, lineLabel }: 
               }
             >
               <rect className="columns__hit" x={PAD.left + step * i} y={PAD.top} width={step} height={innerH + PAD.bottom} />
-              {c.line ? bar("in", mid - gap / 2 - barW, kop(c.line), "income", whole(c.line)) : null}
-              {c.segments.map((s) => bar(s.key, c.line ? mid + gap / 2 : mid - barW / 2, kop(s.value), "expenses", whole(s.value)))}
+              {c.line ? bar("in", mid - gap / 2 - barW, kop(c.line), "income", whole(c.line), i === columns.length - 1) : null}
+              {c.segments.map((s) => bar(s.key, c.line ? mid + gap / 2 : mid - barW / 2, kop(s.value), "expenses", whole(s.value), i === columns.length - 1))}
               <text className="columns__label" x={mid} y={H - 8} textAnchor="middle">
                 {c.label}
               </text>

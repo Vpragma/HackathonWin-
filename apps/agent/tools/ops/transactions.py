@@ -453,7 +453,7 @@ async def _paid_to(ctx: OpContext, result: OpResult, ids: list[str], date_from: 
         total += spent
     if len(ids) > 1:
         ctx.facts.money(texts.label("spent_total"), total, step=ctx.step_id, event=None, source="calc")
-    key = "nothing" if not total else "one" if len(ids) == 1 else "many"
+    key = ("nothing" if len(ids) == 1 else "nothing_many") if not total else "one" if len(ids) == 1 else "many"
     line = texts.t(f"paid_to.{key}", total=format_money(total), parts=", ".join(parts), payee=" и ".join(names), **dates)
     result.brief, result.summary_lines, result.keep_template = line, [line], True
     result.data_for_model = {**dates, "total_text": format_money(total)}

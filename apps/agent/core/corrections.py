@@ -424,7 +424,11 @@ def find(
         # «пусть будет 850 и добавь в назначение „за декабрь“»: остальная поправка — без этих слов
         said, rest = added
         other = find(rest, current, fresh=False, total=total) if rest else None
-        return Correction(amount=other.amount if other else None, recipient=other.recipient if other else "", purpose=said, append=True)
+        amount = other.amount if other else None
+        sums = [a for a in takeback.amounts(rest) if a > 0] if rest and amount is None else []
+        if len(sums) == 1:
+            amount = sums[0]  # «допиши в назначение: за декабрь, сумму поставь 850»: сумма рядом не теряется
+        return Correction(amount=amount, recipient=other.recipient if other else "", purpose=said, append=True)
     if said := explicit_purpose(text):
         return Correction(purpose=said, exact=True)  # в явном назначении ни сумму, ни получателя не ищем: «счёт 1183» — его слова
     if EXPLAIN_RE.search(spoken(text)) and not ORDER_FIX_RE.search(spoken(text)):

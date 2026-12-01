@@ -1,6 +1,7 @@
 import type { AgentResponse } from "../contracts/agent_response";
 import { t } from "../texts";
 import { PLAIN_ERRORS, refusalLead } from "./Answer";
+import { askedOf } from "./asked";
 import { isRichView } from "./MoneyView";
 import { firstRows, firstSentence, LONG, opening, spoken, type Part } from "./ReadView";
 
@@ -79,6 +80,8 @@ export function shown(a: ShownAnswer, whole = false): Shown {
     if (stopped) return { ...out, words: plain(firstSentence([{ text: t("v6.fraud_lead", { doc_number: a.pending_action.document_number }) }]).line), more: join(lines) };
     return { ...out, words: plain(first.line), more: cut ? [join(lines), ...tail].join("\n") : "" };
   }
+  const asked = a.view ? null : askedOf(a);
+  if (asked) return { ...out, words: [asked.question, asked.before].filter(Boolean).join("\n"), inCard: asked.onSheet };
   const list = firstRows([...lines, ...tail.map((text): Part[] => [{ text }])]);
   if (list) {
     const words = join(list.lines);

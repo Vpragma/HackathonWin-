@@ -40,7 +40,9 @@ def period(text: str, today: date) -> dict[str, str] | None:
 async def payee(run: Any, text: str) -> dict[str, str] | None:
     """Получатель из справочника, названный точно, — ответ на «кому платим?»; «за вакцины» рядом — назначение. Опечатка,
     двое или новое дело с глаголом — None."""
-    if intent.allowed_drafts(text, verbless=False) or "?" in text:
+    drafts = intent.allowed_drafts(text, verbless=False)
+    # «Чистый круг, по ним и платим», «платим Чистому кругу»: слово «платим» без суммы — не новое дело, а тот же ответ
+    if "?" in text or drafts - {"create_payment_draft"} or (drafts and intent.user_amounts(text)):
         return None
     try:
         book = await payees.book(run)

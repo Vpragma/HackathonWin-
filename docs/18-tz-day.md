@@ -248,7 +248,7 @@ py scripts\new_bank_adapter.py check --name tz
 
 **Подключение третьим банком — три файла (учение 2: пять минут вместе с подписью):**
 
-1. `apps/common/settings.py` — адрес: поле `bank_tz_url_raw: str | None = Field(default=None, validation_alias="AGENT_BANK_TZ_URL")` и
+1. `apps/common/settings.py` — адрес: поле `bank_tz_url_raw: str | None` по образцу соседнего `bank_b_url_raw` (переменная — с `TZ` вместо `B`) и
    свойство `bank_tz_url` с адресом стенда по умолчанию.
 2. `apps/agent/gateway/factory.py` — клиент `http_tz` рядом с `http_b`; `"tz"` в списке `BankConnector.banks` (без этого `X-Bank: tz` —
    отказ 400); ветка `"tz"` в `client_of`, `display_name`, `gateway`; закрыть клиент в `aclose`.

@@ -1,0 +1,489 @@
+/* Оболочка v7: стол, шапка, вкладки, колонка бумаг, поле ввода, главная. Правила вне слоёв, файл подключён последним. */
+
+html, body, .app4 {
+  background: var(--p7-desk);
+  font-family: var(--font-sans);
+}
+.app4 { color: var(--p7-on); }
+.app4 .mtop, .app4 .askbar, .app4 .assistant__composer, .app4 .side {
+  background: var(--p7-desk);
+}
+.app4 .askbar::before, .app4 .assistant__composer::before { content: none; }
+
+/* знак Писаря: перо чернилами стола, без плитки */
+.p7-pen {
+  flex: none;
+  background: currentColor;
+  mask: var(--glyph) center / contain no-repeat;
+}
+
+/* поле ввода — строка со стола */
+.app4 .composer .composer__box, .app4 .composer[data-hero="true"] .composer__box {
+  min-height: 52px;
+  padding: 4px;
+  border: 1px solid var(--p7-field-edge);
+  border-radius: 2px;
+  background: var(--p7-field);
+  box-shadow: none;
+}
+.app4 .composer .composer__box:focus-within { border-color: var(--p7-ink-on-desk); }
+.app4 .composer textarea.composer__input { font-size: 1.0625rem; color: var(--p7-on); }
+.app4 .composer .composer__input::placeholder { color: var(--p7-on2); }
+.app4 .composer .composer__send, .app4 .composer .composer__attach, .app4 .composer .voice-button { border-radius: 2px; }
+.app4 .composer .composer__send:disabled {
+  background: none;
+  color: var(--p7-on2);
+}
+.app4 .composer .composer__send:not(:disabled) {
+  background: var(--p7-ink-on-desk);
+  color: var(--p7-on-ink);
+}
+
+/* ======================= Телефон ======================= */
+@media (max-width: 1023px) {
+  .app4 {
+    --mtop-h: calc(56px + env(safe-area-inset-top));
+    --tabs3-h: 48px;
+  }
+  .app4 .mtop { gap: 10px; padding-inline: 14px 12px; border: 0; }
+  .app4 .mtop__who { align-content: center; }
+  .app4 .mtop .bank-switch__button { min-height: 24px; }
+  .app4 .mtop__brand { display: grid; color: var(--p7-on); }
+  .app4 .mtop__name { font-size: 1.0625rem; font-weight: 600; color: var(--p7-on); }
+  .app4 .mtop__role { display: inline; font-size: 0.8125rem; font-weight: 400; color: var(--p7-on2); white-space: nowrap; }
+  .app4 .mtop .bank-switch__text { font-size: 0.8125rem; color: var(--p7-on2); }
+  .app4 .mtop .avatar {
+    width: 36px;
+    height: 36px;
+    background: var(--p7-field);
+    color: var(--p7-on);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  .app4 .mtop__new { background: none; color: var(--p7-on); }
+
+  /* вкладки словами; число ждущих бумаг видно на любом экране */
+  .app4 .tabs3 {
+    grid-template-columns: repeat(3, auto);
+    justify-content: space-between;
+    padding: 0 20px env(safe-area-inset-bottom);
+    border-top: 1px solid var(--p7-desk-rule);
+    background: var(--p7-desk);
+  }
+  .app4 .tabs3__item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 76px;
+    min-height: 47px;
+    color: var(--p7-on2);
+  }
+  .app4 .tabs3__item[aria-current="page"] { color: var(--p7-on); }
+  .app4 .tabs3__item[aria-current="page"]::before {
+    position: absolute;
+    top: -1px;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: var(--p7-on);
+    content: "";
+  }
+  .app4 .tabs3__icon > svg { width: 20px; height: 20px; }
+  .app4 .tabs3__badge {
+    position: absolute;
+    top: -2px;
+    left: 100%;
+    min-width: 18px;
+    height: 18px;
+    margin-left: 4px;
+    padding: 0 4px;
+    border-radius: 2px;
+    background: var(--p7-ink-on-desk);
+    color: var(--p7-on-ink);
+    font-size: 0.8125rem;
+    line-height: 18px;
+    font-weight: 600;
+  }
+  .app4 .tabs3__label { font-size: 0.8125rem; line-height: 1.2; font-weight: 500; }
+  .app4 .composer { padding: 0; }
+  .app4 .assistant__composer .conv, .app4 .askbar .composer { width: calc(100% - 2 * var(--p7-edge)); max-width: none; }
+  .app4 .askbar { padding-inline: 0; }
+  .app4 .assistant__composer, .app4 .askbar { padding-block: 6px 8px; }
+  .app4 .home4 .assistant__scroll > .conv { width: 100%; }
+  .app4 .home4:not([data-empty="true"]) .assistant__scroll > .conv { width: calc(100% - 2 * var(--p7-edge)); }
+}
+
+/* ======================= Главная ======================= */
+.app4 .home4[data-empty="true"] .assistant__start {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  width: 100%;
+  max-width: none;
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+  text-align: left;
+}
+.p7-hello { padding: 4px 20px 12px; }
+.p7-hello .p7-voice + .hello__line { margin-top: 8px; }
+
+/* ======================= Компьютер ======================= */
+@media (min-width: 1024px) {
+  .app4 { grid-template-columns: 312px minmax(0, 1fr); }
+  .app4 .side {
+    gap: 20px;
+    padding: 28px 24px 24px 32px;
+    border: 0;
+  }
+  .app4 .side__brand { color: var(--p7-on); }
+  .app4 .side .assistant-name__text { font-size: 1.25rem; font-weight: 600; color: var(--p7-on); }
+  .app4 .side .assistant-name__sub { font-size: 0.9375rem; color: var(--p7-on2); }
+  .app4 .side .bank-switch__button {
+    min-height: 48px;
+    padding: 4px 10px;
+    border: 1px solid var(--p7-desk-rule);
+    border-radius: 2px;
+    background: none;
+    color: var(--p7-on);
+  }
+  .app4 .side .bank-switch__label { color: var(--p7-on2); }
+  .app4 .side__new {
+    min-height: 44px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 2px;
+    background: var(--p7-field);
+    color: var(--p7-on);
+    font-size: 1.0625rem;
+    font-weight: 500;
+  }
+  .app4 .side__link {
+    min-height: 42px;
+    padding: 0 10px;
+    border-radius: 2px;
+    background: none;
+    color: var(--p7-on2);
+    font-size: 1.0625rem;
+    font-weight: 400;
+  }
+  .app4 .side__link > svg { display: none; }
+  .app4 .side__link.active {
+    background: none;
+    color: var(--p7-on);
+    font-weight: 600;
+    box-shadow: inset 2px 0 0 var(--p7-on);
+  }
+  .app4 .side__sign { color: var(--p7-on); font-weight: 600; }
+  .app4 .side__count {
+    min-width: 24px;
+    height: 24px;
+    margin-left: auto;
+    border-radius: 2px;
+    background: var(--p7-ink-on-desk);
+    color: var(--p7-on-ink);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 24px;
+    text-align: center;
+  }
+  .p7-papers { display: grid; margin: 0; padding: 0; list-style: none; }
+  .p7-paperlink {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr);
+    align-items: center;
+    column-gap: 12px;
+    min-height: 60px;
+    padding: 4px 10px;
+    color: var(--p7-on);
+    text-decoration: none;
+    font-size: 1.0625rem;
+    line-height: 1.25;
+  }
+  .p7-paperlink:hover { background: var(--p7-field); }
+  .p7-paperlink__leaf {
+    position: relative;
+    width: 28px;
+    height: 37px;
+    border-radius: 1px;
+    background:
+      linear-gradient(var(--p7-ink), var(--p7-ink)) 0 0 / 100% 8px no-repeat,
+      linear-gradient(var(--p7-text), var(--p7-text)) 4px 13px / 13px 5px no-repeat,
+      linear-gradient(var(--p7-rule), var(--p7-rule)) 4px 23px / 20px 1px no-repeat,
+      linear-gradient(var(--p7-rule), var(--p7-rule)) 4px 28px / 20px 1px no-repeat,
+      var(--p7-paper);
+    box-shadow: var(--p7-shadow);
+  }
+  .p7-paperlink__leaf::after {
+    position: absolute;
+    right: -4px;
+    bottom: 4px;
+    width: 12px;
+    height: 8px;
+    background: var(--p7-ink-on-desk);
+    clip-path: polygon(4px 0, 100% 0, 100% 100%, 4px 100%, 0 50%);
+    content: "";
+  }
+  .p7-paperlink b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .p7-paperlink small { display: block; font-size: 0.9375rem; color: var(--p7-on2); }
+  .p7-paperlink .amount { font-weight: 400; }
+  .app4 .side__title, .app4 .side__ask { font-size: 0.9375rem; color: var(--p7-on2); }
+  .app4 .side__foot { border: 0; background: none; }
+
+  .app4 .home4[data-empty="true"] .assistant__scroll { scrollbar-gutter: auto; }
+  .app4 .home4[data-empty="true"] .assistant__scroll > .conv { width: 100%; max-width: none; height: 100%; padding: 0; }
+  .app4 .home4[data-empty="true"] .assistant__start {
+    display: grid;
+    grid-template: "sheet hello" auto "sheet rows" 1fr "sheet chips" auto "sheet dock" auto / minmax(0, 600px) minmax(340px, 480px);
+    column-gap: 64px;
+    justify-content: center;
+    height: 100%;
+    padding: 24px 48px 40px 24px;
+    box-sizing: border-box;
+  }
+  .app4 .home4 .p7-hello { grid-area: hello; padding: 74px 0 0; position: relative; }
+  .app4 .home4 .p7-hello::before {
+    position: absolute;
+    left: -46px;
+    top: 96px;
+    width: 30px;
+    content: none; /* черта к заголовку читалась обрывком линии */
+  }
+  .app4 .home4 .assistant__start > .composer { grid-area: dock; max-width: none; margin: 0; }
+  .app4 .home4 .assistant__start > .assistant__examples {
+    grid-area: chips;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
+    margin: 0 0 10px;
+    padding: 0;
+  }
+  .app4 .home4 .assistant__start > .assistant__examples li .chip.chip {
+    min-height: 44px;
+    padding: 0 13px;
+    border: 1px solid var(--p7-on2);
+    border-radius: 2px;
+    background: none;
+    color: var(--p7-on);
+    font-size: 0.9375rem;
+    font-weight: 500;
+  }
+  .app4 .home4 .assistant__start > .assistant__examples li .chip.chip:hover { border-color: var(--p7-on); background: var(--p7-field); }
+  .app4 .composer .composer__box, .app4 .composer[data-hero="true"] .composer__box { min-height: 60px; padding: 8px; }
+}
+@media (min-width: 1024px) and (max-width: 1360px) {
+  .app4 { grid-template-columns: 272px minmax(0, 1fr); }
+  .app4 .side { padding-left: 20px; padding-right: 16px; }
+  .app4 .home4[data-empty="true"] .assistant__start { grid-template-columns: minmax(0, 560px) minmax(300px, 400px); column-gap: 44px; padding-inline: 16px 28px; }
+  .app4 .home4 .p7-hello::before { left: -36px; width: 24px; }
+}
+@media (min-width: 1024px) and (max-height: 820px) {
+  .app4 .home4[data-empty="true"] .assistant__start { padding-block: 22px 24px; }
+}
+
+@media (min-width: 1024px) {
+  .app4 .side > .side__group[data-papers] { margin: 0; padding: 0; }
+  .app4 .side__brand { display: flex; align-items: center; gap: 12px; }
+}
+@media (max-width: 1023px) {
+  .app4 .home4[data-empty="true"] .assistant__start > * { order: 0; }
+}
+
+/*
+ * Углы — 2 px у поверхностей: кнопок, полей, плашек, листов. Перечислены поимённо: столбики и кольца графиков, точки, знаки,
+ * бегунки и пластиковая карта остаются своей формы. Прошлые круги — в слоях, поэтому !important не нужен.
+ */
+.app4 :is(
+  .button,
+  .button--sm,
+  .button--small,
+  .chip,
+  .composer__box,
+  .composer__send,
+  .composer__attach,
+  .voice-button,
+  .voice-line,
+  .reply-to,
+  .reply-to__close,
+  .attach-chip,
+  .attach-chip__remove,
+  .client-menu__button,
+  .client-menu__panel,
+  .bank-switch__button,
+  .bank-switch__menu,
+  .sheet__box,
+  .sheet__close,
+  .service-panel,
+  .service-panel__close,
+  .icon-button,
+  .mtop__new,
+  .back4,
+  .side__link,
+  .side__ask,
+  .side__doc,
+  .side__new,
+  .count-badge,
+  .status-badge,
+  .hold-mark,
+  .side__doc-hold,
+  .talks__row,
+  .talks__unread,
+  .handoff__who,
+  .human-notice__icon,
+  .segmented,
+  .segmented__item,
+  .segments,
+  .segments__item,
+  .tabs__item,
+  .theme-toggle__item,
+  .searchpill,
+  .searchpill__clear,
+  .searchpill__go,
+  .askpill__send,
+  .proc,
+  .rate__btn,
+  .rate__send,
+  .why__link,
+  .turn__text,
+  .answer__summary,
+  .says__text,
+  .code-cells__cell,
+  .stamp,
+  .phone,
+  .phone__body,
+  .home2__bank,
+  .bank4__sections,
+  .action__circle,
+  .quick4__icon,
+  .row__badge,
+  .row4__icon,
+  .product__badge,
+  .minitile__badge,
+  .catpill__badge,
+  .insight2__badge,
+  .empty4__icon,
+  .icon-tile,
+  .face-pick,
+  .sign-card__human,
+  .sign-card__sticky,
+  .login__box,
+  .table__tag,
+  .offer__badge
+) {
+  border-radius: 2px;
+}
+.app4 .avatar { border-radius: 50%; }
+
+/* меню и листы — бумага */
+.app4 .client-menu__panel, .app4 .bank-switch__menu, .app4 .sheet__box {
+  background: var(--p7-paper);
+  border-color: var(--p7-rule);
+  box-shadow: var(--p7-shadow);
+  color: var(--p7-text);
+}
+.app4 .client-menu__panel .icon { color: var(--p7-text2); }
+.app4 .client-menu__panel .count-badge { background: var(--p7-ink); color: var(--p7-on-ink); }
+
+@media (min-width: 1700px) {
+  .app4 { grid-template-columns: 380px minmax(0, 1fr); }
+  .app4 .home4[data-empty="true"] .assistant__start {
+    grid-template-columns: minmax(0, 760px) minmax(400px, 600px);
+    column-gap: 84px;
+    padding-block: 48px 52px;
+  }
+  .app4 .home4 .p7-hello::before { left: -60px; width: 40px; }
+  .p7-flag { width: 88px; height: 44px; line-height: 44px; font-size: 21px; }
+  .p7-edge { min-height: 80px; padding-right: 104px; }
+  .app4 .side__link, .p7-paperlink, .app4 .side__new { font-size: 1.1875rem; }
+}
+@media (max-width: 1023px) {
+  .app4 .home4[data-empty="true"] .assistant__scroll > .conv { display: flex; flex-direction: column; min-height: 100%; padding: 0; }
+  .app4 .home4[data-empty="true"] .assistant__start { flex: 1; min-height: 0; }
+}
+
+/* (а) поля справа на компьютере: последние движения по счёту — сколько помещается по высоте окна */
+.p7-moves { margin-top: 30px; }
+.p7-moves__head { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 4px; }
+.p7-moves__head h2 { margin: 0; font-size: 1.0625rem; line-height: 1.4; font-weight: 600; color: var(--p7-on); }
+.p7-moves__head a { display: inline-flex; align-items: center; min-height: 32px; font-size: 1.0625rem; color: var(--p7-on2); text-decoration: none; }
+.p7-moves__head a:hover { color: var(--p7-on); }
+.p7-moves ul { margin: 0; padding: 0; list-style: none; }
+.p7-moves li {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 0 9px;
+  border-top: 1px solid var(--p7-desk-rule);
+  font-size: 1.0625rem;
+  line-height: 1.3;
+  color: var(--p7-on);
+}
+.p7-moves li time { font-size: 0.9375rem; color: var(--p7-on2); }
+.p7-moves li[data-in] .amount { color: var(--p7-ok-on-desk); }
+@media (max-height: 1000px) { .p7-moves li:nth-child(n + 7) { display: none; } }
+@media (max-height: 930px) { .p7-moves li:nth-child(n + 6) { display: none; } }
+@media (max-height: 880px) { .p7-moves li:nth-child(n + 4) { display: none; } }
+@media (max-height: 800px) { .p7-moves li:nth-child(n + 3) { display: none; } }
+@media (max-height: 730px) { .p7-moves { margin-top: 16px; } .p7-moves li:nth-child(n + 2) { display: none; } }
+@media (max-height: 629px) { .p7-moves { display: none; } }
+@media (min-width: 1700px) { .p7-moves__head h2, .p7-moves__head a, .p7-moves li { font-size: 1.25rem; } .p7-moves li { grid-template-columns: 72px minmax(0, 1fr) auto; } }
+
+/* имя получателя целиком: смысл бывает в конце */
+.p7-paperlink b { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.2; }
+.p7-paperlink small { white-space: normal; }
+
+/* подпись с клавиатурой: шапки нет — и места под неё нет, всё до клавиатуры отдано SMS и листу */
+@media (max-width: 1023px) {
+  :root[data-keyboard="true"] .app4:has(.code-entry) {
+    grid-template-rows: env(safe-area-inset-top) auto minmax(0, 1fr);
+  }
+}
+/* низкое окно компьютера: профиль внизу колонки — целиком; в публичной сборке над меню ещё строка «учебный банк» */
+@media (min-width: 1024px) and (max-height: 820px) {
+  .app4 .side { gap: 14px; padding-block: 20px 14px; }
+  .app4 .side__link { min-height: 40px; }
+}
+@media (min-width: 1024px) and (max-height: 720px) {
+  .app4 .side { gap: 12px; padding-block: 18px 12px; }
+  .app4 .side__link { min-height: 36px; }
+  .p7-paperlink { min-height: 50px; }
+}
+
+@media (min-width: 1024px) and (max-height: 720px) {
+  .app4 .side .p7-papers { display: none; }
+}
+
+
+/* «стоп»: рамка поля — светом на красном, а не чернильной */
+:root:has(.sign-card[data-stop-first]) .app4 .composer .composer__box { border-color: color-mix(in srgb, var(--p7-on) 55%, transparent); }
+
+/* открытое меню в тёмной теме: вместо широкой тени — волосяная рамка, соседние слова на бумаге не темнеют. Рамка внутри меню:
+   снаружи она ложилась на слова листа рядом («Счёт по фото» на обзоре) */
+:root[data-theme="dark"] .app4 .client-menu__panel,
+:root[data-theme="dark"] .app4 .bank-switch__menu { box-shadow: inset 0 0 0 1px var(--p7-text2); }
+
+/* телефон: меню профиля — лист снизу, страница под ним затемнена, как под любым листом */
+@media (max-width: 1023px) {
+  .app4 .mtop .client-menu__panel,
+  :root[data-theme="dark"] .app4 .mtop .client-menu__panel { box-shadow: 0 0 0 100vmax var(--scrim); }
+}
+
+/* колонка: сколько бы ни ждало бумаг и ни было прошлых разговоров, профиль — внизу окна целиком; ужимаются списки */
+@media (min-width: 1024px) {
+  .app4 .side { box-sizing: border-box; max-height: 100dvh; }
+  .app4 .side > * { flex: none; }
+  .app4 .side > .side__group[data-papers],
+  .app4 .side > .side__group--past { flex: 0 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
+  .app4 .side > .side__group--past { flex-shrink: 1000; } /* первыми уступают место прошлые разговоры */
+  /* голос на главной: поле стоит у низа окна — «Слушаю» и «Проверьте, кому и сколько» ложатся над ним, на место подсказок */
+  .app4 .home4[data-empty="true"] .assistant__start > .composer[data-hero="true"] > .voice-line:is([data-state="listening"], [data-state="starting"], [data-state="recognized"]) { inset: auto 0 calc(100% + 8px); }
+}
+@media (min-width: 1024px) and (max-height: 920px) {
+  .app4 .side .p7-papers > li:nth-child(n + 3) { display: none; } /* третья бумага — за числом у «Ждут подписи» */
+}

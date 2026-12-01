@@ -116,9 +116,9 @@ export function DocDetailRows({ doc }: { doc: Document }) {
   return (
     <>
       {detailRows(doc).map(([label, value, kind]) => (
-        <div key={label} className={kind ? `fields__row fields__row--${kind}` : "fields__row"}>
-          <dt>{label}</dt>
-          <dd>
+        <div key={label} className={kind ? `fields__row fields__row--${kind} p7-cell` : "fields__row p7-cell"}>
+          <dt className="p7-label">{label}</dt>
+          <dd className="p7-cell__v">
             <BankText value={value} />
           </dd>
         </div>

@@ -1,0 +1,455 @@
+/*
+ * Вид v7 «Лист»: токены. Единственное место цветов нового вида (тест no-raw-colors знает этот файл; контраст — tokens.test.ts).
+ * Три руки на одном листе: печать банка — Plex, голос Писаря — курсив Literata, ваша рука — чернила банка (--p7-ink).
+ * Стол (--p7-desk) — фон приложения; лист (--p7-paper) светлый в обеих темах. Банк меняет чернила и тон стола.
+ * Правила вне слоёв: сильнее прошлых кругов (они в @layer legacy и tokens).
+ */
+:root {
+  /* чернила двух банков по именам: «Два банка» показывает оба рядом */
+  --p7-ink-a: #1e46b8;
+  --p7-ink-b: #8f4216;
+  --p7-ink: #1e46b8;
+  --p7-ink-deep: #17378f;
+  --p7-on-ink: #ffffff;
+  --p7-on-ink2: #dde6fb;
+  --p7-engr: rgb(255 255 255 / 0.34);
+  --p7-engr-thin: rgb(255 255 255 / 0.15);
+  --p7-red: #b3261e;
+  --p7-pale: #ffe3e0;
+  --p7-ok: #15713f;
+  --p7-ok-on-desk: #12643a;
+  --p7-text: #10151c;
+  --p7-paper: #ffffff;
+  --p7-text2: #4d5867;
+  --p7-faint: #66717f;
+  --p7-rule: #c6ced9;
+  --p7-tint: #edf1f8;
+  --p7-desk: #d9e0ee;
+  --p7-on: #10151c;
+  --p7-on2: #434f63;
+  --p7-field: #ffffff;
+  --p7-field-edge: #6f7c95;
+  --p7-desk-rule: #b5c0d2;
+  --p7-hole: #8f9db5;
+  --p7-ink-on-desk: #1e46b8;
+  --p7-accent-text: #1e46b8;
+  --p7-shadow: 0 1px 2px rgb(16 21 28 / 0.18), 0 10px 26px rgb(16 21 28 / 0.13);
+  --p7-veil: rgb(6 9 14 / 0.55);
+}
+:root[data-theme="dark"] {
+  --p7-paper: #c6ccd5;
+  --p7-text2: #3a434f;
+  --p7-faint: #4c5663;
+  --p7-rule: #98a2b0;
+  --p7-tint: #b9c0cb;
+  --p7-desk: #0e121b;
+  --p7-on: #eef1f6;
+  --p7-on2: #a6afbd;
+  --p7-field: #232b39;
+  --p7-ok-on-desk: #5fcf8c;
+  --p7-desk-rule: #333c4b;
+  --p7-hole: #0e121b;
+  --p7-ink-on-desk: #3a66e0;
+  --p7-accent-text: #9db8ff;
+  --p7-shadow: 0 14px 44px rgb(0 0 0 / 0.5);
+  --p7-text: #0a0d12;
+  --p7-ok: #11602f;
+  --p7-red: #a3221a;
+  --p7-field-edge: #647189;
+  --p7-ink: #1b40aa;
+  --p7-ink-deep: #153287;
+  /* оба банка на одном экране («Два банка»): на приглушённой бумаге чернила те же, что у каждого в его тёмной теме */
+  --p7-ink-a: #1b40aa;
+  --p7-ink-b: #803a12;
+}
+:root[data-bank="b"] {
+  --p7-ink: #8f4216;
+  --p7-ink-deep: #6f320f;
+  --p7-on-ink2: #fae6d8;
+  --p7-tint: #f5eee8;
+  --p7-desk: #ebe0d6;
+  --p7-on2: #57493d;
+  --p7-desk-rule: #cdbcad;
+  --p7-hole: #b39c88;
+  --p7-ink-on-desk: #8f4216;
+  --p7-accent-text: #8f4216;
+  --p7-field-edge: #8d7a69;
+}
+:root[data-bank="b"][data-theme="dark"] {
+  --p7-tint: #c9bfb5;
+  --p7-desk: #16110d;
+  --p7-on: #f5f0eb;
+  --p7-on2: #b8aca2;
+  --p7-field: #2e241c;
+  --p7-desk-rule: #43362c;
+  --p7-hole: #16110d;
+  --p7-ink-on-desk: #b25a26;
+  --p7-accent-text: #f0b48c;
+  --p7-ink: #803a12;
+  --p7-field-edge: #7a6759;
+}
+
+/* Шкала и прежние имена токенов: нынешние экраны берут новые краски, шрифт и углы без переделки разметки. */
+:root[data-theme] {
+  --p7-hand: "Literata Variable", Literata, Georgia, serif;
+  --p7-13: 0.8125rem;
+  --p7-15: 0.9375rem;
+  --p7-17: 1.0625rem;
+  --p7-22: 1.375rem;
+  --p7-27: 1.6875rem;
+  --p7-edge: 12px;
+  --p7-pad: 16px;
+  --p7-strip: 60px;
+  --p7-k0: 2.52;
+  --p7-k1: 3.24;
+  --p7-k2: 4.42;
+  --p7-k3: 5.75;
+  --p7-amount-cap: 124px;
+  --font-sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-display: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-bold: 600;
+  --weight-hero: 600;
+  --radius-xs: 2px;
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 2px;
+  --radius-xl: 2px;
+  --radius-pill: 2px;
+  --shadow-tile: none;
+  --shadow-card: none;
+  --color-bg: var(--p7-desk);
+  --color-text: var(--p7-on);
+  --color-text-muted: var(--p7-on2);
+  --color-text-subtle: var(--p7-on2);
+  --color-focus: var(--p7-on);
+  --color-link: var(--p7-on);
+  --color-surface: var(--p7-field);
+  --color-surface-raised: var(--p7-field);
+  --color-surface-sunken: var(--p7-desk);
+  --color-surface-overlay: var(--p7-field);
+  --color-border: var(--p7-desk-rule);
+  --color-brand: var(--p7-ink-on-desk);
+  --color-brand-strong: var(--p7-ink);
+  --color-on-brand: var(--p7-on-ink);
+  --color-brand-text: var(--p7-on);
+  --color-accent: var(--p7-ink-on-desk);
+  --color-accent-text: var(--p7-accent-text);
+  --color-accent-soft: var(--p7-field);
+  --disc-hi: var(--p7-field);
+  --disc-lo: var(--p7-field);
+  --disc-ink: var(--p7-accent-text);
+  --bubble-hi: var(--p7-ink);
+  --bubble-lo: var(--p7-ink);
+  --bubble-ink: var(--p7-on-ink);
+  --hero-hi: var(--p7-ink);
+  --hero-lo: var(--p7-ink);
+  --hero-ink: var(--p7-on-ink);
+  --hero-muted: var(--p7-on-ink2);
+  --glow-a: transparent;
+  --glow-b: transparent;
+  --tonal: var(--p7-field);
+  --tonal-hover: var(--p7-desk-rule);
+  --track: var(--p7-field);
+  --field-line: var(--p7-desk-rule);
+  --color-field: var(--p7-field);
+  --color-signal-bright: var(--p7-ink-on-desk);
+  --color-agent: var(--p7-on2);
+  --color-on-field: var(--p7-on);
+  --color-on-field-muted: var(--p7-on2);
+  --danger-fill: var(--p7-red);
+  --sheet: var(--p7-paper);
+  --stop-glow: transparent;
+}
+
+/* Лист: всё, что на нём лежит, берёт чернила и бумагу. Прежние компоненты внутри листа перекрашиваются сами. */
+.p7,
+.p7-scope,
+.sheet__box,
+.client-menu__panel,
+.bank-switch__menu,
+.login__box,
+.adm-people,
+.adm-panel,
+.adm-stat,
+.adm-list,
+.adm-sheet,
+.adm-stop {
+  --color-bg: var(--p7-paper);
+  --color-surface: var(--p7-paper);
+  --color-surface-raised: var(--p7-tint);
+  --color-surface-sunken: var(--p7-paper);
+  --color-surface-overlay: var(--p7-paper);
+  --color-text: var(--p7-text);
+  --color-text-muted: var(--p7-text2);
+  --color-text-subtle: var(--p7-text2);
+  --color-text-inverse: var(--p7-paper);
+  --color-border: var(--p7-rule);
+  --tile-border: transparent;
+  --color-border-strong: var(--p7-text2);
+  --color-focus: var(--p7-text);
+  --color-link: var(--p7-ink);
+  --color-disabled: #5b6573;
+  --color-disabled-surface: var(--p7-tint);
+  --color-brand: var(--p7-ink);
+  --color-brand-strong: var(--p7-ink-deep);
+  --color-on-brand: var(--p7-on-ink);
+  --color-brand-text: var(--p7-ink);
+  --color-brand-surface: var(--p7-tint);
+  --color-brand-border: var(--p7-rule);
+  --color-field: var(--p7-tint);
+  --color-field-raised: var(--p7-paper);
+  --color-field-line: var(--p7-rule);
+  --color-on-field: var(--p7-text);
+  --color-on-field-muted: var(--p7-text2);
+  --color-night: var(--p7-tint);
+  --color-night-raised: var(--p7-paper);
+  --color-night-border: var(--p7-rule);
+  --color-on-night: var(--p7-text);
+  --color-on-night-muted: var(--p7-text2);
+  --color-signal: #8f5400;
+  --color-signal-strong: #7f4b02;
+  --color-signal-bright: var(--p7-ink);
+  --color-signal-bright-strong: var(--p7-ink-deep);
+  --color-on-signal: #ffffff;
+  --color-attention: #8f5400;
+  --color-on-attention: #ffffff;
+  --color-signal-surface: #ffefe0;
+  --color-signal-border: #efc093;
+  --color-on-night-signal: #8d5406;
+  --color-on-night-signal-surface: #ffefe0;
+  --color-on-night-danger: #b02a2d;
+  --color-ok: var(--p7-ok);
+  --color-ok-surface: #e0f7e4;
+  --color-success: var(--p7-ok);
+  --color-success-surface: #e0f7e4;
+  --color-warn: #895c05;
+  --color-warn-surface: #feedd7;
+  --color-danger: var(--p7-red);
+  --color-danger-surface: #fdebe9;
+  --color-info: #0465af;
+  --color-info-surface: #e6f2fe;
+  --color-neutral: #58636f;
+  --color-neutral-surface: var(--p7-tint);
+  --color-agent: var(--p7-text2);
+  --color-agent-surface: var(--p7-tint);
+  --color-human: var(--p7-text);
+  --color-human-surface: var(--p7-tint);
+  --color-on-human: var(--p7-text);
+  --color-source: #7d8aa1;
+  --color-source-surface: #ffefe0;
+  --cat-suppliers: #1f7fd6;
+  --cat-suppliers-ink: #1463ad;
+  --cat-suppliers-surface: #dfeefc;
+  --cat-rent: #5b63d6;
+  --cat-rent-ink: #4a51c0;
+  --cat-rent-surface: #e7e9fc;
+  --cat-taxes: #b9770e;
+  --cat-taxes-ink: #83530a;
+  --cat-taxes-surface: #fbeed6;
+  --cat-ads: #b9770e;
+  --cat-ads-ink: #83530a;
+  --cat-ads-surface: #fbeed6;
+  --cat-fuel: #2f6fe6;
+  --cat-fuel-ink: #1f57c4;
+  --cat-fuel-surface: #e0eafd;
+  --cat-telecom: #2f6fe6;
+  --cat-telecom-ink: #1f57c4;
+  --cat-telecom-surface: #e0eafd;
+  --cat-groceries: #7386a6;
+  --cat-groceries-ink: #4d5d7a;
+  --cat-groceries-surface: #e6ecf5;
+  --cat-transport: #7386a6;
+  --cat-transport-ink: #4d5d7a;
+  --cat-transport-surface: #e6ecf5;
+  --cat-travel: #0d9bc0;
+  --cat-travel-ink: #08687f;
+  --cat-travel-surface: #d8f2f9;
+  --cat-credit: #0d9bc0;
+  --cat-credit-ink: #08687f;
+  --cat-credit-surface: #d8f2f9;
+  --cat-salary: #0f9283;
+  --cat-salary-ink: #096b60;
+  --cat-salary-surface: #d9f3ef;
+  --cat-cafe: #c97d06;
+  --cat-cafe-ink: #86540a;
+  --cat-cafe-surface: #fdefd5;
+  --cat-cash: #c97d06;
+  --cat-cash-ink: #86540a;
+  --cat-cash-surface: #fdefd5;
+  --cat-fees: #5f6c85;
+  --cat-fees-ink: #47536a;
+  --cat-fees-surface: #eef2f6;
+  --cat-other: #5f6c85;
+  --cat-other-ink: #47536a;
+  --cat-other-surface: #eef2f6;
+  --cat-none: #5f6c85;
+  --cat-none-ink: #47536a;
+  --cat-none-surface: #eef2f6;
+  --cat-transfer: #5f6c85;
+  --cat-transfer-ink: #47536a;
+  --cat-transfer-surface: #eef2f6;
+  --cat-income: #0b1220;
+  --cat-income-ink: #0b1220;
+  --cat-income-surface: #e0f7e4;
+  --color-accent: var(--p7-ink);
+  --color-accent-text: var(--p7-ink);
+  --color-accent-soft: var(--p7-tint);
+  --face-hi: #7fe9f8;
+  --face-mid: #3a9df0;
+  --face-lo: #2b4fc7;
+  --disc-hi: var(--p7-tint);
+  --disc-lo: var(--p7-tint);
+  --disc-ink: var(--p7-ink);
+  --bubble-hi: var(--p7-ink);
+  --bubble-lo: var(--p7-ink);
+  --bubble-ink: var(--p7-on-ink);
+  --hero-hi: var(--p7-ink);
+  --hero-lo: var(--p7-ink);
+  --hero-ink: var(--p7-on-ink);
+  --hero-muted: var(--p7-on-ink2);
+  --glow-a: transparent;
+  --glow-b: transparent;
+  --voice-surface: var(--p7-tint);
+  --voice-ink: var(--p7-text);
+  --track: var(--p7-tint);
+  --segment: var(--p7-paper);
+  --danger-fill: var(--p7-red);
+  --danger-ink: #ffffff;
+  --field-line: var(--p7-rule);
+  --tonal: var(--p7-tint);
+  --tonal-hover: var(--p7-rule);
+  --stop-glow: transparent;
+  --scrim: rgb(11 18 32 / 0.42);
+  --sheet: var(--p7-paper);
+  --color-status-draft: var(--color-neutral);
+  --color-status-draft-surface: var(--color-neutral-surface);
+  --color-status-awaiting: var(--color-signal);
+  --color-status-awaiting-surface: var(--color-signal-surface);
+  --color-status-signed: var(--color-info);
+  --color-status-signed-surface: var(--color-info-surface);
+  --color-status-accepted: var(--color-info);
+  --color-status-accepted-surface: var(--color-info-surface);
+  --color-status-executed: var(--color-ok);
+  --color-status-executed-surface: var(--color-ok-surface);
+  --color-status-rejected: var(--color-danger);
+  --color-status-rejected-surface: var(--color-danger-surface);
+  --color-status-cancelled: var(--color-neutral);
+  --color-status-cancelled-surface: var(--color-neutral-surface);
+  --color-status-expired: var(--color-neutral);
+  --color-status-expired-surface: var(--color-neutral-surface);
+  --color-check-pass: var(--color-ok);
+  --color-check-warn: var(--color-warn);
+  --color-check-fail: var(--color-danger);
+  --color-check-unknown: var(--color-neutral);
+  --color-check-unknown-surface: var(--color-neutral-surface);
+  --color-light-green: var(--color-ok);
+  --color-light-yellow: var(--color-warn);
+  --color-light-red: var(--color-danger);
+  --color-amount-in: var(--color-ok);
+  --color-amount-out: var(--color-text);
+  color: var(--p7-text);
+}
+
+/* Тёмная тема: бумага приглушена, поэтому прежние краски на ней темнее (посчитано: текст ≥ 4,5 на бумаге и на подложке). */
+:root[data-theme="dark"] .p7,
+:root[data-theme="dark"] .p7-scope,
+:root[data-theme="dark"] .sheet__box,
+:root[data-theme="dark"] .client-menu__panel,
+:root[data-theme="dark"] .bank-switch__menu,
+:root[data-theme="dark"] .login__box,
+:root[data-theme="dark"] .adm-people,
+:root[data-theme="dark"] .adm-panel,
+:root[data-theme="dark"] .adm-stat,
+:root[data-theme="dark"] .adm-list,
+:root[data-theme="dark"] .adm-sheet,
+:root[data-theme="dark"] .adm-stop {
+  --color-disabled: #484f5b;
+  --color-signal: #704300;
+  --color-signal-strong: #704302;
+  --color-attention: #704300;
+  --color-signal-surface: #d6c9bc;
+  --color-signal-border: #866c52;
+  --color-ok-surface: #bccfc0;
+  --color-success-surface: #bccfc0;
+  --color-warn: #684705;
+  --color-warn-surface: #d5c7b5;
+  --color-danger-surface: #d5c5c4;
+  --color-info: #044f8a;
+  --color-info-surface: #c1cbd5;
+  --color-neutral: #484f5a;
+  --color-source: #656f82;
+  --color-source-surface: #d6c9bc;
+  --cat-suppliers: #1c73c4;
+  --cat-suppliers-ink: #104f8c;
+  --cat-suppliers-surface: #bbc8d4;
+  --cat-rent-ink: #3c439b;
+  --cat-rent-surface: #c2c4d4;
+  --cat-taxes: #9a640e;
+  --cat-taxes-ink: #6a450a;
+  --cat-taxes-surface: #d3c8b4;
+  --cat-ads: #9a640e;
+  --cat-ads-ink: #6a450a;
+  --cat-ads-surface: #d3c8b4;
+  --cat-fuel: #2e6cdf;
+  --cat-fuel-ink: #1949a3;
+  --cat-fuel-surface: #bcc5d5;
+  --cat-telecom: #2e6cdf;
+  --cat-telecom-ink: #1949a3;
+  --cat-telecom-surface: #bcc5d5;
+  --cat-groceries: #616f8a;
+  --cat-groceries-ink: #414d66;
+  --cat-groceries-surface: #c1c6ce;
+  --cat-transport: #616f8a;
+  --cat-transport-ink: #414d66;
+  --cat-transport-surface: #c1c6ce;
+  --cat-travel: #0d7a96;
+  --cat-travel-ink: #085367;
+  --cat-travel-surface: #b5cbd1;
+  --cat-credit: #0d7a96;
+  --cat-credit-ink: #085367;
+  --cat-credit-surface: #b5cbd1;
+  --cat-salary: #0f7e70;
+  --cat-salary-ink: #09564d;
+  --cat-salary-surface: #b6ccc9;
+  --cat-cafe: #9e6206;
+  --cat-cafe-ink: #6c450a;
+  --cat-cafe-surface: #d5c9b3;
+  --cat-cash: #9e6206;
+  --cat-cash-ink: #6c450a;
+  --cat-cash-surface: #d5c9b3;
+  --cat-fees-ink: #434f64;
+  --cat-fees-surface: #c8cbcf;
+  --cat-other-ink: #434f64;
+  --cat-other-surface: #c8cbcf;
+  --cat-none-ink: #434f64;
+  --cat-none-surface: #c8cbcf;
+  --cat-transfer-ink: #434f64;
+  --cat-transfer-surface: #c8cbcf;
+  --cat-income-surface: #bccfc0;
+}
+@media (min-width: 1024px) {
+  :root[data-theme] {
+    --p7-13: 0.9375rem;
+    --p7-15: 1.0625rem;
+    --p7-17: 1.1875rem;
+    --p7-22: 1.5rem;
+    --p7-27: 2.25rem;
+    --p7-pad: 28px;
+    --p7-strip: 68px;
+    --p7-amount-cap: 148px;
+  }
+}
+@media (min-width: 1700px) {
+  :root[data-theme] {
+    --p7-13: 1.0625rem;
+    --p7-15: 1.1875rem;
+    --p7-17: 1.375rem;
+    --p7-22: 1.75rem;
+    --p7-27: 2.75rem;
+    --p7-pad: 36px;
+    --p7-strip: 84px;
+    --p7-amount-cap: 188px;
+  }
+}

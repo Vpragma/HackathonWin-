@@ -4,6 +4,7 @@ import { formatDate } from "../format/date";
 import { formatMoney } from "../format/money";
 import { hasAgentText, t, tAgent, type AgentTextKey } from "../texts";
 import type { Preset } from "./preset";
+import "./fixed-note.css";
 
 /** Счёт из ссылки, а если его нет — основной. */
 export function chooseAccount(accounts: readonly AccountWithBalance[], id: string | undefined): AccountWithBalance | undefined {
@@ -22,7 +23,7 @@ function categoryName(key: string): string {
 }
 
 /**
- * «Отбор из ответа помощника: с … по …, только поступления, сумма 800,00» и кнопка «Вся выписка». Направление и слово — какие
+ * «Показано: с … по …, только поступления, сумма 800,00» и кнопка «Вся выписка». Направление и слово — какие
  * сейчас на экране: человек мог их сменить.
  */
 export function FixedNote({ preset, names, direction, word, onAll }: { preset: Preset; names: readonly Transaction[]; direction: Preset["direction"]; word: string; onAll: () => void }) {

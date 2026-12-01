@@ -76,7 +76,8 @@ async def get_balances(ctx: OpContext, args: GetBalancesInput) -> OpResult:
     rows = []
     table: list[str] = []
     lines: list[str] = []
-    own_line = ""
+    own_line = held_line = ""
+    ctx.session.funds = set()  # чем банк объяснил разницу между остатком и доступным: об этом ответ и говорит
     for acc, (bal, ev) in zip(accounts, balances, strict=True):
         fact = ctx.facts.money(
             texts.label("available_on", account=acc.title), bal.available, bal.currency, step=ctx.step_id, event=ev
@@ -99,8 +100,25 @@ async def get_balances(ctx: OpContext, args: GetBalancesInput) -> OpResult:
                 own=format_money(bal.balance, bal.currency),
                 overdraft=format_money(bal.overdraft, bal.currency),
             )
+        reserved, overdraft = bal.blocked > 0, bal.overdraft is not None and bal.overdraft > 0
+        ctx.session.funds |= {k for k, on in (("held", reserved), ("overdraft", overdraft)) if on}
+        money = {
+            "balance": format_money(bal.balance, bal.currency),
+            "reserved": format_money(bal.blocked, bal.currency),
+            "overdraft": format_money(bal.overdraft, bal.currency) if bal.overdraft is not None else "",
+        }
+        if reserved:
+            ctx.facts.money(texts.label("reserved_on", account=acc.title), bal.blocked, bal.currency, step=ctx.step_id,
+                            event=ev)  # fmt: skip
+        if acc.is_default and reserved:
+            held_line = texts.t("step_results.balance_reserved" + ("_own" if overdraft else ""), **money)
+        elif acc.is_default and not overdraft and bal.balance != bal.available:
+            held_line = texts.t("step_results.balance_only", **money)  # банк причины не назвал — и мы не называем
+        why = [k for k, on in (("overdraft", overdraft), ("reserved", reserved)) if on] or ["unknown"]
+        note = " ".join(texts.t(f"balance_why.{k}", **money) for k in why) if bal.balance != bal.available else ""
         rows.append(
             {
+                **({"difference": note} if note else {}),
                 "account_id": acc.id,
                 "title": acc.title,
                 "kind": acc.kind,
@@ -123,8 +141,8 @@ async def get_balances(ctx: OpContext, args: GetBalancesInput) -> OpResult:
         result.view = ResponseView(table_fact_ids=table)
     else:
         result.summary_lines = lines
-    if own_line:
-        result.summary_lines.insert(1, own_line)
+    if why_line := " ".join(line for line in (own_line, held_line) if line):
+        result.summary_lines.insert(1, why_line)
     result.brief = texts.t("operations.get_balances.brief", count=len(accounts))
     result.data_for_model = {"accounts": rows}
     result.summary_key = "answer"

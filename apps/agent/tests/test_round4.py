@@ -109,3 +109,66 @@ def test_model_refusal_for_the_users_own_command_is_a_refusal(stand: Stand, bank
     assert reply.kind != "error", reply.text
     assert stand.documents(bank) == before
     assert "{" not in reply.text
+
+
+# --- найдено при слиянии: сумма рядом с «допиши в назначение», получатель из слов назначения, встречный вопрос не о тех ---------
+@pytest.mark.parametrize("said", ["допиши в назначение: за декабрь, сумму поставь 850", "пусть будет 850 и добавь в назначение «за декабрь»"])
+def test_amount_next_to_the_added_purpose_is_kept(stand: Stand, said: str) -> None:
+    card = stand.say("a", "заплати ковалёву 800 за аренду")
+    fixed = stand.say("a", said, session=card.body["session_id"])
+    assert fixed.kind == "confirmation_required" and "850,00 BYN" in plain(fixed.text), fixed.text
+    assert "аренду за декабрь" in fixed.doc["fields"]["purpose"], fixed.doc["fields"]
+
+
+def test_words_of_the_purpose_do_not_change_the_payee(stand: Stand) -> None:
+    card = stand.say("a", "заплати лаккраске 77 за лаки")
+    number = card.doc["number"]
+    fixed = stand.say("a", f"измени платёж № {number}: назначение за стекло", session=card.body["session_id"])
+    assert "Стеклодекор" not in fixed.text, fixed.text
+
+
+def test_question_about_something_else_is_not_about_the_options(stand: Stand) -> None:
+    asked = stand.say("a", "заплати савицкому")
+    assert asked.kind == "clarification", asked.text
+    reply = stand.say("a", "сколько я потратил на рекламу", session=asked.body["session_id"])
+    assert "Савицк" not in reply.text.split("Вернёмся")[0], reply.text
+
+
+# --- контрольный круг карты c4 --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("bank", ["a", "b"])
+@pytest.mark.parametrize("said", ["сделай ещё один такой же платёж", "ещё один такой же", "то же самое ещё раз"])
+def test_one_more_the_same_is_about_the_card(stand: Stand, bank: str, said: str) -> None:
+    who, _, what = KNOWN[bank]
+    card = stand.say(bank, f"заплати {who} 31 рубль за {what}")
+    assert card.kind == "confirmation_required", card.text
+    again = stand.say(bank, said, session=card.body["session_id"])
+    assert again.kind in ("confirmation_required", "clarification"), again.text
+    assert "31,00" in plain(again.text) and "800,00" not in plain(again.text), again.text
+
+
+def test_currency_nobody_named_is_asked(stand: Stand) -> None:
+    before = stand.documents("a")
+    stand.spy.script = [ToolCall(id="m1", name="create_fx_order", arguments={"amount": "100", "currency": "USD", "side": "buy"})]
+    reply = stand.say("a", "купи 100 на бирже")
+    assert stand.documents("a") == before, reply.text
+    assert reply.kind != "confirmation_required", reply.text
+
+
+@pytest.mark.parametrize("said", ["нет, лучше «Бизнес»", "лучше бизнес", "нет, давай на бизнес"])
+def test_another_plan_without_a_verb(stand: Stand, said: str) -> None:
+    card = stand.say("a", "смени пакет услуг на «Лёгкий»")
+    assert card.kind == "confirmation_required", card.text
+    fixed = stand.say("a", said, session=card.body["session_id"])
+    assert fixed.kind == "confirmation_required" and "Бизнес" in fixed.text, fixed.text
+
+
+def test_not_a_plan_name_is_not_taken(stand: Stand) -> None:
+    card = stand.say("a", "смени пакет услуг на «Лёгкий»")
+    before = stand.documents("a")
+    other = stand.say("a", "нет, лучше завтра", session=card.body["session_id"])
+    assert stand.documents("a") == before, other.text
+
+
+def test_belarusian_dollars_are_a_named_currency(stand: Stand) -> None:
+    card = stand.say("a", "Купі 500 даляраў")
+    assert card.kind == "confirmation_required" and "500,00 USD" in plain(card.text), card.text

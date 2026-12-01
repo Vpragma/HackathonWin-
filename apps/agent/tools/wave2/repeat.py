@@ -20,13 +20,14 @@ from apps.agent.core import purposes
 from apps.agent.core.corrections import again_purpose, without_vat_sum
 from apps.agent.core.references import spoken
 from apps.agent.llm.base import ToolCall
-from apps.agent.tools import repeats
+from apps.agent.tools import conditions, repeats
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.doc_number import by_number
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
     amount_of,
     bank_error_result,
+    clarify,
     clarify_amount,
     clarify_purpose,
     create_payment_once,
@@ -41,7 +42,7 @@ from apps.agent.tools.wave2.common import (
 )
 from apps.agent.tools.wave2.lists import list_templates
 from apps.agent.tools.wave2.payments_common import after_balance, precheck_or_error
-from apps.common.agent_response import Assumption, Check
+from apps.common.agent_response import Assumption, Check, Option
 from apps.common.bank import Account, BankError, BankErrorCode, PaymentDraftInput, Transaction
 from apps.common.money import Currency, format_date, parse_amount
 from apps.common.operations import RiskClass
@@ -91,9 +92,30 @@ class RepeatPaymentInput(OpInput):
     )
 
 
+# «сделай ещё один такой же платёж», «ещё такой же», «то же самое ещё раз» следом за карточкой — о ней, а не о прошлом платеже
+SAME_CARD_RE = re.compile(
+    r"(?:(?:пожалуйста|давай(?:те)?|ну|а|и|мне|плиз|можешь|можно|нужно|надо|нужен|хочу|теперь|тогда)[\s,]+)*"
+    r"(?:(?:сделай|подготовь|создай|оформи|отправь|проведи|заплати|оплати|повтори|зрабі|зраби)(?:те)?\s+)?"
+    r"(?:(?:мне|еще|яшчэ|один|раз|точно)\s+){0,4}"
+    r"(?:так(?:ой|ую|ое|и)\s+(?:же|жа|самы)|то\s+же\s+самое|тое\s+ж)(?:\s+(?:платеж|перевод|документ|плацеж|еще\s+раз|один|раз))*[\s.!]*"
+)
+
+
+def _same_as_card(run: Run) -> str:
+    """Номер только что подготовленного платежа, если просят ещё один такой же; иначе пусто."""
+    last, ask = run.session.last_draft_call, run.session.last_ask
+    if last is None or ask is None or not 1 <= run.turn - ask.turn <= 2 or last[2] not in ("create_payment_draft", NAME):
+        return ""
+    return str(last[1]) if SAME_CARD_RE.fullmatch(spoken(run.message).strip()) else ""
+
+
 async def route(run: Run) -> None:
     """«Повтори последний платёж» — без имени и без модели: какой платёж последний, решает дата в выписке."""
     text = run.message
+    if run.resume_call is None and not run.code_calls and (number := _same_as_card(run)):
+        run.resume_call = ToolCall(id=f"code_{run.turn}", name=NAME, arguments={"document_number": number})
+        run.allowed_drafts = {NAME}
+        return
     if run.resume_call is not None or run.code_calls or not LAST_RE.fullmatch(spoken(text).strip()):
         return
     from apps.agent.core import intent, payees
@@ -200,6 +222,14 @@ def _said_amount(ctx: OpContext, raw: str | None) -> str | None:
     return raw if value is None or value in said else None
 
 
+def _strange(cond: str, cp: Any, purpose: str) -> list[str]:
+    """Слова условия, которые в платёж не попали: не получатель, не роль, не назначение и не сумма."""
+    from apps.agent.tools.payee_match import role_alias
+
+    known = [cp.name, getattr(cp, "short_name", "") or "", *(getattr(cp, "aliases", None) or []), purpose]
+    return [w for w in conditions.left(cond, *known) if not role_alias(w)]
+
+
 def again(sample: str, history: list[Transaction], today: date | None = None) -> tuple[str, str]:
     """Назначение нового платежа по образцу: (назначение, какое допущение назвать). Ежемесячный — следующий период; если до него
     далеко («за январь 2027» первого декабря) — без месяца: его человек не называл."""
@@ -288,7 +318,12 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
         result.fact_ids.append(f_from.id)
         result.summary_lines.append(wt("steps.repeat_from", date=format_date(sample_date),
                                        amount=money(sample_amount), purpose=sample_purpose))  # fmt: skip
-    amount = amount_of(ctx, await _named_amount(ctx, args.amount), operation=NAME)
+    cond = "" if ctx.session.resolved.get("repeat_plain") else conditions.tail((ctx.session.message or "").split("\n")[0])
+    shifted = conditions.shift(cond, sample_amount) if sample_amount is not None and conditions.relative(cond) else None
+    if shifted is not None and not ctx.session.resolved.get("amount"):
+        amount: Any = shifted  # «но на 20 больше»: сумма — от суммы образца, что бы ни передала модель
+    else:
+        amount = amount_of(ctx, await _named_amount(ctx, args.amount), operation=NAME)
     if isinstance(amount, OpResult):
         return amount
     if amount is not None and sample_amount is not None and amount != sample_amount:
@@ -308,6 +343,11 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
         sample_purpose = without_vat_sum(sample_purpose) or sample_purpose  # НДС прошлой суммы к новой не подходит
     if not sample_purpose:
         return clarify_purpose(NAME)
+    if cond and (_strange(cond, cp, sample_purpose) or (conditions.relative(cond) and shifted is None)):
+        # условие, которого код не понял: платёж «как в прошлый раз» вместо просьбы молча не готовится
+        option = Option(id="o1", label=wt("clarify.repeat_condition.as_before", amount=money(sample_amount or amount)), payload={"repeat_plain": "yes"})
+        other = Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"})
+        return clarify("other", "repeat_condition", [option, other], NAME, words=cond, amount=money(sample_amount or amount), counterparty=cp.name)
     draft = PaymentDraftInput(
         from_account_id=acc.id,
         counterparty_id=cp.id,

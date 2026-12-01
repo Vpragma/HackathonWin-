@@ -93,6 +93,10 @@ PYTEST_LIMIT = 5400
 # полная проверка занимала около двух часов. Интерфейс — после них: браузерные проверки чувствительны к занятой машине.
 JOBS = max(1, min(6, (os.cpu_count() or 2) - 2))
 SHARDED = {"apps/agent": 5}  # самый большой каталог тестов делится по файлам на столько частей
+# Проверки пределов во времени («восемь сообщений разом — проходит одно») — после остальных, в тишине: рядом
+# с пятью другими процессами сам ответ идёт дольше паузы между сообщениями, и предел честно пропускает следующее.
+# Тесты те же, ни один не пропущен.
+ALONE = ("evals/attacks/test_site_blackbox.py",)
 EVALS_LIMIT = 5400
 WEB_LIMIT = 1800
 
@@ -416,7 +420,7 @@ class Checker:
             count = SHARDED.get(path, 1) if JOBS > 1 and not ignores else 1
             files = sorted((ROOT / path).rglob("test_*.py"), key=lambda f: -f.stat().st_size) if count > 1 else []
             if len(files) < count * 2:
-                parts.append((f"pytest · {path}", [path, *ignores]))
+                parts.append((f"pytest · {path}", [path, *ignores, *self.alone_ignores([path])]))
                 continue
             shares: list[tuple[int, list[str]]] = [(0, []) for _ in range(count)]
             for f in files:
@@ -455,6 +459,30 @@ class Checker:
 
             self.timed(name, run)
 
+    def alone_files(self, paths: list[str]) -> list[str]:
+        """Файлы этой зоны, которые идут после остальных по одному (ALONE). Один процесс — отдельного шага не нужно."""
+        if JOBS < 2:
+            return []
+        return [f for f in ALONE if (ROOT / f).is_file() and any(f.startswith(p.rstrip("/") + "/") for p in paths)]
+
+    def alone_ignores(self, paths: list[str]) -> list[str]:
+        return [f"--ignore={f}" for f in self.alone_files(paths)]
+
+    def step_alone(self) -> None:
+        if not self.has_venv or not self.has_module("pytest"):
+            return  # об этом уже сказал шаг pytest
+        for path in self.alone_files(self.existing(self.zone.py)):
+            name = f"pytest · {path} (после остальных)"
+
+            def run(path: str = path, name: str = name) -> StepResult:
+                args = [self.python, "-m", "pytest", path, "-p", "no:cacheprovider"]
+                args += ["-m", PYTEST_MARKERS_E2E if self.e2e else PYTEST_MARKERS]
+                res = hw.run_capture(args, env=self.env, timeout=PYTEST_LIMIT)
+                why = "тайм-аут" if res.timed_out else summary_line(res.output) or f"код {res.code}"
+                return StepResult("OK" if res.code == 0 else "FAIL", name, why, res.output)
+
+            self.timed(name, run)
+
     def step_security(self) -> None:
         """Тесты с пометкой security отдельной строкой: их нельзя отключать и подгонять.
 
@@ -472,7 +500,7 @@ class Checker:
 
         def run() -> StepResult:
             markers = "security and not live_llm" + ("" if self.e2e else " and not browser")
-            ignores = [flag for path in paths for flag in self.zone.ignores(path)]
+            ignores = [flag for path in paths for flag in self.zone.ignores(path)] + self.alone_ignores(paths)
             args = [self.python, "-m", "pytest", *paths, *ignores, "-p", "no:cacheprovider", "-m", markers]
             res = hw.run_capture(args, env=self.env, timeout=PYTEST_LIMIT)
             if res.code == 0:
@@ -717,6 +745,8 @@ class Checker:
                 self.step_security()
             if self.zone.evals:
                 self.step_evals()
+        if self.zone.py:
+            self.step_alone()
         if self.zone.web:
             self.step_web()
         if self.zone.lang:

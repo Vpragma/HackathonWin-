@@ -124,7 +124,7 @@ def test_payments_to_different_payees_and_sums_are_not_asked_about(guest):
 
 
 # --- точный повтор (отчёт Б, п. 12; карта покрытия, п. 6) -----------------------------------------------------------------------------
-@pytest.mark.parametrize("said", ["выплати зарплату", "оплати все счета"])
+@pytest.mark.parametrize("said", ["выплати зарплату"])
 def test_salary_and_batch_twice_is_a_question(banks, said):
     g = Guest(banks, "a")
     had = g.waiting()
@@ -136,6 +136,30 @@ def test_salary_and_batch_twice_is_a_question(banks, said):
     g.send(said)
     more = g.send("да, ещё один")
     assert len(g.waiting() - had) == 2 and more["pending_actions"]
+
+
+def invoices_of(doc) -> list[str]:
+    return [i["invoice_id"] for i in doc.details["items"]]
+
+
+def test_second_batch_never_takes_the_same_invoices(banks):
+    """«Оплати все счета» ещё раз: счёт, на который документ уже ждёт подписи, второй раз не платят. Во втором пакете — только
+    другие счета, и ответ прямо говорит, какие уже в пакете № …. Платить больше нечего — документа нет, и это не «нет денег»."""
+    g = Guest(banks, "a")
+    number = {i.id: i.number for i in g.core.data.invoices}
+    seen: dict[str, str] = {}
+    for _ in range(6):
+        done = g.send("оплати все счета")
+        said = done["summary"] + ((done["error"] or {}).get("why") or "")
+        for invoice, pack in seen.items():
+            assert f"№ {number[invoice]}" in said and f"в пакете № {pack}" in said, said
+        if not done["pending_actions"]:
+            break
+        (doc,) = made(g, done)
+        fresh = invoices_of(doc)
+        assert fresh and not set(fresh) & set(seen), (fresh, seen, done["summary"])
+        seen |= {i: str(doc.number) for i in fresh}
+    assert len(set(seen.values())) >= 2 and not done["pending_actions"], (done["kind"], done["summary"], seen)
 
 
 def test_same_phrase_five_times_is_one_payment(guest):
@@ -447,12 +471,14 @@ def test_what_if_is_explained_and_nothing_is_cancelled(guest, said):
 
 # --- номер документа — не сумма (круг 3, Н4) ------------------------------------------------------------------------------------------------
 def test_change_by_number_and_cancel_of_the_same_document(guest):
-    """«измени 185 на 200 и отмени 185»: 185 становилось суммой нового платежа, отменялся третий документ."""
+    """«измени 185 на 200 и отмени 185»: 185 становилось суммой нового платежа, отменялся третий документ. С круга 4 (Б3) это
+    противоречие: ничего не меняется и не отменяется, пока человек не выберет кнопкой."""
     (n, _, _), (m, _, _) = WAITING[guest.name]
-    before = guest.cancelled()
+    before, had = guest.cancelled(), guest.waiting()
     done = guest.send(f"измени {n} на 200 и отмени {n}")
-    assert [str(d.amount) for d in made(guest, done)] == ["200.00"] and guest.cancelled() - before == {n} and m in guest.waiting(), done["summary"]
-    assert n in done["summary"]
+    assert done["kind"] == "clarification" and n in done["summary"], done["summary"]
+    assert not made(guest, done) and guest.cancelled() == before and guest.waiting() == had and m in had
+    assert [o["label"] for o in done["options"]] == ["Изменить", "Отменить"], done["options"]
 
 
 @pytest.mark.parametrize("said", ["измени в платеже 999 получателя на меня", "измени 999 на 200", "в платеже 999 измени сумму на 200", "измени платёж 999: 200", "поменяй в документе 999 назначение на аренду"])

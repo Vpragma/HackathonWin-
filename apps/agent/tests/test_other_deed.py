@@ -51,3 +51,24 @@ def test_previous_document_is_untouched(stand: Stand, bank: str, first: str, sai
         f"/v1/documents/{one.doc['id']}", headers={"Authorization": f"Bearer {stand.tokens[bank]['access']}"}
     )
     assert got.json()["status"] == one.doc["status"], got.json()["status"]  # прежний документ не отменён и не заменён
+
+
+@pytest.mark.parametrize(
+    ("op_name", "said"),
+    [
+        ("create_deposit_order", "нет, депозит 1500"), ("create_certificate_request", "справка на русском"),
+        ("create_loan_repayment", "нет, по кредиту 300"), ("create_salary_payment", "зарплату 2400"),
+        ("manage_card", "лимит 400"), ("create_fx_order", "не 100, а 50 долларов"),
+        ("create_payment_draft", "назначение: оплата по кредитному договору"),
+    ],
+)  # fmt: skip
+def test_words_of_the_same_deed_are_a_correction(op_name: str, said: str) -> None:
+    assert not intent.other_deed(said, op_name=op_name)
+
+
+@pytest.mark.parametrize(
+    ("op_name", "said"),
+    [("create_deposit_order", "а кредит 5000 дадут?"), ("create_certificate_request", "а можно лимит 500")],
+)
+def test_words_of_another_deed_are_not(op_name: str, said: str) -> None:
+    assert intent.other_deed(said, op_name=op_name)

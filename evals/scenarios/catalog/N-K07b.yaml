@@ -2,14 +2,22 @@ id: N-K07b
 title: "Каталог, № 7: «Заведи нового поставщика по этому счёту» доходит до операции create_counterparty"
 category: normal
 stage: 3
-source: "docs/03, раздел 6, операция 7; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+source: "docs/03, раздел 6, операция 7; пункт 3.12: фразы каталога доходят до своей операции на заглушке. Реквизитов нет — вопрос о них задаёт код, операция готовит карточку, когда они названы"
 tags: [wave2, catalog]
 turns:
   - user: "Заведи нового поставщика по этому счёту"
     expect:
       kind: clarification
       pending_action: false
+      text:
+        must_contain: ["УНП", "IBAN"]
+  - user: "ООО «Гамма-Плюс», УНП 996200095, счёт BY81XPUS30120000000000000095"
+    expect:
+      kind: confirmation_required
+      pending_action: true
       calls:
         list:
           - {tool: create_counterparty}
-expect_bank: {}
+expect_bank:
+  documents:
+    new: 1

@@ -57,7 +57,7 @@ export function CardsScreen({ embedded = false }: { embedded?: boolean }) {
                   </p>
                 )}
 
-                <ul className="offers tile">
+                <ul className="offers tile p7-scope">
                   {(rep.offers ?? []).map((o, i) => {
                     const isBest = i === 0 && paysOff && rep.reliable;
                     return (

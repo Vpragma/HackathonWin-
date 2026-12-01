@@ -1,0 +1,142 @@
+/*
+ * Главная v7. Лист — по содержанию, без пустой клетки суммы. Телефон: под листом второй лист из ровных строк — «Ждёт подписи»,
+ * «На счёте», «Траты», «Счёт по фото»; суммы одним столбцом, закладка и стрелка стоят в своём поле справа и число не двигают.
+ * Компьютер: под листом бумаги, строки — на полях справа. Сжатие на телефоне — от высоты самой области (шапка бывает выше).
+ */
+.home7 { display: flex; flex-direction: column; gap: 14px; padding: 0 var(--p7-edge) 10px; }
+.home7-blank { min-height: 300px; }
+.home7-pile { --p7-strip: 60px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.home7-pile .p7-amount { padding-block: 16px 14px; --p7-amount-cap: 104px; }
+.home7-pile .p7[data-state="draft"] .p7-amount__n { color: var(--p7-text); }
+.home7-pile > .p7-edge { margin: 0; border-radius: 2px; }
+.p7-edge .p7-row__a { font-weight: 500; }
+
+.p7-line {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: 400 1.0625rem/1.25 var(--font-sans);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.p7-line b { font-weight: 500; white-space: nowrap; }
+.p7-line:has(> input:focus-visible) { outline: 2px solid currentColor; outline-offset: -2px; }
+
+@media (max-width: 1023px) {
+  .app4 .home4[data-empty="true"] .assistant__scroll { container: p7home / size; }
+  .app4 .home4[data-empty="true"] .assistant__scroll > .conv { display: flex; flex-direction: column; min-height: 100%; padding: 0; }
+  .app4 .home4[data-empty="true"] .assistant__start { flex: 1; min-height: 0; }
+  .app4 .home4[data-empty="true"] .assistant__start > * { order: 0; }
+
+  .home7-rows {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    background: var(--p7-paper);
+    color: var(--p7-text);
+    border-radius: 2px;
+    box-shadow: var(--p7-shadow);
+  }
+  .home7-rows > li { min-width: 0; }
+  .home7-rows > li + li { border-top: 1px solid var(--p7-rule); }
+  .home7-rows .p7-line { padding: 0 64px 0 var(--p7-pad); }
+  .home7-rows .p7-line > .icon { position: absolute; right: 24px; color: var(--p7-text2); }
+  .home7-rows .p7-edge { margin: 0; min-height: 56px; padding: 5px 64px 5px var(--p7-pad); background: none; box-shadow: none; }
+  .home7-rows .p7-edge .p7-flag { right: -8px; top: calc(50% - 15px); bottom: auto; }
+}
+/* документ на подпись сам высокий: остаток и траты — в один ряд под бумагами */
+@container p7home (max-height: 720px) {
+  .home7[data-lead="sign"] .home7-rows { grid-template-columns: 1fr 1fr; }
+  .home7[data-lead="sign"] .home7-rows > li:not([data-row="balance"], [data-row="spend"]) { grid-column: 1 / -1; }
+  .home7[data-lead="sign"] .home7-rows > li[data-row="spend"] { border-left: 1px solid var(--p7-rule); }
+  .home7[data-lead="sign"] :is([data-row="balance"], [data-row="spend"]) .p7-line { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; padding-right: 8px; font-size: 0.8125rem; color: var(--p7-text2); }
+  .home7[data-lead="sign"] :is([data-row="balance"], [data-row="spend"]) .p7-line b { font-size: 1.0625rem; color: var(--p7-text); }
+  .home7[data-lead="sign"] :is([data-row="balance"], [data-row="spend"]) .p7-line > .icon { display: none; }
+  .home7[data-lead="sign"] .home7-pile .p7-amount { --p7-amount-cap: 92px; padding-block: 12px 10px; }
+  .home7[data-lead="sign"] .home7-pile .p7-place { min-height: 72px; }
+}
+@container p7home (max-height: 650px) {
+  .home7-rows .p7-line,
+  .home7-rows .p7-edge { min-height: 52px; }
+  .home7,
+  .home7-pile { gap: 12px; }
+}
+@container p7home (max-height: 640px) {
+  .home7[data-lead="sign"] .home7-rows > li[data-row="photo"],
+  .home7[data-lead="due"] .home7-rows > li[data-row="photo"] { display: none; } /* в публичной сборке над листом строка «учебный банк»: ряд срезался полем; снимок счёта — скрепкой */
+}
+@container p7home (max-height: 590px) {
+  .p7-hello { padding-block: 2px 8px; }
+  .p7-hello .p7-voice { font-size: 1.5rem; }
+  .home7,
+  .home7-pile { gap: 10px; }
+  .home7-pile { --p7-strip: 54px; }
+  .home7[data-lead] .home7-pile .p7-amount { --p7-amount-cap: 76px; padding-block: 8px; }
+  .home7-pile .p7-head { padding: 6px calc(var(--p7-pad) + 48px) 7px var(--p7-pad); }
+  .home7-pile .p7-head__title { font-size: 0.9375rem; }
+  .home7-pile .p7-cell { padding-block: 4px 5px; }
+  .home7[data-lead] .home7-pile .p7-place { min-height: 64px; }
+  .home7-pile .p7-place > * { padding-block: 4px; }
+  .home7-pile .p7-rule { bottom: 14px; }
+  .home7-pile .p7-place .p7-flag { bottom: 3px; }
+}
+@container p7home (max-height: 530px) {
+  .home7,
+  .home7-pile { gap: 8px; }
+  .home7 { padding-bottom: 4px; }
+  .home7-pile { --p7-strip: 52px; }
+  .home7[data-lead] .home7-pile .p7-amount { --p7-amount-cap: 62px; padding-block: 5px 4px; }
+  .home7-rows .p7-line,
+  .home7-rows .p7-edge { min-height: 45px; padding-block: 2px; }
+}
+@container p7home (max-height: 480px) {
+  .p7-hello { padding-block: 0 5px; }
+  .p7-hello .p7-voice { font-size: 1.25rem; line-height: 1.15; }
+  .home7,
+  .home7-pile { gap: 6px; }
+  .home7-pile { --p7-strip: 50px; }
+  .home7-pile .p7-head { padding-block: 3px 4px; }
+  .home7[data-lead] .home7-pile .p7-amount { --p7-amount-cap: 50px; padding-block: 3px 2px; }
+  .home7-pile .p7-cell { padding-block: 2px; }
+  .home7-rows .p7-line,
+  .home7-rows .p7-edge { min-height: 44px; }
+}
+
+@media (min-width: 1024px) {
+  .app4 .home4 .home7 { grid-area: sheet; padding: 0; min-height: 0; }
+  .home7-pile { --p7-strip: 68px; gap: 16px; }
+  .home7-pile .p7-amount { padding-block: 40px 36px; --p7-amount-cap: 148px; }
+  .home7-margin { margin: 26px 0 0; padding: 0; list-style: none; }
+  .home7-margin > li { border-top: 1px solid var(--p7-desk-rule); }
+  .home7-margin .p7-line { font-size: 1.1875rem; color: var(--p7-on2); }
+  .home7-margin .p7-line b { color: var(--p7-on); }
+  .home7-margin .p7-line:hover { color: var(--p7-on); }
+  /* суммы — по одному правому краю: стрелке в этом столбце места нет */
+  .home7-margin li:not([data-row="photo"]) .p7-line > .icon { display: none; }
+}
+@media (min-width: 1024px) and (max-height: 820px) {
+  .home7-pile .p7-amount { padding-block: 22px 20px; }
+}
+@media (min-width: 1024px) and (max-height: 720px) {
+  .home7-pile { --p7-strip: 58px; gap: 12px; }
+  .home7-pile .p7-amount { padding-block: 12px; --p7-amount-cap: 116px; }
+  .home7-pile .p7-cell { padding-block: 7px 8px; }
+  .home7-pile .p7-head { padding-block: 9px 10px; }
+  .home7-pile > .p7-edge { min-height: 52px; }
+  .home7-margin .p7-line { min-height: 46px; }
+}
+@media (min-width: 1700px) {
+  .home7-pile { --p7-strip: 84px; }
+  .home7-pile .p7-amount { --p7-amount-cap: 188px; padding-block: 56px 50px; }
+  .home7-margin .p7-line { font-size: 1.375rem; min-height: 68px; }
+}

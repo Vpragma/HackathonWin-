@@ -21,6 +21,7 @@ from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.cost import fee_of
 from apps.agent.tools.payee_ref import payee_by_id
 from apps.agent.tools.periods import Period, all_time, is_all_time, resolve_period
+from apps.agent.tools.said_name import said_name
 from apps.common.agent_response import Assumption, Check, Fact, Option
 from apps.common.bank import (
     Account,
@@ -273,9 +274,58 @@ async def _usual(ctx: OpContext, operation: str) -> list[Option]:
     return [*options, other] if options else []
 
 
+def _lines(ctx: OpContext) -> list[str]:
+    """Просьба и ответы человека на вопросы по ней, по строке на каждую."""
+    return [line for line in (ctx.session.message or "").splitlines() if line.strip()] or [""]
+
+
+def _named_last(ctx: OpContext) -> str:
+    lines = _lines(ctx)
+    return said_name(lines[-1]) or said_name(lines[0])
+
+
+async def _named_instead(ctx: OpContext) -> str | None:
+    """В просьбе — имя, которого в справочнике нет, а в ответе на «кому?» — то, которое есть: берём его."""
+    from apps.agent.core import payees
+    from apps.agent.tools.ops.counterparty import look_up
+
+    first, *answers = _lines(ctx)
+    name = said_name(first)
+    if not answers or not name or payees.mentions(name, await ctx.gw.directory()):
+        return None
+    found = [m for m in await ctx.gw.search_counterparties(answers[-1]) if m.score >= 0.85]
+    found = found or (await look_up(ctx.gw, answers[-1], answers[-1]))[0]
+    return found[0].counterparty.id if len(found) == 1 else None
+
+
+async def _unknown(ctx: OpContext, name: str, operation: str) -> OpResult | None:
+    """Имя названо, а в справочнике его нет: так и сказать и спросить, кому, — вместо «получателя вы не назвали»."""
+    key = f"clarify.counterparty.question_unknown_{operation}"
+    if not name or not texts.has(key) or re.fullmatch(r"cp_\w+|[\d\s]+", name):
+        return None
+    from apps.agent.core import payees
+
+    if payees.mentions(name, await ctx.gw.directory()):
+        return None  # похожие в справочнике есть: «не нашёл» было бы неправдой
+    ctx.labeler.register_counterparty(name)
+    question = texts.t(key, name=name)
+    # «Показать список» — как под ошибкой «не нашёл»: весь справочник по страницам (apps/agent/admin/error_buttons.py)
+    every = Option(
+        id="show_all", label=texts.t("clarify.counterparty.show_list"), payload={"action": "more", "offset": 0}
+    )
+    usual = await _usual(ctx, operation)
+    other = usual[-1:] or [Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"})]
+    why = texts.t("clarify.counterparty.why_unknown", place=search_place("counterparty"))
+    return OpResult(status="clarification", brief=question, clarification=Clarification(
+        topic="counterparty", question=question, reason=why,
+        options=[*usual[:-1], every, *other], operation=operation))  # fmt: skip
+
+
 async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) -> Counterparty | OpResult:
     """Получатель по id, метке или названию. Несколько похожих — вопрос с вариантами (Р-09), не угадываем."""
     last = None if ctx.session.nobody else ctx.session.last_counterparty_id
+    if operation in ("issue_invoice", "reconcile_counterparty") and not ctx.session.resolved.get("counterparty_id"):
+        raw = await _named_instead(ctx) or raw
     value = ctx.session.resolved.get("counterparty_id") or raw or last
     sure = bool(ctx.session.resolved.get("counterparty_id")) or (bool(value) and not raw)  # точно номер, а не имя
     if ctx.session.reference is not None and not ctx.session.resolved.get("counterparty_id"):
@@ -284,6 +334,8 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
         from apps.agent.tools.ops.counterparty import named_in_message
 
         if await named_in_message(ctx) is None:
+            if (unknown := await _unknown(ctx, _named_last(ctx), operation)) is not None:
+                return unknown
             # «выставь счёт на 300», «сверь расчёты»: кому и с кем — не сказано, это вопрос, а не «ничего не нашёл»
             question = texts.t(f"clarify.counterparty.question_{operation}")
             return OpResult(status="clarification", brief=question, clarification=Clarification(
@@ -352,7 +404,8 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
                     asked.clarification.operation = operation
                 return asked
             if cp is None:
-                return not_found("counterparty", value)
+                unknown = await _unknown(ctx, _named_last(ctx) or value, operation)
+                return unknown or not_found("counterparty", value)
         if len(matches) > 1:
             # «савицкому алексею» при Савицком Олеге и Савицком Алексее — имя в словах человека решает (haiku-3,
             # H-440); как у поиска получателя для платежа (apps/agent/tools/payee_match.py, refine)
@@ -368,9 +421,12 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
                 options.append(Option(id=f"o{i}", label=texts.t("clarify.counterparty.option", counterparty=cp.name,
                                                                  unp=cp.unp or ""),
                                       payload={"counterparty_id": cp.id}))  # fmt: skip
-            question = texts.t("clarify.counterparty.question")
+            # «сверь расчёты с Савицким», «выставь счёт Савицкому» — не «кому платим?»
+            other = operation in ("reconcile_counterparty", "issue_invoice", "get_tariffs_and_limits", "check_payee")
+            question = texts.t("clarify.counterparty.question_who" if other else "clarify.counterparty.question")
             return OpResult(status="clarification", brief=question, clarification=Clarification(
-                topic="counterparty", question=question, reason=texts.t("clarify.counterparty.why"),
+                topic="counterparty", question=question,
+                reason=texts.t("clarify.counterparty.why_read" if other else "clarify.counterparty.why"),
                 options=options, operation=operation))  # fmt: skip
         if cp is None:
             try:

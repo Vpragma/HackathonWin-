@@ -182,6 +182,8 @@ class SessionView:
     gone: list[str] = field(default_factory=list)  # номера прежних документов, которые заменил новый
     # документы, которые поправка заменяет новыми: их отменяет код, а не слова просьбы, и только когда новый готов
     replacing: list[str] = field(default_factory=list)
+    # чем банк объяснил разницу между остатком и доступным: «overdraft», «held»; None — остатков этим ходом не читали
+    funds: set[str] | None = None
     # предупреждения «такой же черновик уже ждёт» и о каких документах они (apps/agent/tools/repeats.py)
     twins: dict[str, Any] = field(default_factory=dict)
     # что банк в этом ходе не дал («invoice» — счета на оплату): платёж готовится, а проверка — «не проверено»
@@ -218,6 +220,7 @@ class OpResult:
     # распознавание не уверено (карточка выделяет их, человек смотрит сам)
     file_fields: list[str] = field(default_factory=list)
     uncertain_fields: list[str] = field(default_factory=list)
+    keep_lines: int = 0  # сколько первых строк ответа остаются на виду, даже если ответ длиннее предела
     rows: list[BatchRow] = field(default_factory=list)  # строки ведомости для карточки пакета: вошло и нет, почему
 
 

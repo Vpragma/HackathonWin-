@@ -4,10 +4,14 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
 import pytest
 
+from apps.agent.explain import balance_words
+from apps.agent.llm.base import LLMRequest, LLMResponse, ToolCall
+from apps.agent.llm.stub import StubProvider
 from apps.agent.tests.test_round2_money import BOTH, Both
 from apps.agent.tools import repeats
 
@@ -151,3 +155,124 @@ def test_text_of_the_check_after_the_twin_is_gone(site):
     checks = site.client.get(f"/v1/documents/{third['pending_actions'][0]['document_id']}/checks", headers=head).json()["checks"]
     (check,) = [c for c in checks if c["code"] == repeats.CODE]
     assert check["result"] == "passed" and check["text"] == "Похожий черновик отменён, другого такого же нет."
+
+
+# --- 2: неправда про остаток -----------------------------------------------------------------------------------------------------
+class Says(StubProvider):
+    """Модель, которая читает остатки и говорит о них заготовленное."""
+
+    name = "test-balance"
+
+    def __init__(self, text: str) -> None:
+        super().__init__()
+        self.text, self.asked = text, 0
+
+    async def complete(self, req: LLMRequest) -> LLMResponse:
+        self.asked += 1
+        if self.asked == 1:
+            return LLMResponse(tool_calls=[ToolCall(id="m1", name="get_balances", arguments={})], stop_reason="tool_use", model=self.name)
+        return LLMResponse(text=self.text, model=self.name)
+
+
+def ask(site: Both, bank: str, text: str, *, reserve: str = "") -> dict[str, Any]:
+    """Сколько денег — у нового гостя; `reserve` — подписанный платёж, который банк ещё не провёл: деньги под него отложены."""
+    talk = site.talk(bank)
+    if reserve:
+        doc = site.document(talk, talk.send(f"заплати {ONE[bank]} {reserve} за доставку"))
+        doc.status, doc.fee = "SIGNED", Decimal("0.00")
+    orch = site.client.app.state.agent.orchestrator
+    real, orch.provider = orch.provider, Says(text)
+    try:
+        talk.sid = None
+        return talk.send("сколько у меня денег")
+    finally:
+        orch.provider = real
+
+
+LIE = {"a": "Доступно 4 870,40 BYN.", "b": "Доступно сейчас 9 412,30 BYN. Фактический остаток — 6 412,30 BYN: разница — это уже зарезервированные суммы."}
+
+
+def test_overdraft_is_not_called_a_reserve(site):
+    """Брама: доступно больше остатка — это овердрафт 3 000,00, а не «зарезервированные суммы»."""
+    a = ask(site, "b", LIE["b"])
+    said = a["summary"].replace("\xa0", " ")
+    assert a["summary_source"] == "template" and "резервир" not in said, said
+    assert "доступно 9 412,30 BYN" in said and "овердрафт — 3 000,00 BYN" in said, said
+    true = ask(site, "b", "Доступно 9 412,30 BYN: своих 6 412,30 BYN и овердрафт 3 000,00 BYN.")
+    assert true["summary_source"] == "model" and "овердрафт 3 000,00" in true["summary"].replace("\xa0", " "), true["summary"]
+
+
+def test_reserve_is_named_when_the_bank_named_it(site):
+    """Вежа: доступно меньше остатка — зарезервировано; «это овердрафт» — неправда, овердрафта к счёту у банка нет."""
+    a = ask(site, "a", "Доступно 4 770,40 BYN, на счёте 4 870,40 BYN: разница — это овердрафт.", reserve="100")
+    said = a["summary"].replace("\xa0", " ")
+    assert a["summary_source"] == "template" and "овердрафт" not in said, said
+    assert "На счёте 4 870,40 BYN, из них 100,00 BYN банк зарезервировал." in said, said
+    true = ask(site, "a", "Доступно 4 770,40 BYN: из 4 870,40 BYN банк зарезервировал 100,00 BYN.", reserve="100")
+    assert true["summary_source"] == "model" and "зарезервировал" in true["summary"], true["summary"]
+
+
+def test_both_reasons_at_once(site):
+    """Брама: овердрафт и подписанный платёж вместе — названы оба, каждый своей суммой."""
+    said = ask(site, "b", "Причину не знаю, разница — это комиссия.", reserve="100")["summary"].replace("\xa0", " ")
+    assert "доступно 9 312,30 BYN" in said and "овердрафт — 3 000,00 BYN" in said and "100,00 BYN банк зарезервировал" in said and "комисс" not in said, said
+
+
+def test_no_difference_no_reason(site):
+    said = ask(site, "a", LIE["a"])["summary"].replace("\xa0", " ")
+    assert "4 870,40 BYN" in said and "резервир" not in said and "овердрафт" not in said, said
+
+
+@pytest.mark.parametrize(("funds", "text", "ok"), [
+    ({"overdraft"}, "Остаток — 6 412,30 BYN: разница — это уже зарезервированные суммы.", False), ({"overdraft"}, "Разница — это овердрафт 3 000,00 BYN.", True),
+    ({"overdraft"}, "Часть денег заблокирована? Деньги временно удержаны банком.", False), ({"held"}, "Банк зарезервировал 100,00 BYN.", True),
+    ({"held"}, "Разница между ними — это кредитная линия.", False), (set(), "Разница — это комиссия банка.", False), (set(), "Банк не назвал причину разницы.", True),
+    (set(), "Зарезервированных сумм нет.", True), (set(), "Овердрафта к счёту нет.", True), (None, "Карта заблокирована.", True), (None, "Лимит овердрафта — 3 000,00 BYN.", True),
+    (set(), "Доступно 4 870,40 BYN на расчётном счёте.", True),
+])  # fmt: skip
+def test_reason_words(funds, text, ok):
+    """Причину разницы называет банк: чего он не говорил, того в тексте модели нет."""
+    assert (balance_words.wrong(text, funds) == []) is ok, text
+
+
+def test_unnamed_difference_has_no_reason(site, monkeypatch):
+    """Банк причины не назвал — остаток сказан, причины нет."""
+    from apps.mockbank import views
+
+    real = views.balance
+    monkeypatch.setattr(views, "balance", lambda core, acc: real(core, acc).model_copy(update={"available": real(core, acc).available - 50, "blocked": Decimal("0.00"), "overdraft": None}))
+    for bank, rest in (("a", "4 870,40"), ("b", "6 412,30")):
+        said = ask(site, bank, "Разница — это зарезервированные суммы.")["summary"].replace("\xa0", " ")
+        assert f"Остаток на счёте — {rest} BYN." in said and "резервир" not in said and "овердрафт" not in said, said
+
+
+# --- 3: назначение при смене получателя ---------------------------------------------------------------------------------------------
+MOVED = {"a": ("стройдревпрому", "за доски", "савицкому олегу", "Савицкий Олег"), "b": ("Пчёлке-Учёт", "за бухгалтерию", "чистому кругу", "Чистый круг")}
+
+
+@BOTH
+def test_purpose_of_another_payee_is_not_carried_silently(site, bank):
+    """«стоп, 50 это савицкому олегу, а не стройдреву»: за доски платили не ему — спрашиваем, прежний ждёт до ответа."""
+    old, what, new, name = MOVED[bank]
+    talk = site.talk(bank)
+    first = site.document(talk, talk.send(f"заплати {old} 56 {what}"))
+    a = talk.send(f"стоп, 56 это {new}, а не {old}")
+    assert a["kind"] == "clarification" and "назначени" in a["summary"].lower() and not a["pending_actions"], a["summary"]
+    assert first.status == "DRAFT" and len([d for d in site.documents(talk) if str(d.amount) == "56.00" and d.status == "DRAFT"]) == 1
+    done = talk.send("за доставку")
+    if done["kind"] == "clarification":
+        done = talk.press("o1")  # банк Б: код назначения
+    doc = site.document(talk, done)
+    assert name in doc.payee_name and str(doc.amount) == "56.00" and "доставку" in doc.purpose and what not in doc.purpose, doc.purpose
+    assert next(d for d in site.documents(talk) if d.id == first.id).status == "CANCELLED"
+
+
+@BOTH
+@pytest.mark.parametrize("said", ["стоп, 57 это {new} за доставку, а не {old}", "нет, {new} за доставку"])
+def test_purpose_named_in_the_correction_is_taken(site, bank, said):
+    old, what, new, name = MOVED[bank]
+    talk = site.talk(bank)
+    talk.send(f"заплати {old} 57 {what}")
+    a = done(site, talk, said.format(old=old, new=new))
+    doc = site.document(talk, a)
+    assert name in doc.payee_name and str(doc.amount) == "57.00" and "доставку" in doc.purpose and what not in doc.purpose, (a["summary"], doc.purpose)

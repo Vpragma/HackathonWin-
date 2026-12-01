@@ -232,11 +232,20 @@ PLAN_GO_RE = re.compile(
 )
 
 
+PLAN_BETTER_RE = re.compile(
+    r"^(?:(?:а|ну|нет|не|ой|стоп|давай(?:те)?|лучше|пусть|тогда|хочу)[\s,]+){1,4}(?:на\s+)?(?:пакет\s+)?[«\"]?(?P<name>[а-я-]{4,20})[»\"]?[\s.!]*$"
+)
+
+
 async def _plan(orch: Orchestrator, run: Run, low: str) -> bool:
     """«перейди на тяжёлый» после заявки на пакет: сначала состояние прежней заявки. Исполнена — новая заявка сразу, не
     подписана — прежняя отменяется вместе с новой, пакета с таким именем нет — вопрос с теми, что есть."""
-    go, last = PLAN_GO_RE.match(low), run.session.last_draft_call
-    if go is None or last is None or last[2] != "change_tariff_plan":
+    last = run.session.last_draft_call
+    if last is None or last[2] != "change_tariff_plan":
+        return False
+    better = PLAN_BETTER_RE.match(low)  # «нет, лучше „Бизнес“»: без глагола — только если такой пакет у банка есть
+    go = PLAN_GO_RE.match(low) or better
+    if go is None:
         return False
     said = [w for w in re.findall(r"[А-Яа-яЁё-]{4,}", run.raw_message or run.message) if S(w) == go.group("name")]
     name = go.group("name")
@@ -245,6 +254,8 @@ async def _plan(orch: Orchestrator, run: Run, low: str) -> bool:
     except BankError:
         return False
     known = [p for p in plans if S(p.title)[:4] == name[:4]]
+    if not known and go is better:
+        return False
     if known:
         calls = await orch._correction_calls(run, {"product": known[0].title})
         if calls:
@@ -556,6 +567,8 @@ LAST_OPS_RE = re.compile(
     r"(?!.*(?:за\s+(?:последн|апошн)\w*\s+(?:время|час|дни|дней)|выписк|файл|сравн|катег|итог|сколько|кольки))"
 )
 RECON_RE = re.compile(r"(?<![а-я])(?:сверить|сверь(?:те)?|сверим|звер[ыi]ць|сделай(?:те)?\s+сверку|провести\s+сверку)\s+(?:\S+\s+){0,3}?(?:расч[её]т|взаиморасч|платеж|перевод|разлiк|разлик)")
+RECON_WITH_RE = re.compile(r"(?<![А-Яа-яЁёІіЎў])(?:с|со|з|са)\s+(?P<who>[А-ЯЁІЎ«][А-Яа-яЁёІіЎў«»\"-]{2,}(?:\s+[А-ЯЁІЎ«][А-Яа-яЁёІіЎў«»\"-]+){0,3})")
+OR_RE = re.compile(r"(?<![а-я])(?:или|либо|ци|цi|чи|альбо)(?![а-я])")  # «на продукты или на топливо?» — сравнить названное
 SPENT_MOST_RE = re.compile(r"(?<![а-я])на\s+(?:что|што|чего)\s+(?:\S+\s+){0,6}?(?:ушло|уходит|уходят|потратил\w*|трачу|тратим|трат[яи]\w*|пошло|выдатк\w*)\s+(?:\S+\s+){0,4}?(?:больше|больш|основн|денег|деньги)")
 TAX_SUM_RE = re.compile(
     r"(?<![а-я])(?:сколько|скока|кольки|какую\s+сумму)\s+(?:(?:мне|нам|я|надо|нужно|нада|трэба|должен|должна|сейчас|ещё|еще)\s+){0,4}(?:за|о|у)?плат(?:ить|иць)\s+"
@@ -588,7 +601,9 @@ async def _clear_read(orch: Orchestrator, run: Run, low: str) -> bool:
         except BankError:
             hit = []
         if not hit:
-            _read(run, "reconcile_counterparty", {})  # «сверить расчёты по одному из получателей»: с кем — спросит операция
+            # «сверь расчёты с Несуществующим Заводом»: имя названо — ищем его; «по одному из получателей» — спросит операция
+            who = RECON_WITH_RE.search(run.message)
+            _read(run, "reconcile_counterparty", {"counterparty_id": who.group("who").strip()} if who else {})
             return True
     if TAX_SUM_RE.search(low) and not intent.user_amounts(run.message) and not run.allowed_drafts - {"create_payment_draft", "create_budget_payment"}:
         _read(run, "list_obligations", {})  # «сколько заплатить в фсзн и когда»: календарь, а не получатель и не платёж
@@ -596,7 +611,7 @@ async def _clear_read(orch: Orchestrator, run: Run, low: str) -> bool:
     if DEBTORS_RE.search(low) and not intent.user_amounts(run.message) and not run.allowed_drafts - {"create_payment_draft"}:
         _read(run, "list_debtors", {})
         return True
-    if SPENT_MOST_RE.search(low) and not USUAL_RE.search(low) and not intent.user_amounts(run.message) and not run.allowed_drafts - {"create_payment_draft"}:
+    if SPENT_MOST_RE.search(low) and not OR_RE.search(low) and not USUAL_RE.search(low) and not intent.user_amounts(run.message) and not run.allowed_drafts - {"create_payment_draft"}:
         _read(run, "analyze_cashflow", {"direction": "expense", "period": _period_words(run.raw_message or run.message, orch.clock.today())})
         return True
     if LAST_OPS_RE.search(low) and not re.search(r"сколько|кольки", low) and not intent.user_amounts(run.message) and run.allowed_drafts <= {"create_payment_draft", "create_own_transfer"} and not await _one_name(run):
@@ -748,7 +763,8 @@ def _spelled(run: Run, text: str, low: str) -> bool:
 
 def _adds_payee(text: str, low: str) -> bool:
     """Просят завести получателя, а счёта в реплике нет. Поиск, вопрос и платёж новому получателю — не оно."""
-    if NEW_PAYEE_RE.search(low) is None or ACCOUNT_RE.search(text) or "?" in text or wishes.pay_clause(low) or intent.user_amounts(text):
+    sums = intent.user_amounts(re.sub(r"(?i)(?<![а-яё])(?:унп|упн)\s*:?\s*\d+", " ", text))  # цифры после «УНП» — не сумма
+    if NEW_PAYEE_RE.search(low) is None or ACCOUNT_RE.search(text) or "?" in text or wishes.pay_clause(low) or sums:
         return False
     return not re.search(r"(?<![а-я])(?:найди|найти|есть\s+ли|провер\w*|чей|чья|покаж\w*|кто|заплат\w*|оплат\w*|перевед\w*|переведи\w*|скин\w*|отправ\w*)(?![а-я])", low)
 

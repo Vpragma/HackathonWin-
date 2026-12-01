@@ -35,7 +35,8 @@ if TYPE_CHECKING:
 UNPAID = ("unpaid", "partially_paid", "overdue")
 DAY_RE = re.compile(
     r"(?<!\d)(?P<d>[1-9]|[12]\d|3[01])\s*(?:-?\s*(?:го|ого|е|ое|ага|га))?\s*(?:числ\w*|чысл\w*|chisl\w*)"
-    r"|кажд\w+\s+(?P<d2>[1-9]|[12]\d|3[01])(?:-?(?:е|го|ое))?(?!\d|\s*(?:руб|byn|дн|недел))"
+    # «220 каждое 11 число»: слово «число» — часть дня; без него вырезанный день склеивал «220 число», и сумма терялась
+    r"|кажд\w+\s+(?P<d2>[1-9]|[12]\d|3[01])(?:-?(?:е|го|ое))?(?!\d|\s*(?:руб|byn|дн|недел))(?:\s*(?:числ|чысл)\w*)?"
     r"|(?<!\d)(?P<d3>[1-9]|[12]\d|3[01])\s*-?\s*(?:го|ого)\s+(?:кажд|ежемес|числ)"
 )
 TERMS = (
@@ -47,6 +48,17 @@ TERMS = (
 KEEP_RE = re.compile(
     r"(?:остал\w*|остан\w*|оставь\w*|остав\w*|астан\w*|пакін\w*|(?<![а-я])не\s+меньше|(?<![а-я])не\s+менее|(?<![а-я])не\s+менш|минимум|хотя\s+бы|запас\w*)"
     r"[^\d.!?]{0,60}(?P<a>\d[\d\s]*(?:[.,]\d{1,2})?)"
+)
+# «только 2 000 не трогай», «2 000 оставь», «не трогай 2 000», «каб засталося 2 000» — тот же запас на счёте, но сумма
+# стоит вплотную к словам: «Стеклодекор не трогай до 15 числа» — не запас
+_KEEP_SUM = r"(?P<a>\d[\d\s]*(?:[.,]\d{1,2})?)"
+_HANDS_OFF = r"не\s+(?:трога|трать|трати|чапа|крана)\w*"
+KEEP_MORE_RE = (
+    re.compile(
+        rf"(?<![\d№.,]){_KEEP_SUM}\s*(?:тыс\w*\s*)?(?:byn|бел\w*\s+руб\w*|руб\w*)?\s*(?:на\s+сч[её]те\s+)?"
+        rf"(?:{_HANDS_OFF}|остав(?:ь|ьте|им|ить)|пакi?и?і?н\w*)"
+    ),
+    re.compile(rf"(?:{_HANDS_OFF}|заста[лн]\w*(?:\s+не\s+менш)?)\s+{_KEEP_SUM}(?!\s*(?:числ|январ|феврал|март|апрел|ма[йя]|декабр|снежн))"),
 )
 _FOREIGN = r"(?:usd|дол+ар\w*|долл\w*|долар\w*|бакс\w*|далар\w*|даляр\w*|доляр\w*|евро|еуро|еура|eur|валют\w*|зелен\w*)"
 _ROUBLES = r"(?:рубл\w*|рубел\w*|руб(?![а-я])|byn|белорус\w*|беларус\w*|бел(?:ки|ок|ы)(?![а-я])|бун\w*)"
@@ -559,7 +571,7 @@ def batch_period(text: str) -> str:
 async def batch(run: Run) -> dict[str, Any] | None:
     args: dict[str, Any] = {"period": batch_period(words(run))}
     said = words(run)
-    for m in KEEP_RE.finditer(S(said)):
+    for m in [m for rx in (KEEP_RE, *KEEP_MORE_RE) for m in rx.finditer(S(said))]:
         kept = _plus(said[m.start("a") : m.end("a") + 14])
         if kept:
             args["keep_min"] = _money(kept[0])
@@ -735,7 +747,7 @@ def _leftover(run: Run) -> str:
     for m in payees.mentions(text, run.book or []):
         text = text[: m.start] + " " * (m.end - m.start) + text[m.end :]
     text = intent.USER_AMOUNT_RE.sub(" ", text)
-    rest = [w for w in re.findall(r"[А-Яа-яЁё-]{3,}", text) if not re.fullmatch(r"(?i)сч[её]т\w*|руб\w*|коп\w*|byn|нов\w+|для|нужен|надо|клиент\w*", w)]
+    rest = [w for w in re.findall(r"[А-Яа-яЁёІіЎў-]{3,}", text) if not re.fullmatch(r"(?i)сч[её]т\w*|руб\w*|коп\w*|byn|нов\w+|для|нужен|надо|клиент\w*", w)]
     rest = [w for w in rest if not purposes._NOT_LEFT.fullmatch(S(w))]  # «выставь счёт Лесной поляне на 201» — «выставь» не товар
     return " ".join(rest) if 0 < len(rest) <= 4 else ""
 

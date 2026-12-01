@@ -1318,15 +1318,31 @@ OTHER_DEED_RE = re.compile(
 CURRENCY_DEED_RE = re.compile(r"(?<![а-яё])(?:поменя|обмен|купи|купл|продай|продат|продаж|конверт|доллар|евро|валют|юан|бакс|злот|рубл|курс)")
 
 
-def other_deed(text: str, *, fx_order: bool = False) -> bool:
+# слова своего дела: «нет, депозит 1500» после заявки на депозит — поправка, а не другое дело
+OWN_DEED_RES = {
+    "create_fx_order": CURRENCY_DEED_RE,
+    "create_deposit_order": re.compile(r"депозит|вклад"),
+    "create_credit_request": re.compile(r"кредит|крэдыт"),
+    "create_loan_repayment": re.compile(r"кредит|крэдыт"),
+    "change_overdraft": re.compile(r"лимит|кредит|крэдыт"),
+    "manage_card": re.compile(r"лимит"),
+    "set_assistant_rule": re.compile(r"лимит|налог|падатк|зарплат|заробн|кредит|напомн|напомин|валют|доллар|евро|курс"),
+    "create_certificate_request": re.compile(r"справк|даведк|выписк|выпіск|кредит|депозит|вклад|валют"),
+    "create_budget_payment": re.compile(r"налог|падатк"),
+    "create_salary_payment": re.compile(r"зарплат|заробн"),
+    "create_reminder": re.compile(r"напомн|напомин|налог|падатк|зарплат|заробн|кредит|справк|выписк"),
+}
+
+
+def other_deed(text: str, *, fx_order: bool = False, op_name: str = "") -> bool:
     """В реплике названо другое дело — это не поправка прежнего документа (сторож в `_correction`)."""
     low = spoken(text).strip()
+    if re.search(r"(?<![а-яё])(?:назначени|прызначэнн)", low):
+        return False  # «назначение: оплата по кредитному договору» — слова назначения, а не новое дело
     if re.search(r"(?<![а-яё])сумм\w*", low) and not re.search(r"(?<![а-яё])(?:валют|доллар|евро|кредит|депозит|вклад)", low):
         return False  # «поменяй сумму на 1250» — поправка
-    found = OTHER_DEED_RE.search(low)
-    if found is None:
-        return False
-    return not (fx_order and CURRENCY_DEED_RE.match(found.group(0)))  # поправка заявки на валюту — своё дело
+    own = OWN_DEED_RES.get("create_fx_order" if fx_order else op_name)
+    return any(own is None or own.match(m.group(0)) is None for m in OTHER_DEED_RE.finditer(low))
 
 
 PURPOSE_FIX_RE = re.compile(

@@ -123,7 +123,8 @@ test("второй банк: разделы — из его возможност
 
 test("второй банк: карточка счёта — остаток, полоса овердрафта и крупно «Доступно»", async ({ page, baseURL }, info) => {
   await enter(page, baseURL!, info);
-  await expect(page.getByText("Доступно с овердрафтом")).toBeVisible();
+  // на телефоне строка делит ширину с тратами: коротко, чтобы не заходить на соседа
+  await expect(page.getByText(isMobile(info) ? "С овердрафтом" : "Доступно с овердрафтом", { exact: true }).first()).toBeVisible();
   await go(page, "/bank");
   const card = page.getByRole("region", { name: "Текущий счёт BYN" });
   await expect(card.getByLabel("9 412,30 BYN")).toBeVisible();
@@ -226,4 +227,37 @@ test("первый банк прежний: свои разделы, оверд�
   await expect(page.locator(".bb-account")).toHaveCount(0);
   await go(page, "/documents");
   await expect(page.getByText("Инструкции", { exact: true })).toHaveCount(0);
+});
+
+test("длинное имя получателя на главной — целиком: без многоточия, в крае бумаг и в колонке", async ({ page, baseURL }, info) => {
+  await enter(page, baseURL!, info);
+  const names = page.locator(isMobile(info) ? ".p7-edge .p7-row__n" : ".p7-edge .p7-row__n, .p7-paperlink b").filter({ visible: true });
+  await expect(names.filter({ hasText: "Гурко Денис Викторович" }).first()).toBeVisible();
+  for (const el of await names.all()) {
+    const cut = await el.evaluate((n) => [n.scrollWidth - n.clientWidth, n.scrollHeight - n.clientHeight, getComputedStyle(n).textOverflow]);
+    expect(cut[0]).toBeLessThanOrEqual(1);
+    expect(cut[1]).toBeLessThanOrEqual(2);
+    expect(cut[2]).not.toBe("ellipsis");
+  }
+});
+
+test("главная на телефоне: край бумаг с длинным именем и строки на столе — целиком над полем, на любой высоте", async ({ page, baseURL }, info) => {
+  test.skip(!isMobile(info), "телефон");
+  await enter(page, baseURL!, info);
+  for (const [width, height] of [[390, 844], [360, 740], [390, 664], [430, 932]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(400);
+    const field = (await page.locator(".composer__box").last().boundingBox())!;
+    for (const [name, part] of [["кнопка", page.locator(".ph__go")], ["край бумаг", page.locator(".p7-edge")], ["остаток", page.locator(".ph__rows a[href='/bank']")], ["траты", page.locator(".ph__rows [data-row='spend'] .ph__row")]] as const) {
+      const r = (await part.boundingBox())!;
+      expect(r.y + r.height, `${width}×${height}: ${name} над полем`).toBeLessThanOrEqual(field.y + 1);
+      expect(r.x + r.width, `${width}×${height}: ${name} в окне`).toBeLessThanOrEqual(width);
+    }
+    // счёт по фото: строкой, где ей есть место (390 и шире, не низкое окно)
+    if (width >= 375 && height > 700) {
+      const photo = (await page.locator(".ph__rows label").boundingBox())!;
+      expect(photo.x + photo.width).toBeLessThanOrEqual(width);
+      expect(photo.y + photo.height).toBeLessThanOrEqual(field.y + 1);
+    }
+  }
 });
