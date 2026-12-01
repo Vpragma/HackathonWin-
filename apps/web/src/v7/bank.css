@@ -109,6 +109,9 @@
   transform: translateY(50%);
 }
 .m7__grade::after { position: absolute; top: 50%; left: 100%; width: 10px; border-top: 1px solid var(--p7-text2); content: ""; }
+@media (min-width: 1024px) {
+  .m7__grade { font-size: var(--p7-13); } /* читается с проектора */
+}
 .m7__mark[data-side="start"] { transform: translateX(-12px); }
 .m7__mark[data-side="end"] { transform: translateX(calc(-100% + 12px)); }
 .m7__axis {
