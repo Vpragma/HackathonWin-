@@ -27,6 +27,8 @@ from apps.common.bank_wave2 import WAVE2_READ_METHODS
 
 # payee_variants — все известные счета контрагента (банк из ТЗ, apps/agent/gateway/bank_tz.py): только чтение
 ALL_READ = READ_METHODS | WAVE2_READ_METHODS | MONEY_READ_METHODS | CAPS_READ_METHODS | {"payee_variants"}
+# set_favorite — признак «избранное» у документа (банк из ТЗ): денег не двигает, ставится после «да» человека
+EXTRA_WRITES = frozenset({"set_favorite"})
 # Вызовы с платежом: обязательные поля банка дополняет ход (apps/agent/core/bank_caps.py), операции о них не знают
 COMPLETED = frozenset({"precheck_payment", "create_payment_draft"})
 NOT_IN_API = "not_in_api"  # переходник: такой точки у банка нет (adapter_kit.not_in_api) — повторять незачем
@@ -204,14 +206,14 @@ class JournaledGateway:
 
     async def tracked(self, name: str, *args: Any, **kwargs: Any) -> tuple[Any, str | None]:
         """Вызов и номер его события журнала — для `Fact.source_event_id`."""
-        if name not in ALL_READ and name not in DRAFT_METHODS:
+        if name not in ALL_READ and name not in DRAFT_METHODS and name not in EXTRA_WRITES:
             raise AttributeError(name)
         holder: dict[str, str | None] = {}
         result = await self._call(name, getattr(self._inner, name), args, kwargs, holder)
         return result, holder.get("event_id")
 
     def __getattr__(self, name: str) -> Callable[..., Awaitable[Any]]:
-        if name not in ALL_READ and name not in DRAFT_METHODS:
+        if name not in ALL_READ and name not in DRAFT_METHODS and name not in EXTRA_WRITES:
             raise AttributeError(name)
         method = getattr(self._inner, name)
 

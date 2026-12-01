@@ -8,7 +8,8 @@
 - `tz_payments` — платежи контрагенту: последний, список, сумма за период;
 - `tz_forecast` — хватит ли денег: остаток минус известные списания;
 - `tz_payment` — подготовить платёж: повтор прошлого или новый. Сам документ создаёт общая операция, здесь —
-  выбор счёта получателя (вариантами, если их несколько), счёта списания и проверка денег на нём.
+  выбор счёта получателя (вариантами, если их несколько), счёта списания и проверка денег на нём;
+- `tz_favorite` — избранное: документ-шаблон. Признак ставится только после «да» человека.
 
 Подписи здесь нет и быть не может: класс операций — READ и DRAFT.
 """
@@ -16,10 +17,11 @@
 from __future__ import annotations
 
 from apps.agent.tools.registry import Operation, Registry
+from apps.agent.tools.tz.favorite import OPERATION as FAVORITE
 from apps.agent.tools.tz.pay import OPERATION as PAYMENT
 from apps.agent.tools.tz.read import FORECAST, MONEY, PAYMENTS
 
-OPERATIONS: list[Operation] = [MONEY, PAYMENTS, FORECAST, PAYMENT]
+OPERATIONS: list[Operation] = [MONEY, PAYMENTS, FORECAST, PAYMENT, FAVORITE]
 NAMES = frozenset(op.name for op in OPERATIONS)
 
 

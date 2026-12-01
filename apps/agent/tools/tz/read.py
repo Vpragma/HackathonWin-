@@ -105,7 +105,9 @@ MONEY = Operation(
 class PaymentsInput(OpInput):
     counterparty_id: str | None = Field(default=None, max_length=64, description="Контрагент из справочника банка")
     query: str | None = Field(default=None, max_length=80, description="Как человек назвал контрагента")
-    mode: Literal["latest", "list", "total"] = Field(default="list", description="Последний, все или сумма")
+    mode: Literal["latest", "list", "total", "favorites"] = Field(
+        default="list", description="Последний, все, сумма или избранные документы (шаблоны)"
+    )
     period: str | None = Field(default=None, max_length=60, description="Период словами: «в ноябре»")
     everyone: bool = Field(default=False, description="Все платежи клиента, а не одному контрагенту")
 
@@ -156,7 +158,30 @@ async def _everyone(ctx: OpContext, args: PaymentsInput) -> OpResult:
     return result
 
 
+async def _favorites(ctx: OpContext) -> OpResult:
+    """Избранные документы — шаблоны этого банка: повторить любой можно кнопкой или словами «заплати по шаблону …»."""
+    docs, ev = await ctx.gw.tracked("list_documents", limit=500)
+    marked = [d for d in docs if d.details.get("favorite") and d.payee is not None and d.amount is not None]
+    if not marked:
+        line = T("fav.none")
+        return OpResult(summary_lines=[line], summary_key="answer", keep_template=True, brief=line)
+    lines = [T("fav.head", count=str(len(marked)))]
+    options = []
+    for i, d in enumerate(marked[:MAX_ROWS], start=1):
+        fact = ctx.facts.money(T("label.payment", number=d.number, date=format_date(d.created_at.date())), d.amount,
+                               d.currency, step=ctx.step_id, event=ev)  # fmt: skip
+        lines.append(T("payments.row_named", number=d.number, date=format_date(d.created_at.date()),
+                       amount=fact.value + " " + (fact.unit or ""), counterparty=d.payee.name))  # fmt: skip
+        options.append(call_option(i, T("fav.repeat", number=d.number, counterparty=d.payee.name), "tz_payment",
+                                   document_id=d.id))  # fmt: skip
+    asked = choose(PAYMENTS.name, "fav_pick", options)
+    asked.clarification.question = "\n".join([*lines, asked.clarification.question])  # type: ignore[union-attr]
+    return asked
+
+
 async def tz_payments(ctx: OpContext, args: PaymentsInput) -> OpResult:
+    if args.mode == "favorites":
+        return await _favorites(ctx)
     if args.everyone and not args.counterparty_id and not args.query:
         return await _everyone(ctx, args)
     mine = args.model_dump(exclude_none=True)

@@ -2113,6 +2113,7 @@ class Orchestrator:
         служебные), затем операции записи, которые человек просил этим ходом (Р-19)."""
         off = self.controls.op_off_names(run.ident.client_id)
         off = off | set(bank_caps.absent_ops(run))  # чего банк не умеет, модели не предлагается
+        off = off | bank_caps.foreign_ops(run.ident.bank or None)  # операции, сделанные под другой банк
         read = {op.name for op in self.registry.enabled() if op.risk is RiskClass.READ and op.name not in off}
         if self.settings.tool_selection:
             # пункт 8.6: только подходящие чтения; ответ на вопрос и продолжение разговора — со всеми

@@ -56,6 +56,10 @@ EVERY_RE = re.compile(A + r"(?:мои|все|всю|любые|вообще)" + 
 GENERIC_RE = re.compile(A + r"(?:поставщик\w*|контрагент\w*|партн[её]р\w*|подрядчик\w*|получател\w*|кому-нибудь|кому-то)")
 # о документе по номеру или о его судьбе — это общий путь (статус, отмена, печать), а не поиск платежей контрагенту
 ABOUT_DOC_RE = re.compile(A + r"(?:статус\w*|состояни\w*|исполн\w*|прош[её]л\w*|дош[её]л\w*|уш[её]л\w*|отмен\w*|удал\w*|распечат\w*|измени\w*|исправ\w*)|№\s*\d|\d{7,}")
+FAV_RE = re.compile(A + r"(?:избранн\w*|шаблон\w*)")
+FAV_ON_RE = re.compile(A + r"(?:добав\w*|сохран\w*|запомни\w*|занеси\w*|сдела\w+\s+шаблон\w*|в\s+шаблон\w*|в\s+избранн\w*)")
+FAV_OFF_RE = re.compile(A + r"(?:убер\w*|убрать|удал\w*|исключ\w*)")
+DOC_NO_RE = re.compile(r"(?:№\s*|номер\w*\s+|(?<!\d))(\d{7,10})(?!\d)")
 NEGATIVE_RE = re.compile(r"(?:^|\s)[-−–]\s?\d")
 # ответ словами на карточку документа: «да» — к коду подписи, «нет» — оставить или удалить черновик
 YES_RE = re.compile(r"(?:да|ага|угу|ок|окей|хорошо|верно|вс[её]\s+верно|согласен|согласна|давай|подтверждаю|подтверди\w*|отправляй\w*|отправь\w*|отправить|подписываю|подписать|подпиши)(?:[\s,.!]+(?:да|отправляй|подтверждаю|пожалуйста))*[\s.!]*")
@@ -148,6 +152,18 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | bool | None:
         return True
     if await card_reply(run, low):
         return True
+    number = DOC_NO_RE.search(low)
+    if FAV_RE.search(low):
+        doc = {"document_id": number.group(1)} if number else {}
+        if FAV_OFF_RE.search(low) and not PAY_RE.search(low):
+            return call(run, "tz_favorite", on=False, **(doc or await payee_args(run)))
+        if FAV_ON_RE.search(low) and not PAY_RE.search(low):
+            return call(run, "tz_favorite", on=True, **(doc or await payee_args(run)))
+        if PAY_RE.search(low) or REPEAT_RE.search(low) or CREATE_RE.search(low):
+            return call(run, "tz_payment", favorite=True, **await payee_args(run))
+        return call(run, "tz_payments", mode="favorites")
+    if number and REPEAT_RE.search(low):
+        return call(run, "tz_payment", document_id=number.group(1))
     if ABOUT_DOC_RE.search(low):
         return None
     period = period_words(low)

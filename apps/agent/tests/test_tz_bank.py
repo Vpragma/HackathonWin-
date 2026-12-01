@@ -280,3 +280,49 @@ def test_every_api_request_is_in_the_journal(site):
     # те же номера запросов видит банк в своём списке: по ним запись помощника сходится с записью банка
     bank_ids = {x["requestId"] for x in site.bank_requests()}
     assert {e["input"]["request_id"] for e in http} <= bank_ids
+
+
+def test_favorites_are_templates_and_change_only_after_yes(site):
+    """Избранное банка — шаблоны. Признак меняет данные банка, поэтому ставится только после кнопки «Да»."""
+    shown = site.chat("покажи избранное")
+    assert "Избранные документы (шаблоны): 2" in text(shown) and len(shown["options"]) == 2
+    asked = site.chat("добавь последний платёж Гамме в избранное")
+    assert asked["kind"] == "clarification" and "№ 20095197" in text(asked) and "изменит данные в банке" in text(asked)
+    doc = next(d for d in site.bank.documents[MAIN] if d["id"] == 20095197)
+    assert doc["isFavorite"] is False  # вопрос задан — в банке ничего не изменилось
+    assert not any(x["method"] == "PATCH" for x in site.bank_requests())
+    done = site.chat("", session_id=asked["session_id"], option_id="o1")
+    assert "добавлен в избранное" in text(done) and doc["isFavorite"] is True
+    made = site.chat("заплати по шаблону Гамме", session_id=asked["session_id"])
+    assert made["kind"] == "confirmation_required" and "6 750,80 BYN" in text(made)
+    assert "Образец — платёж № 20095197" in text(made)
+
+
+def test_repeat_a_document_by_its_number(site):
+    r = site.chat("повтори платёж № 20095192")
+    assert r["kind"] == "confirmation_required"
+    said = text(r)
+    assert "1 250,00 BYN" in said and "ООО Альфа" in said and "Образец — платёж № 20095192 от 11.11.2026" in said
+    assert "Счёт списания — …0010" in said
+    missing = site.chat("повтори платёж № 29999999")
+    assert missing["kind"] == "answer" and "среди ваших платежей нет" in text(missing)
+
+
+def test_incomplete_request_is_asked_step_by_step(site):
+    """«Заплати Астре» — не хватает счёта получателя, суммы и назначения: три вопроса по очереди, ни одной догадки."""
+    r = site.chat("Заплати Астре", client_id=CHEM)
+    assert r["kind"] == "clarification" and "несколько счетов" in text(r)
+    sid = r["session_id"]
+    r = site.chat("", client_id=CHEM, session_id=sid, option_id="o1")
+    assert r["kind"] == "clarification" and "Сколько" in text(r)
+    r = site.chat("1000", client_id=CHEM, session_id=sid)
+    assert r["kind"] == "clarification" and "назначени" in text(r)
+    assert not any(x["method"] == "POST" and x["path"].endswith("/documents") for x in site.bank_requests())
+    r = site.chat("за реактивы", client_id=CHEM, session_id=sid)
+    assert r["kind"] == "confirmation_required" and "1 000,00 BYN" in text(r) and "…39390000" in text(r)
+    doc = next(d for d in site.bank.documents[CHEM] if str(d["id"]) == r["pending_action"]["document_id"])
+    attrs = {a["enumName"]: a["value"] for a in doc["attributes"]}
+    assert attrs["COMMON_COLUMNS_AMOUNT"] == "1000.00" and attrs["COMMON_COLUMNS_CONTRAGENT_ACCOUNT"].endswith("39390000")
+    # счёт списания — свой, с известным остатком, на котором хватает денег
+    assert site.bank.balances[(CHEM, attrs["COMMON_COLUMNS_CUSTOMER_ACCOUNT"])] >= 1000
+    assert attrs["COMMON_COLUMNS_CUSTOMER_ACCOUNT"] in site.bank.clients[CHEM]["accounts"]

@@ -34,8 +34,10 @@ from apps.agent.tools.tz.common import (
     payments_to,
     purses,
     resolve_payee,
+    variants_of,
 )
 from apps.common.agent_response import Option
+from apps.common.bank import BankError, BankErrorCode
 from apps.common.money import format_date, format_money, parse_amount
 from apps.common.operations import RiskClass
 
@@ -49,6 +51,8 @@ class PaymentInput(OpInput):
     amount: str | None = Field(default=None, max_length=20, description="Сумма, если человек её назвал")
     purpose: str | None = Field(default=None, max_length=210, description="Назначение, если человек его назвал")
     from_account_id: str | None = Field(default=None, max_length=64, description="Счёт списания, если выбран")
+    document_id: str | None = Field(default=None, max_length=32, description="Повторить этот документ: реквизиты из него")
+    favorite: bool = Field(default=False, description="Образец — избранный документ (шаблон) этого контрагента")
 
 
 def _variant_label(v: dict[str, Any]) -> str:
@@ -59,16 +63,24 @@ def _variant_label(v: dict[str, Any]) -> str:
     return T("ask.payee_account.option_document", acc=payee_tail(v["iban"]), number=number, date=paid)
 
 
-def _source(found: list[Purse], wanted: str | None, repeat: bool, amount: Decimal | None) -> Purse | None:
-    """Счёт списания: выбранный человеком; у повтора — счёт прошлого платежа; у нового платежа — свой счёт, на котором
-    хватает денег (иначе первый свой)."""
-    if wanted:
-        named = next((p for p in found if p.acc.id == wanted), None)
-        if named is not None and (repeat or named.listed):
-            return named
+def _source(found: list[Purse], chosen: str | None, usual: str | None, repeat: bool, amount: Decimal | None) -> Purse | None:
+    """Счёт списания: выбранный человеком; у повтора — счёт прошлого платежа; у нового платежа — свой счёт с известным
+    остатком, на котором хватает денег (не хватает ни на одном — привычный, иначе самый полный)."""
+    by_id = {p.acc.id: p for p in found}
+    if chosen and chosen in by_id:
+        return by_id[chosen]
+    if repeat and usual in by_id:
+        return by_id[usual]
     own = [p for p in found if p.listed]
-    enough = [p for p in own if amount is not None and p.balance is not None and p.balance >= amount]
-    return (enough or own or found or [None])[0]
+    known = [p for p in own if p.balance is not None]
+    if amount is not None:
+        enough = [p for p in known if p.balance is not None and p.balance >= amount]
+        if enough:
+            return next((p for p in enough if p.acc.id == usual), enough[0])
+    habit = by_id.get(usual or "")
+    if habit is not None and habit.listed and habit.balance is not None:
+        return habit
+    return (sorted(known, key=lambda p: p.balance or 0, reverse=True) or own or found or [None])[0]
 
 
 async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
@@ -78,22 +90,55 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
     notes: list[str] = []
 
     await ctx.begin_phase("tz_payee")
-    cp = await resolve_payee(ctx, NAME, args.counterparty_id, args.query, mine)
+    sample = None  # документ-образец: назван номером или взят из избранного
+    if args.document_id:
+        try:
+            sample, _ = await ctx.gw.tracked("get_document", args.document_id.lstrip("№ ").strip())
+        except BankError as err:
+            if err.code is not BankErrorCode.NOT_FOUND:
+                raise
+        if sample is None or sample.payee is None or sample.amount is None:
+            line = T("pay.no_document", number=args.document_id)
+            await ctx.end_phase(line, "error")
+            return OpResult(summary_lines=[line], summary_key="answer", keep_template=True, brief=line)
+    cp = await resolve_payee(ctx, NAME, sample.payee.id if sample is not None else args.counterparty_id, args.query, mine)
     if isinstance(cp, OpResult):
         await ctx.end_phase(cp.brief or T("phase.payee_asked"), "clarification" if cp.clarification else "ok")
         return cp
-    variants, _ = await ctx.gw.tracked("payee_variants", cp.id)
+    if sample is None and args.favorite:
+        docs, _ = await ctx.gw.tracked("list_documents", limit=500)
+        head = cp.id.split("~", 1)[0]
+        marked = [d for d in docs if d.details.get("favorite") and d.payee is not None and d.amount is not None
+                  and d.payee.id.split("~", 1)[0] == head]  # fmt: skip
+        if not marked:
+            line = T("pay.no_favorite", counterparty=cp.name)
+            await ctx.end_phase(line)
+            options = [call_option(1, T("ask.no_favorite.last"), NAME, counterparty_id=cp.id, repeat=True),
+                       Option(id="cancel", label=T("ask.other_account.cancel"), payload={"action": "cancel"})]  # fmt: skip
+            return choose(NAME, "no_favorite", options, counterparty=cp.name)
+        sample = marked[0]
+        cp, _ = await ctx.gw.tracked("get_counterparty", sample.payee.id)
+    variants = await variants_of(ctx, cp)
     chosen = next((v for v in variants if v["counterparty_id"] == cp.id), None)
     await ctx.end_phase(T("phase.payee_accounts", counterparty=cp.name, count=str(len(variants))))
 
     await ctx.begin_phase("tz_sample")
     rows = await payments_to(ctx, cp, HISTORY_FROM, ctx.today)
     last = rows[0][0] if rows else None
+    if sample is not None:
+        # образец — названный документ: сумма, назначение и счёт списания из него
+        last = next((t for t, _ in rows if t.document_id == sample.id), None) or last
+        if last is not None and last.document_id != sample.id and sample.fields is not None:
+            last = last.model_copy(update={"amount": sample.amount, "purpose": sample.fields.purpose,
+                                           "account_id": sample.fields.from_account_id, "document_id": sample.id,
+                                           "booked_at": sample.created_at})  # fmt: skip
     if args.repeat and last is None:
         line = T("pay.nothing_to_repeat", counterparty=cp.name)
         await ctx.end_phase(line)
         return OpResult(summary_lines=[line], summary_key="answer", keep_template=True, brief=line)
-    said = parse_amount(args.amount) if args.amount else None
+    # сумма и назначение: из просьбы или из ответа человека на вопрос (его записывает код разговора в `resolved`)
+    named = args.amount or str(ctx.session.resolved.get("amount") or "")
+    said = parse_amount(named) if named else None
     amount: Decimal | None = said if said is not None else (last.amount if args.repeat and last is not None else None)
     purpose = args.purpose or (last.purpose if args.repeat and last is not None else None)
     if args.repeat and last is not None:
@@ -106,7 +151,7 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
     # сначала деньги: если на счёте не хватает, спрашивать про счёт получателя незачем
     await ctx.begin_phase("tz_account")
     found = await purses(ctx)
-    purse = _source(found, args.from_account_id or (last.account_id if last is not None else None), args.repeat, amount)
+    purse = _source(found, args.from_account_id, last.account_id if last is not None else None, args.repeat, amount)
     if purse is None:
         line = T("money.no_accounts")
         await ctx.end_phase(line, "error")
@@ -151,8 +196,7 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
     # счёт получателя: один — берём его; несколько — выбирает человек
     if chosen is None and len(variants) > 1:
         options = [
-            call_option(i, _variant_label(v), NAME, **{**mine, "counterparty_id": v["counterparty_id"], "query": None,
-                                                      "from_account_id": purse.acc.id})
+            call_option(i, _variant_label(v), NAME, **{**mine, "counterparty_id": v["counterparty_id"], "query": None})
             for i, v in enumerate(variants, start=1)
         ]  # fmt: skip
         asked = choose(NAME, "payee_account", options, counterparty=cp.name,
@@ -190,6 +234,10 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
         ),
     )
     made.assumptions = [*result.assumptions, *made.assumptions]
+    if made.clarification is not None and made.clarification.operation == "create_payment_draft":
+        # вопрос общей операции («сколько и за что?») остаётся за этой: ответ человека вернётся сюда же, со счётом
+        # получателя и счётом списания, которые уже выбраны
+        made.clarification.operation = NAME
     if made.document is not None:
         doc = made.document
         # полные реквизиты — из документа, который вернул банк, а не из просьбы: их и подпишет человек
@@ -215,6 +263,7 @@ OPERATION = Operation(
     ),
     section="payments",
     example="Повтори последний платёж Бете",
-    # слов-признаков (`intent`) у операции нет намеренно: в общий отбор «о чём просит человек» она не входит и на
-    # другие банки не влияет — для банка из ТЗ её вызывает код (apps/agent/core/tz_route.py)
+    # признак намерения узкий; в других банках операция из отбора «о чём просит человек» исключена
+    # (apps/agent/core/bank_caps.py, BANK_ONLY) — там работают общие операции платежа
+    intent=r"повтор\w*\s+(?:\S+\s+)?плат[её]ж|по\s+шаблону",
 )

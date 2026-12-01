@@ -347,8 +347,21 @@ def english_drafts(text: str) -> set[str]:
     return out
 
 
+def _foreign() -> set[str]:
+    """Черновики другого банка (`bank_caps.BANK_ONLY`): банк запроса — тот, в который вошёл человек."""
+    from apps.agent.core.bank_caps import foreign_ops
+    from apps.agent.gateway.factory import CURRENT_BANK
+
+    return foreign_ops(CURRENT_BANK.get())
+
+
 def allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
-    """Операции DRAFT, которые человек этим ходом просил. Остальные модели в этом ходе не даются (Р-19)."""
+    """Операции DRAFT, которые человек этим ходом просил. Остальные модели в этом ходе не даются (Р-19).
+    Операции, сделанные под другой банк, в отбор не входят."""
+    return _allowed_drafts(text, verbless=verbless) - _foreign()
+
+
+def _allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
     low = spoken(text)
     allowed: set[str] = set()
     if is_latin_text(text):

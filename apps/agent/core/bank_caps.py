@@ -157,6 +157,18 @@ def available(caps: BankCapabilities, name: str) -> bool:
     return key is None or caps.has(key)
 
 
+# Операции одного банка: сделаны под его устройство (несколько счетов, варианты счёта получателя) и вызываются кодом
+# для него. Остальным банкам модель их не видит: там работают общие операции, и поведение там не меняется.
+BANK_ONLY: dict[str, str] = {
+    "tz_money": "tz", "tz_payments": "tz", "tz_forecast": "tz", "tz_payment": "tz", "tz_favorite": "tz",
+}  # fmt: skip
+
+
+def foreign_ops(bank: str | None) -> set[str]:
+    """Операции других банков — их нет в наборе этого хода."""
+    return {name for name, home in BANK_ONLY.items() if home != (bank or "")}
+
+
 def without_absent(run: Run, names: set[str]) -> set[str]:
     return names - set(absent_ops(run))
 

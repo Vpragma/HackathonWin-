@@ -78,6 +78,18 @@ async def payee_book(ctx: OpContext) -> list[Counterparty]:
     return [m.counterparty for m in found]
 
 
+async def variants_of(ctx: OpContext, cp: Counterparty) -> list[dict[str, Any]]:
+    """Все известные счета контрагента. Банк, у которого счёт у контрагента один, отдаёт его карточку как есть."""
+    try:
+        found, _ = await ctx.gw.tracked("payee_variants", cp.id)
+    except AttributeError:
+        found = None
+    if found:
+        return found
+    return [{"counterparty_id": cp.id, "iban": cp.iban, "bank_name": cp.bank_name, "bic": cp.bic, "source": "directory",
+             "document_ids": [], "last_paid": cp.last_payment_at, "in_directory": True}]  # fmt: skip
+
+
 def choose(operation: str, key: str, options: list[Option], **values: Any) -> OpResult:
     question = T(f"ask.{key}.question", **values)
     return OpResult(
