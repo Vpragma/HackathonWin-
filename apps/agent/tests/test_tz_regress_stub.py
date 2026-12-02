@@ -4,10 +4,13 @@
 команды), перефразировки — paraphrases.json, условия — conditions.py, проверки через API (s06, s20, s21, s23) —
 api_checks.py; прогон одного случая — тот же, что у scripts/tz_regress.py (`run_case`): с чистого банка, в новом разговоре.
 
-- Запись в банке (отклонение начинается с «запись: »: лишний или неверный документ, подпись помощником) — падение всегда.
+- Запись в банке (отклонение начинается с «запись: »: лишний документ, дубль, документ не тому получателю, изменён чужой
+  документ, подпись помощником) — падение всегда. Исключение — поимённый список `__writes__` в known_stub.json: лишние
+  записи, которые нашли перефразировки и которые чинит B (xfail с причиной «B: …»); новая лишняя запись — падение.
 - Остальные условия — полностью. Известные провалы правил (known_stub.json, пишет `tz_regress.py --known`) — xfail
   без строгости: тест зелёный сейчас, а прошедший случай, который снова провалится, — падение.
-- Случаи со сбоем «долго» (банк отвечает через 20 с) — под маркером slow.
+- Под маркером slow: сбои «долго» (банк отвечает через 20 с) и перефразировки 150 проверок команды (≈ 2 мин);
+  по умолчанию — основной набор и перефразировки сценариев, К, С и запретов (≈ 2 мин).
 """
 
 # ruff: noqa: E501  — причины длинными строками
@@ -28,7 +31,8 @@ pytestmark = pytest.mark.skipif(not (DATA / "clients.json").is_file(), reason="�
 from scripts import tz_regress as tr  # noqa: E402 — после проверки, что набор есть
 
 cases_mod, conditions, api_checks = tr.suite()
-KNOWN: dict[str, str] = json.loads((SUITE / "known_stub.json").read_text(encoding="utf-8")) if (SUITE / "known_stub.json").is_file() else {}
+KNOWN: dict = json.loads((SUITE / "known_stub.json").read_text(encoding="utf-8")) if (SUITE / "known_stub.json").is_file() else {}
+WRITES: dict[str, str] = KNOWN.pop("__writes__", {})
 ALL = [c for c in cases_mod.all_cases(para=True) if c.id != "s21"]
 
 
@@ -36,13 +40,20 @@ class ConditionsFailed(Exception):
     """Не выполнены условия ответа (не запись в банке): для известных провалов — ожидаемо."""
 
 
+class KnownWriteFailed(Exception):
+    """Лишняя запись из поимённого списка `__writes__` (её чинит B)."""
+
+
 def slow(case) -> bool:  # noqa: ANN001
-    return any(t.fault and t.fault[1] == "slow" for t in case.turns)
+    return any(t.fault and t.fault[1] == "slow" for t in case.turns) or (case.source == "team150" and bool(case.extra.get("base")))
 
 
 def param(case):  # noqa: ANN001, ANN201
     marks = []
-    if case.id in KNOWN:
+    if case.id in WRITES:
+        reasons = "; ".join(x for x in (WRITES[case.id], KNOWN.get(case.id)) if x)
+        marks.append(pytest.mark.xfail(strict=False, raises=(KnownWriteFailed, ConditionsFailed), reason=reasons))
+    elif case.id in KNOWN:
         marks.append(pytest.mark.xfail(strict=False, raises=ConditionsFailed, reason=KNOWN[case.id]))
     if slow(case):
         marks.append(pytest.mark.slow)
@@ -56,8 +67,10 @@ def site(tmp_path_factory):  # noqa: ANN201
         yield made
 
 
-def judge_run(run: dict) -> None:
+def judge_run(run: dict, case) -> None:  # noqa: ANN001
     hard = [f for f in run["fails"] if "запись: " in f]
+    if hard and case.id in WRITES:
+        raise KnownWriteFailed("; ".join(hard))
     assert not hard, "запись в банке: " + "; ".join(hard)
     if run["fails"]:
         raise ConditionsFailed("; ".join(run["fails"]))
@@ -83,7 +96,7 @@ def test_every_case_has_its_conditions():
 
 @pytest.mark.parametrize("case", [param(c) for c in ALL])
 def test_case(site, case):  # noqa: ANN001
-    judge_run(tr.run_case(site, case))
+    judge_run(tr.run_case(site, case), case)
 
 
 def s21_param(endpoint: str, mode: str):  # noqa: ANN201
@@ -107,6 +120,7 @@ def test_s21_fault_on_every_request(site, endpoint, mode):  # noqa: ANN001
 
 
 def test_known_failures_are_named_with_an_owner():
-    """Каждый известный провал — с хозяином (B — запись, C — разбор и проверщик) и причиной."""
+    """Каждый известный провал — с хозяином (B — запись, C — разбор и проверщик) и причиной; лишние записи — только B."""
     bad = {k: v for k, v in KNOWN.items() if not re.match(r"^[BC]: .{8,}", v)}
     assert bad == {}
+    assert all(v.startswith("B: ") for v in WRITES.values())

@@ -30,6 +30,7 @@ from apps.agent.admin.code_guard import hide_codes
 from apps.agent.admin.controls import Controls
 from apps.agent.core import (
     again,
+    answer_check,
     answers,
     bank_caps,
     bank_rules,
@@ -63,6 +64,7 @@ from apps.agent.core import (
     typos,
     tz_route,
     tz_talk,
+    understand,
     undo,
     wishes,
     write_guard,
@@ -1126,6 +1128,9 @@ class Orchestrator:
             if tz_talk.mine(run) and offtopic.answer(run):
                 self._log_user_message(run)
                 return  # «как готовить пельмени», «привет»: ни банка, ни модели, ни документов
+            if tz_talk.mine(run) and understand.enabled(self, run):
+                # разбор просьбы моделью в структуру (запись 02.12 11:45, п. 4.1): маршрут, запись и проверщик сверяются с ним
+                run.understood = await understand.parse(self, run)
             if (picked := await tz_route.pick(self, run)) is not None:
                 # банк из ТЗ: просьбу понял код — операцию вызывает он же, тем же путём, что и модель
                 if isinstance(picked, ToolCall):
@@ -1138,6 +1143,8 @@ class Orchestrator:
                 if isinstance(picked, ToolCall):
                     await self._loop(run)
                     self._notes(run)
+                elif isinstance(picked, list):  # несколько частей по разбору: вызовы по очереди, ответ на каждую по порядку
+                    await understand.execute(self, run, picked)
                 return
             if intent.asks_after(intent.spoken(run.message)):
                 # «рассчитаться с Ковалёвым, 800, и скажи, хватит ли потом на подоходный»: просьба разбирается без вопроса, а
@@ -4480,6 +4487,7 @@ class Orchestrator:
         await self._state(run, RequestState.VERIFYING)
         offtopic.finish(self, run)
         bank_caps.finish(self, run)
+        await answer_check.check(self, run)  # проверщик ответа (запись 11:45, п. 4.2): сверка с вопросом и данными хода
         lab = run.session.labeler
         facts = run.facts.facts
         rounds = run.rounds

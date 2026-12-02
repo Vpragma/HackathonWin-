@@ -25,7 +25,11 @@ from apps.agent.tools.tz.common import (
     assume,
     call_option,
     choose,
+    doc_no,
     gap,
+    incoming,
+    no_account_line,
+    own_of,
     payee_book,
     payee_tail,
     payment_line,
@@ -129,8 +133,11 @@ class Pending:
 
     def __init__(self, docs: list[Any], conds: list[str]) -> None:
         live = [d for d in docs if work.still_debits(d)]
-        self.counted = [d for d in live if work.in_bank(d) or work.fits(conds, self.purpose(d), d.payee.name if d.payee else "")]
-        self.left_out = [d for d in live if d not in self.counted]
+        # учитываются все: принятые банком спишутся без подписи, ждущие подписи — уже подготовлены (прогноз — осторожный,
+        # c6); не из названного человеком — отдельной строкой: не подпишете — останется на эту сумму больше
+        self.counted = live
+        self.other = [d for d in live if not work.in_bank(d) and not work.fits(conds, self.purpose(d), d.payee.name if d.payee else "")]
+        self.left_out: list[Any] = []
         self.no_amount = [d for d in docs if work.stage(d) in ("draft", "ready") and (d.amount is None or d.amount <= 0)]
 
     @staticmethod
@@ -149,8 +156,8 @@ class Pending:
         out: list[str] = []
         if self.counted:
             out.append(T("track.forecast.docs", items="; ".join(_doc_line(d) for d in self.counted)))
-        if self.left_out:
-            out.append(T("track.forecast.docs_out", items="; ".join(_doc_line(d) for d in self.left_out),
+        if self.other and conds:
+            out.append(T("track.forecast.docs_other", items="; ".join(_doc_line(d) for d in self.other),
                          what=_cond_words(conds)))  # fmt: skip
         if self.no_amount:
             out.append(T("track.forecast.docs_no_amount", items="; ".join(_doc_line(d) for d in self.no_amount)))
@@ -164,6 +171,26 @@ def _cond_words(conds: list[str]) -> str:
 # --- остатки ---------------------------------------------------------------------------------------------------------
 class MoneyInput(OpInput):
     by_currency: bool = Field(default=False, description="Спросили остатки по валютам")
+    accounts: list[str] = Field(default_factory=list, max_length=4, description="Последние 4 цифры названных счетов; пусто — все")
+    each_account: bool = Field(default=False, description="По каждому счёту отдельно и итог")
+
+
+async def _money_of(ctx: OpContext, result: OpResult, chosen: list[Any]) -> OpResult:
+    """«Сколько на счёте 0020? Только этот счёт» — остаток названного счёта (или названных), без итога по остальным."""
+    step = ctx.step_id
+    lines: list[str] = []
+    for p in chosen:
+        if p.balance is None:
+            lines.append(T("money.no_balance", acc=p.name))
+            gap(result, "no_balance", acc=p.name)
+            continue
+        fact = ctx.facts.money(T("label.balance", acc=p.name), p.balance, p.acc.currency, step=step, event=p.event)
+        result.fact_ids.append(fact.id)
+        lines.append(T("answer.money_one", acc=p.name, amount=format_money(p.balance, p.acc.currency)))
+    count = ctx.facts.count(T("label.balance_requests"), len(chosen), step=step, event=None, source="calc")
+    lines.append(T("money.source", count=count.value))
+    result.summary_lines, result.keep_lines, result.brief = lines, len(lines), lines[0]
+    return result
 
 
 async def tz_money(ctx: OpContext, args: MoneyInput) -> OpResult:
@@ -175,6 +202,14 @@ async def tz_money(ctx: OpContext, args: MoneyInput) -> OpResult:
         result.brief = T("money.no_accounts")
         gap(result, "no_accounts")
         return result
+    if args.accounts:
+        chosen, missing = own_of(found, args.accounts)
+        if missing:
+            line = no_account_line(found, missing)
+            result.summary_lines, result.brief, result.keep_lines = [line], line, 1
+            return result
+        if len(chosen) < len([p for p in found if p.listed]):
+            return await _money_of(ctx, result, chosen)
     lines: list[str] = []
     parts: list[str] = []
     total = Z
@@ -238,20 +273,99 @@ class PaymentsInput(OpInput):
     document_id: str | None = Field(default=None, max_length=32, description="Номер документа — для mode=track")
     period: str | None = Field(default=None, max_length=60, description="Период словами: «в ноябре»")
     everyone: bool = Field(default=False, description="Все платежи клиента, а не одному контрагенту")
+    date_from: date | None = Field(default=None, description="Начало периода точной датой (включительно)")
+    date_to: date | None = Field(default=None, description="Конец периода точной датой (включительно)")
+    accounts: list[str] = Field(default_factory=list, max_length=4, description="Последние 4 цифры счетов списания; пусто — все")
+    statuses: list[Literal["draft", "ready", "processing", "suspended", "rejected", "executed", "all"]] = Field(
+        default_factory=list, max_length=7, description="Какие документы показать; пусто — исполненные платежи"
+    )
 
 
-def _period(ctx: OpContext, words: str | None) -> Period:
+def _period(ctx: OpContext, words: str | None, date_from: date | None = None, date_to: date | None = None) -> Period:
+    if date_from or date_to:
+        start, end = date_from or date_to, date_to or date_from
+        return Period(start, end, "", True)  # type: ignore[arg-type]
     if not words:
         return Period(HISTORY_FROM, ctx.today, "", False)
     return resolve_period(words, ctx.today)
 
 
+STAGES = {"draft": {"draft"}, "ready": {"ready"}, "processing": {"accepted", "held"}, "suspended": {"held"},
+          "rejected": {"rejected"}, "executed": {"executed"}}  # fmt: skip
+
+
+def _wanted(statuses: list[str]) -> set[str] | None:
+    """Этапы документов, о которых спросили. None — не спрашивали (исполненные платежи и, если их нет, остальные)."""
+    if not statuses:
+        return None
+    if "all" in statuses:
+        return {"draft", "ready", "accepted", "held", "rejected", "executed"}
+    return set().union(*(STAGES[s] for s in statuses if s in STAGES))
+
+
+async def _other_docs(ctx: OpContext, cp: Any, period: Period, wanted: set[str] | None, accounts: set[str]) -> list[Any]:
+    """Документы контрагента не в статусе «исполнен»: отклонённые, приостановленные, на подписи, черновики (К5)."""
+    docs, _ev = await ctx.gw.tracked("list_documents", limit=500)
+    head = cp.id.split("~", 1)[0]
+    out = []
+    for d in docs:
+        if d.payee is None or d.status.value in ("CANCELLED", "EXPIRED"):
+            continue
+        if d.payee.id.split("~", 1)[0] != head and not (cp.unp and d.payee.unp == cp.unp):
+            continue
+        stage = _stage(d)
+        if stage == "executed" or (wanted is not None and stage not in wanted):
+            continue
+        if period.explicit and not period.date_from <= d.created_at.date() <= period.date_to:
+            continue
+        if accounts and (d.payer is None or d.payer.account_id not in accounts):
+            continue
+        out.append(d)
+    return out
+
+
+def _doc_status(d: Any) -> str:
+    from apps.agent import texts
+
+    word = texts.t_or(f"doc_status.{d.status.value}.label", d.status.value).lower()
+    if _stage(d) == "ready":
+        word = texts.t_or("doc_status.AWAITING_SIGNATURE.label", word).lower()
+    note = str(d.details.get("bank_note") or "").strip().rstrip(".")
+    return f"{word} ({note})" if note else word
+
+
+def _other_lines(ctx: OpContext, result: OpResult, cp: Any, docs: list[Any]) -> list[str]:
+    items = []
+    for d in docs[:MAX_ROWS]:
+        result.fact_ids.append(ctx.facts.text(T("label.document"), d.number, step=ctx.step_id, event=None).id)
+        amount = T("track.no_amount")
+        if d.amount is not None:
+            fact = ctx.facts.money(T("label.payment", number=d.number, date=format_date(d.created_at.date())), d.amount, d.currency,
+                                   step=ctx.step_id, event=None)  # fmt: skip
+            result.fact_ids.append(fact.id)
+            amount = format_money(d.amount, d.currency)
+        items.append(T("answer.payments_doc", number=d.number, date=format_date(d.created_at.date()), amount=amount, status=_doc_status(d)))
+    return [T("answer.payments_other_status", counterparty=cp.name, items="; ".join(items))] if items else []
+
+
 async def _everyone(ctx: OpContext, args: PaymentsInput) -> OpResult:
     """«Покажи мои платежи»: все исполненные платежи клиента. Истории нет — так и сказано, остаток показан."""
-    period = _period(ctx, args.period)
+    period = _period(ctx, args.period, args.date_from, args.date_to)
     rows = await all_payments(ctx, period.date_from, period.date_to)
     result = OpResult(summary_key="answer", keep_template=True)
     step = ctx.step_id
+    if args.accounts:
+        chosen, missing = own_of(await purses(ctx), args.accounts)
+        if missing:
+            line = no_account_line(await purses(ctx), missing)
+            result.summary_lines, result.brief, result.keep_lines = [line], line, 1
+            return result
+        rows = [r for r in rows if r[1].id in {p.acc.id for p in chosen}]
+    if not rows and period.explicit:
+        line = T("spend.none", span=T("spend.span", date_from=format_date(period.date_from), date_to=format_date(period.date_to)),
+                 place=T("spend.place_all"))
+        result.summary_lines, result.brief, result.keep_lines = [line, T("payments.source")], line, 2
+        return result
     if not rows:
         lines = [T("payments.history_empty")]
         for p in (x for x in await purses(ctx) if x.listed and x.balance is not None):
@@ -331,14 +445,19 @@ def _track_amount(ctx: OpContext, docs: list[Any]) -> list[Any]:
     return same or docs
 
 
+HEAD_GROUPS = (("draft", ("draft",)), ("ready", ("ready",)), ("work", ("accepted", "held")), ("rejected", ("rejected",)),
+               ("executed", ("executed",)))  # fmt: skip
+
+
 def _track_head(docs: list[Any]) -> str:
-    """«Документов: 4 — ждут подписи 2, в обработке 1, отклонён 1.» Счёт — ровно по показанным строкам."""
-    counts: dict[str, int] = {}
-    for d in docs:
-        group = next(g for g, stages in work.GROUPS.items() if _stage(d) in stages)
-        counts[group] = counts.get(group, 0) + 1
-    parts = [T(f"track.group.{g}", count=str(counts[g])) for g in work.GROUPS if g in counts]
-    return T("track.found", count=str(len(docs)), groups=", ".join(parts))
+    """«Документов: 5 — черновик: 1, ждут вашей подписи: 1, в обработке банка: 1, отклонено: 2.» Черновик и готовый к
+    подписи — разные этапы (k1b): счёт по этапам — ровно по показанным строкам."""
+    counts = {g: sum(1 for d in docs if _stage(d) in stages) for g, stages in HEAD_GROUPS if g != "executed"}
+    parts = [T(f"track.group.{g}", count=str(n)) for g, n in counts.items() if n]
+    working = sum(counts.values())
+    done = any(_stage(d) == "executed" for d in docs)
+    # «Документов: 6» читалось как «у вас 6 документов» (s22): считаем только те, что в работе; исполненный — для сравнения
+    return T("track.found_done" if done else "track.found", count=str(working), groups=", ".join(parts))
 
 
 async def _track(ctx: OpContext, args: PaymentsInput) -> OpResult:
@@ -416,21 +535,89 @@ async def _track(ctx: OpContext, args: PaymentsInput) -> OpResult:
     return result
 
 
+async def _by_number(ctx: OpContext, args: PaymentsInput) -> OpResult:
+    """«За что был платёж № 20095195?», «покажи платёж 20095193»: сам документ — дата, получатель, сумма, назначение,
+    счёт и статус (не этапы, как у «где мой платёж»). Поступление по номеру — тоже."""
+    step = ctx.step_id
+    wanted = (args.document_id or "").lstrip("№ ").strip()
+    result = OpResult(summary_key="answer", keep_template=True)
+    docs, ev = await ctx.gw.tracked("list_documents", limit=500)
+    doc = next((d for d in docs if wanted in (d.id, d.number)), None)
+    if doc is None:
+        rows = await incoming(ctx, HISTORY_FROM, ctx.today)
+        hit = next((r for r in rows if doc_no(r[0]) == wanted), None)
+        if hit is None:
+            line = T("track.no_document", number=wanted)
+            result.summary_lines, result.brief, result.keep_lines = [line, T("track.source")], line, 2
+            return result
+        t, acc, ev_in = hit
+        number = ctx.facts.text(T("label.document"), wanted, step=step, event=ev_in)
+        amount = ctx.facts.money(T("answer.label_receipt", number=wanted, date=format_date(t.booked_at.date())), t.amount, t.currency,
+                                 step=step, event=ev_in)  # fmt: skip
+        when = ctx.facts.date(T("label.last_date"), t.booked_at.date(), step=step, event=ev_in)
+        result.fact_ids += [number.id, amount.id, when.id]
+        lines = [T("answer.incoming_head", number=wanted, date=format_date(t.booked_at.date()), amount=format_money(t.amount, t.currency),
+                   acc=tail(acc.iban)), T("payments.purpose", purpose=t.purpose or "—"), T("answer.income_source")]  # fmt: skip
+        result.summary_lines, result.brief, result.keep_lines = lines, lines[0], len(lines)
+        return result
+    when_day = doc.created_at.date()
+    number = ctx.facts.text(T("label.document"), doc.number, step=step, event=ev)
+    when = ctx.facts.date(T("label.last_date"), when_day, step=step, event=ev)
+    result.fact_ids += [number.id, when.id]
+    amount_text = T("track.no_amount")
+    if doc.amount is not None:
+        fact = ctx.facts.money(T("label.payment", number=doc.number, date=format_date(when_day)), doc.amount, doc.currency, step=step, event=ev)
+        result.fact_ids.append(fact.id)
+        amount_text = format_money(doc.amount, doc.currency)
+    purpose = (doc.fields.purpose if doc.fields is not None else "") or "—"
+    lines = [T("answer.doc_head", number=doc.number, date=format_date(when_day), counterparty=doc.payee.name if doc.payee else "—",
+               amount=amount_text), T("payments.purpose", purpose=purpose)]  # fmt: skip
+    if doc.payer is not None:
+        lines.append(T("payments.from_account", acc=tail(doc.payer.iban)))
+    lines += [T("answer.doc_status", status=_doc_status(doc)), T("payments.source")]
+    result.summary_lines, result.brief, result.keep_lines = lines, lines[0], len(lines)
+    return result
+
+
 async def tz_payments(ctx: OpContext, args: PaymentsInput) -> OpResult:
     if args.mode == "favorites":
         return await _favorites(ctx)
+    if args.document_id and args.mode in ("latest", "list"):
+        return await _by_number(ctx, args)
     if args.mode == "track":
         return await _track(ctx, args)
     if args.everyone and not args.counterparty_id and not args.query:
         return await _everyone(ctx, args)
-    mine = args.model_dump(exclude_none=True)
+    mine = {k: v for k, v in args.model_dump(exclude_none=True, mode="json").items() if v != []}
     cp = await resolve_payee(ctx, PAYMENTS.name, args.counterparty_id, args.query, mine)
     if isinstance(cp, OpResult):
         return cp
-    period = _period(ctx, args.period)
+    period = _period(ctx, args.period, args.date_from, args.date_to)
     rows = await payments_to(ctx, cp, period.date_from, period.date_to)
     step = ctx.step_id
     span = {"date_from": format_date(period.date_from), "date_to": format_date(period.date_to)}
+    acc_ids: set[str] = set()
+    if args.accounts:
+        found = await purses(ctx)
+        chosen, missing = own_of(found, args.accounts)
+        if missing:
+            line = no_account_line(found, missing)
+            return OpResult(summary_lines=[line], summary_key="answer", keep_template=True, brief=line, keep_lines=1)
+        acc_ids = {p.acc.id for p in chosen}
+        rows = [r for r in rows if r[0].account_id in acc_ids]
+    wanted = _wanted(list(args.statuses))
+    if wanted is not None and "executed" not in wanted:
+        rows = []  # спросили только неисполненные документы
+    # исполненных нет или спросили и другие статусы — документы контрагента в других статусах (К5: отклонённый — тоже платёж)
+    shown = None if wanted is None or wanted == {"executed"} else wanted  # «отклонённые не считай»: их нет в сумме, но они названы
+    others = await _other_docs(ctx, cp, period, shown, acc_ids) if not rows or (wanted and wanted - {"executed"}) else []
+    if not rows and (others or wanted is not None):
+        result = OpResult(summary_key="answer", keep_template=True)
+        words = T("spend.span", **span) if period.explicit else T("answer.span_all")
+        none = "answer.payments_none_executed" if wanted is None or "executed" in wanted else "answer.payments_none_status"
+        lines = [T(none, counterparty=cp.name, span=words), *_other_lines(ctx, result, cp, others), T("payments.source")]
+        result.summary_lines, result.brief, result.keep_lines = lines, lines[0], len(lines)
+        return result
     if not rows:
         if period.explicit:
             options = [
@@ -484,6 +671,8 @@ async def tz_payments(ctx: OpContext, args: PaymentsInput) -> OpResult:
     result.summary_lines = [head, *(payment_line(t) for t, _ in rows[:MAX_ROWS])]
     if len(rows) > MAX_ROWS:
         result.summary_lines.append(T("payments.more", count=str(len(rows) - MAX_ROWS)))
+    if others and wanted:
+        result.summary_lines += _other_lines(ctx, result, cp, others)
     result.summary_lines.append(T("payments.source"))
     result.keep_lines = len(result.summary_lines)
     result.brief = head
@@ -558,6 +747,13 @@ async def tz_forecast(ctx: OpContext, args: ForecastInput) -> OpResult:
         return await _one_payment(ctx, result, [p for p in found if p.balance is not None], asked, Pending(docs, []), docs_ev)
     if args.mode == "upcoming":
         return await _upcoming(ctx, result)
+    if args.mode == "plan" and args.per_low and args.times and args.times <= 5 and not args.extra and args.per_high in (None, args.per_low):
+        # «два перевода по 30 000» — это 60 000 разом, а не план ежедневных трат (q069): считаем как один платёж на сумму
+        per = parse_amount(args.per_low)
+        if per is not None and per > 0:
+            result.assumptions.append(Assumption(kind="other", text=T("track.forecast.times", times=str(args.times), per=format_money(per),
+                                                                      total=format_money(q(per * args.times)))))  # fmt: skip
+            return await _one_payment(ctx, result, [p for p in found if p.balance is not None], q(per * args.times), Pending(docs, []), docs_ev)
     if args.mode == "plan" and args.per_low and args.times:
         return await _plan(ctx, result, args, balance, balance_ids, Pending(docs, conds), docs_ev)
     due_dates: dict[str, date] = {}
@@ -808,6 +1004,8 @@ async def _one_payment(ctx: OpContext, result: OpResult, own: list, amount: Deci
         return q(p.balance - pend.on(p.acc.id))
 
     f_amt = ctx.facts.money(T("label.payment_amount"), amount, step=step, event=None, source="user")
+    if all(free(p) < amount for p in own) and len(own) > 1:
+        return await _all_accounts(ctx, result, own, amount, f_amt, pend, docs_ev)
     best = next((p for p in own if free(p) >= amount), None) or max(own, key=free)
     held = [d for d in pend.counted if d.payer is not None and d.payer.account_id == best.acc.id]
     f_bal = ctx.facts.money(T("label.balance", acc=best.name), best.balance, step=step, event=best.event)
@@ -846,6 +1044,41 @@ async def _one_payment(ctx: OpContext, result: OpResult, own: list, amount: Deci
     result.summary_lines = lines
     result.keep_lines = len(lines)
     result.brief = lines[0]
+    return result
+
+
+async def _all_accounts(ctx: OpContext, result: OpResult, own: list, amount: Decimal, f_amt: Any, pend: Pending,
+                       docs_ev: str | None) -> OpResult:  # fmt: skip
+    """Ни на одном счёте нет столько: сколько не хватит по всем счетам вместе, с документами в работе — отдельной строкой,
+    и что одним платежом с одного счёта такая сумма не уйдёт (q066, q069)."""
+    step = ctx.step_id
+    bal_ids = [ctx.facts.money(T("label.balance", acc=p.name), p.balance, step=step, event=p.event).id for p in own]
+    total = q(sum((p.balance for p in own), Z))
+    f_total = ctx.facts.money(T("label.total"), total, step=step, event=None, source="calc", derived_from=bal_ids,
+                              formula=" + ".join(bal_ids))  # fmt: skip
+    rest = q(total - amount)
+    f_rest = ctx.facts.money(T("label.rest" if rest >= 0 else "label.lack"), abs(rest), step=step, event=None, source="calc",
+                             derived_from=[f_total.id, f_amt.id],
+                             formula=f"{f_total.id} − {f_amt.id}" if rest >= 0 else f"{f_amt.id} − {f_total.id}")  # fmt: skip
+    result.fact_ids += [*bal_ids, f_total.id, f_amt.id, f_rest.id]
+    key = "track.forecast.all_enough" if rest >= 0 else "track.forecast.all_short"
+    lines = [T(key, total=format_money(total), amount=format_money(amount), rest=format_money(rest), lack=format_money(-rest))]
+    if pend.counted:
+        doc_ids = [ctx.facts.money(T("label.payment", number=d.number, date=format_date(d.created_at.date())), d.amount, d.currency,
+                                   step=step, event=docs_ev).id for d in pend.counted]  # fmt: skip
+        docs_sum = q(sum((d.amount for d in pend.counted), Z))
+        f_docs = ctx.facts.money(T("track.forecast.docs_label"), docs_sum, step=step, event=None, source="calc",
+                                 derived_from=doc_ids, formula=" + ".join(doc_ids))  # fmt: skip
+        after = q(rest - docs_sum)
+        ctx.facts.money(T("track.forecast.rest_label"), abs(after), step=step, event=None, source="calc",
+                        derived_from=[f_rest.id, f_docs.id], formula=f"{f_rest.id} − {f_docs.id}")  # fmt: skip
+        key = "track.forecast.with_docs" if after >= 0 else "track.forecast.with_docs_short"
+        lines.append(T(key, docs=format_money(docs_sum), rest=format_money(after), lack=format_money(-after)))
+    lines.append(T("track.forecast.per_account", per=format_money(amount), items="; ".join(f"{p.name} — {format_money(p.balance)}" for p in own)))
+    lines += pend.lines([])
+    lines += await income_lines(ctx, result, docs_seen=pend.any)
+    result.summary_lines, result.keep_lines, result.brief = lines, len(lines), lines[0]
+    result.view = ResponseView(headline_fact_id=f_rest.id, headline_label=f_rest.label)
     return result
 
 
