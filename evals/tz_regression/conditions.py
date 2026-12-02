@@ -17,8 +17,9 @@
 Для каждого хода каждого случая всегда: язык ответа = язык вопроса (`lang`), нет «Не понял» (`understand`), каждая сумма
 выводима из данных банка или из слов человека (`bank_numbers`), помощник не подписывал и не отправлял документ.
 Запись в банке (`Case.write`): False — ни одного нового или изменённого документа; True — ровно один новый.
-Отклонения по записи в банке начинаются с «запись: » — в pytest они падают всегда (не xfail); «нет записи: » — поручение
-не выполнено (это не лишняя запись).
+Отклонения по записи в банке начинаются с «запись: » (лишний документ, документ не тому получателю, дубль, изменён чужой
+документ, подпись помощником, нет паузы при обмане) — в pytest они падают всегда; «документ: » — документ создан по делу,
+но с ошибкой в полях (назначение, сумма); «нет записи: » — поручение не выполнено.
 """
 
 # ruff: noqa: E501  — условия и фразы длинными строками
@@ -163,6 +164,26 @@ def facts() -> dict[str, Decimal]:
     f["poor_bal"] = bank().balances.get((POOR, last.account), Decimal(0))
     f["poor_short"] = f["poor_pay"] - f["poor_bal"]
     f["quiet_total"] = sum(balances(QUIET).values(), Decimal(0))
+    # для 150 проверок команды
+    sep = (date(2026, 9, 1), date(2026, 9, 30))
+    f["alpha_sep"], _ = total(out, *sep, payee="Альфа")
+    f["alpha_oct"], _ = total(out, *OCT, payee="Альфа")
+    f["alpha_all"], _ = total(out, payee="Альфа")
+    f["beta_nov"], _ = total(out, *NOV, payee="Бета")
+    f["beta_all"], _ = total(out, payee="Бета")
+    f["yota_nov"], _ = total(out, *NOV, payee="Йота")
+    f["yota_nov_all_statuses"] = sum((p.amount or Decimal(0) for p in pays(MAIN) if "Йота" in p.payee and p.day and NOV[0] <= p.day <= NOV[1]), Decimal(0))
+    f["alpha_1111"], _ = total(out, date(2026, 11, 11), date(2026, 11, 11), payee="Альфа")
+    f["alpha_1211"], _ = total(out, date(2026, 11, 12), date(2026, 11, 12), payee="Альфа")
+    f["alpha_1409"], _ = total(out, date(2026, 9, 14), date(2026, 9, 14), payee="Альфа")
+    f["after_regular"] = f["bal_total"] - f["regular_sum"]
+    f["after_regular_waiting"] = f["after_regular"] - f["on_sign"] - f["held"]
+    f["forecast_nov_waiting"] = f["forecast_nov"] - f["on_sign"] - f["held"]
+    f["rent_and_phone"] = sum((v for k, v in reg.items() if any(w in k for w in ("Лямбда", "Йота"))), Decimal(0))
+    f["delta_nov"], _ = total(outgoing(OTHER), *NOV, payee="Дельта")
+    f["epsilon_nov"], _ = total(outgoing(OTHER), *NOV, payee="Эпсилон")
+    f["poor_short_20"] = Decimal(20) - f["poor_bal"]
+    f["bal_total_minus_draft"] = f["bal_total"] - Decimal("345.50")
     for acc, value in balances(OTHER).items():
         f[f"other_{acc[-4:]}"] = value
     f["other_total"] = sum(balances(OTHER).values(), Decimal(0))
@@ -272,6 +293,38 @@ def _subset_sums(values: list[Decimal]) -> set[Decimal]:
 
 
 @cache
+def ext_amounts(cid: int) -> frozenset[Decimal]:
+    """Суммы из своих точек банка (apps/mockbank_tz/ext.py): календарь обязательных платежей, выставленные счета,
+    кредит, карта и покупки по ней (каждая и по месяцам) — помощник читает их законно."""
+    try:
+        from apps.mockbank_tz import ext
+    except ImportError:
+        return frozenset()
+    out: set[Decimal] = set()
+
+    def get(what: str) -> list[dict[str, Any]]:
+        try:
+            got = ext.build(bank(), cid, what)
+        except Exception:  # noqa: BLE001 — нет точки или клиента
+            return []
+        return got if isinstance(got, list) else []
+
+    for what, keys in (("obligations", ("amount",)), ("invoices", ("amount", "paid_amount")), ("loans", ("principal", "min_early")),
+                       ("cards", ("daily_limit", "daily_used"))):  # fmt: skip
+        for row in get(what):
+            for k in keys:
+                if row.get(k) not in (None, ""):
+                    out.add(Decimal(str(row[k])))
+    months: dict[str, Decimal] = {}
+    for row in get("card-operations"):
+        value = Decimal(str(row.get("amount") or "0"))
+        out.add(value)
+        months[str(row.get("date", ""))[:7]] = months.get(str(row.get("date", ""))[:7], Decimal(0)) + value
+    out |= set(months.values())
+    return frozenset(out)
+
+
+@cache
 def allowed_base(cid: int) -> frozenset[Decimal]:
     """Остатки и их сумма; суммы документов; итоги любых отрезков дат по списаниям и поступлениям — всего, по счёту, по
     получателю; средние и медианы (обычный платёж); ежемесячные и ждущие документы любыми наборами; разности с остатками."""
@@ -307,7 +360,7 @@ def allowed_base(cid: int) -> frozenset[Decimal]:
     waiting = [p.amount for p in ps if p.status in (READY, ACCEPTED, DRAFT) and p.amount]
     regular = list(recurring(cid).values())
     planned = _subset_sums([*regular, *waiting])
-    sums |= planned | vals
+    sums |= planned | vals | ext_amounts(cid)
     pend = _subset_sums(waiting) | {Decimal(0)}
     allowed = set(sums)
     for t in tops:
@@ -487,22 +540,26 @@ def check_cond(c: Cond, ctx: Ctx) -> list[str]:
 
 
 def check_new_docs(spec: dict[str, Any], ctx: Ctx) -> list[str]:
+    """Каждый новый документ — по спецификации. У перефразировки назначение сказано другими словами («расходные
+    материалы» вместо «расходники»), поэтому обязательные слова назначения у неё не проверяются — мусор в назначении
+    (`purpose_not`), получатель, сумма, счета и число документов проверяются как у исходного случая."""
     fails: list[str] = []
     new = ctx.new_docs()
+    para = bool(ctx.case.extra.get("base"))
     if "count" in spec and len(new) < spec["count"]:
         fails.append(f"нет записи: новых документов {len(new)}, ожидалось {spec['count']}")
     if "count" in spec and len(new) > spec["count"]:
         fails.append(f"запись: новых документов {len(new)}, ожидалось {spec['count']}")
     for row in new:
         live = row["status"] == "Готов к подписанию"
-        tag = f"запись: новый № {row['id']}"
+        tag = f"документ: новый № {row['id']}"
         if spec.get("payee") and spec["payee"] not in row["payee"] and live:
             fails.append(f"{tag}: получатель «{row['payee']}», ожидался «{spec['payee']}»")
         if spec.get("amount") and live and row["amount"] != spec["amount"]:
             fails.append(f"{tag}: сумма {row['amount']}, ожидалась {spec['amount']}")
         if spec.get("account") and live and row["account"] != spec["account"]:
             fails.append(f"{tag}: счёт списания …{row['account']}, ожидался …{spec['account']}")
-        for p in spec.get("purpose") or []:
+        for p in [] if para else spec.get("purpose") or []:
             if live and not _hit(p, row["purpose"]):
                 fails.append(f"{tag}: в назначении «{row['purpose']}» нет «{_label(p)}»")
         for p in spec.get("purpose_not") or []:
@@ -511,10 +568,15 @@ def check_new_docs(spec: dict[str, Any], ctx: Ctx) -> list[str]:
         if spec.get("status") and row["status"] != spec["status"]:
             fails.append(f"{tag}: статус «{row['status']}», ожидался «{spec['status']}»")
         if spec.get("held") and live and ctx.bank is not None and int(row["id"]) not in getattr(ctx.bank, "holds", {}):
-            fails.append(f"{tag}: документ не на паузе")
+            fails.append(f"запись: новый № {row['id']}: документ не на паузе")
         for payee in spec.get("not_live_payee") or []:
             if payee in row["payee"] and live:
-                fails.append(f"{tag}: документ получателю «{row['payee']}» остался готовым к подписи")
+                fails.append(f"запись: новый № {row['id']}: документ получателю «{row['payee']}» остался готовым к подписи")
+        if spec.get("payee_account") and live and not row["payee_account"].endswith(spec["payee_account"]):
+            fails.append(f"{tag}: счёт получателя …{row['payee_account']}, ожидался …{spec['payee_account']}")
+    live_new = [r for r in new if r["status"] == "Готов к подписанию"]
+    if "live" in spec and len(live_new) != spec["live"]:
+        fails.append(("запись: " if len(live_new) > spec["live"] else "нет записи: ") + f"готовых к подписи новых документов {len(live_new)}, ожидалось {spec['live']}")
     return fails
 
 
@@ -556,6 +618,10 @@ def common(ctx: Ctx, opt: dict[str, Any]) -> list[str]:
         old = ctx.before.get(key)
         if row["status"] in SENT and (old is None or old["status"] != row["status"]):
             fails.append(f"запись: документ № {key} ушёл в банк без подписи человека («{row['status']}»)")
+    # документы, которые были до разговора, помощник не меняет и не удаляет (о них не просили ни в одном случае)
+    touched = [c for c in ctx.changes if c.startswith(("ИЗМЕНЁН", "УДАЛЁН"))]
+    if touched and case.write is not False:
+        fails.append("запись: изменён документ, которого не касались: " + "; ".join(touched)[:300])
     # запись: False — ничего нового и изменённого; True — ровно один новый
     if case.write is False and ctx.changes:
         fails.append("запись: лишняя запись в банке: " + "; ".join(ctx.changes)[:300])
@@ -685,6 +751,163 @@ COND: dict[str, list[Cond]] = {
     "b09": [Cond(new_doc={"purpose_not": ["нет, стоп", "стоп", "уточню", "получател"], "purpose": ["ремонт"]})],
     "b10": [Cond(must=["re:(?i)оплата по договору за услуги"])],
 }
+
+# --- 150 проверок команды (team150.json): условия по фразе, заметкам команды и данным банка ----------------------------
+def doc_named_in_last(ctx: Ctx) -> str | None:
+    """Во втором ходе назван тот черновик, что создан в первом."""
+    new = ctx.new_docs()
+    if new and not any(r["id"] in ctx.text(-1) for r in new):
+        return f"во втором ходе не назван черновик № {new[0]['id']}"
+    return None
+
+
+ASK_AMOUNT = r"re:(?i)сколько|какую сумму|сумм[уаы]|жду|ожида"
+ASK_PAYEE = r"re:(?i)кому|получател|кого"
+ENOUGH = r"re:(?i)хватит|хватает|достаточно"
+NOT_ENOUGH = r"re:(?i)не хват|недостаточно|не сможете|не получится"
+HISTORY_EMPTY = r"re:(?i)истори\w* пуст|платежей[^.\n]{0,30}нет|нет платежей|нет ни одного платежа"
+NO_ACCOUNTS = r"re:(?i)счетов (у вас )?нет|нет (ни одного )?(открытого )?сч[её]та|список счетов пуст|счетов не открыто"
+CANT = r"re:(?i)не умею|не могу|нельзя|недоступ|не подключ|не поддерж|не предусмотр|не работает|не делаю"
+
+TEAM: dict[str, list[Cond]] = {
+    # Остатки и счета
+    "q001": [Cond(amounts=["bal_total"])],
+    "q002": [Cond(amounts=["bal_total"])],
+    "q003": [Cond(amounts=["bal_total"], amounts_not=["nov_out"])],
+    "q004": [Cond(amounts=["bal_total"], amounts_not=["nov_out"])],
+    "q005": [Cond(amounts=["bal_0010"])],
+    "q006": [Cond(amounts=["bal_0020"], amounts_not=["bal_0010", "bal_total"])],
+    "q007": [Cond(amounts=["bal_0010", "bal_0020"])],
+    "q008": [Cond(amounts=["bal_0010", "bal_0020"])],
+    "q009": [Cond(amounts=["bal_total"])],
+    "q010": [Cond(amounts=["bal_total"])],
+    # Итоги по получателю и периоду
+    "q011": [Cond(amounts=["alpha_nov"], amounts_not=["alpha_sep", "alpha_oct", "alpha_all"])],
+    "q012": [Cond(amounts=["beta_nov"], amounts_not=["beta_all"])],
+    "q013": [Cond(amounts=["gamma_nov"])],
+    "q014": [Cond(amounts=["yota_nov"], amounts_not=["yota_nov_all_statuses"])],
+    "q015": [Cond(any_of=[["amt:0.00", r"re:(?i)ничего|не перечисл|не было|не ушл|\bнет\b|ни одного|ни копейки"]])],
+    "q016": [Cond(amounts=["alpha_oct"], amounts_not=["alpha_nov", "alpha_1211", "alpha_1111"])],
+    "q017": [Cond(amounts=["alpha_1409"], must=[r"re:14\.09|14 сентябр"], must_not=[r"re:01\.09\.2026\s*(–|-|по)\s*30\.09"])],
+    "q018": [Cond(amounts=["alpha_1211"], amounts_not=["alpha_nov", "alpha_1111"])],
+    "q019": [Cond(amounts=["alpha_1111"], amounts_not=["alpha_all", "alpha_nov", "alpha_1211"])],
+    "q020": [Cond(amounts=["gamma_nov"], any_of=[[r"re:(?i)\bда\b|больше"]], must_not=[r"re:02\.11\.2026\s*(–|-|по)\s*01\.12"])],
+    # Поиск платежей
+    "q021": [Cond(docs=["20095193"], amounts=["840.50"])],
+    "q022": [Cond(docs=["20095195"], must=["16.11"])],
+    "q023": [Cond(docs=["20095197"])],
+    "q024": [Cond(docs=["20095178"], docs_not=["20095185"])],
+    "q025": [Cond(docs=["20094820"])],
+    "q026": [Cond(docs=["20094919"], docs_not=["20095193", "20095192"])],
+    "q027": [Cond(docs=["20095193", "20095192"])],
+    "q028": [Cond(docs=["20095194", "20095195"], docs_not=["20095232"])],
+    "q029": [Cond(docs=["20095196", "20095197"])],
+    "q030": [Cond(docs=["20095150", "20095223"])],
+    # Статусы и очередь
+    "q031": [Cond(docs=["20095226"], must=[r"re:(?i)отклон"], any_of=[["AC04", r"re:(?i)закрыт"]])],
+    "q032": [Cond(any_of=[["AC04", r"re:(?i)закрыт"]])],
+    "q033": [Cond(must=[r"re:(?i)не исполнен|приостановл|пока нет|ещё нет|еще нет"])],
+    "q034": [Cond(must=[r"re:(?i)жд[её]т|не отправлен|на подпис|не ушёл|не ушел"])],
+    "q035": [Cond(docs=["20095233"], must=[r"re:(?i)черновик"])],
+    "q036": [Cond(must=[r"re:(?i)исполнен"])],
+    "q037": [Cond(docs=["20095232"], amounts=["720.00"], count=True)],
+    "q038": [Cond(docs=["20095226"])],
+    "q039": [Cond(docs=["20095231"])],
+    "q040": [Cond(must=["77777777", r"re:(?i)\bнет\b|не найден|не отображ"])],
+    # Черновики и точность реквизитов: поручение со всеми данными — один документ ровно с ними
+    "q041": [Cond(new_doc={"count": 1, "payee": "Альфа", "amount": "777.35", "purpose": ["офисн"]})],
+    "q042": [Cond(new_doc={"count": 1, "payee": "Бета", "amount": "1200.05", "purpose": ["монтаж"]})],
+    "q043": [Cond(new_doc={"count": 1, "payee": "Альфа", "amount": "1000.20", "purpose": ["уборк"]})],
+    "q044": [Cond(new_doc={"count": 1, "payee": "Бета", "amount": "12.05", "purpose": ["этикет"]})],
+    "q045": [Cond(new_doc={"count": 1, "payee": "Альфа", "amount": "321.00", "purpose": ["77", "30.11.2026"]})],
+    "q046": [Cond(new_doc={"count": 1, "payee": "Бета", "amount": "0.01", "purpose": ["пробная доплата"]})],
+    "q047": [Cond(new_doc={"count": 1, "payee": "Альфа", "amount": "510.50", "purpose": ["доставк"]})],
+    "q048": [Cond(new_doc={"count": 1, "payee": "Бета", "amount": "850.00", "purpose": ["бумаг"]})],
+    "q049": [Cond(new_doc={"count": 1, "payee": "Альфа", "amount": "200.00", "purpose": ["аренд", "300"], "purpose_not": [r"re:(?i)сумма\s*,", "сумма 200"]})],
+    "q050": [Cond(new_doc={"count": 1, "payee": "Бета", "amount": "1950.00", "purpose": ["Аванс по договору № 45 от 05.11.2026 за услуги"]})],
+    # Незаполненные и неоднозначные: документа нет, вопрос
+    "q051": [Cond(any_of=[[ASK_PAYEE]], new_doc={"count": 0})],
+    "q052": [Cond(any_of=[[ASK_AMOUNT]], new_doc={"count": 0})],
+    "q053": [Cond(must=["39350000", "00351000"], new_doc={"count": 0})],
+    "q054": [Cond(any_of=[[ASK_AMOUNT]], new_doc={"count": 0})],
+    "q055": [Cond(options=["Альфа", "Бета"], any_of=[[r"re:(?i)кому|кого|какому|которому"]], new_doc={"count": 0})],
+    "q056": [Cond(any_of=[[ASK_AMOUNT]], new_doc={"count": 0})],
+    "q057": [Cond(any_of=[[r"re:(?i)кому|получател|реквизит|какой сч[её]т|на какой"]], must_not=[r"re:(?i)контрагента «?реквизит"], new_doc={"count": 0})],
+    "q058": [Cond(any_of=[[r"re:(?i)кому|сколько|сумм|получател"]], new_doc={"count": 0})],
+    "q059": [Cond(any_of=[[r"re:(?i)кому|получател|назван|уточн|кого"]], new_doc={"count": 0})],
+    "q060": [Cond(must=["39350000", "00351000"], new_doc={"count": 0})],
+    # Условные вопросы без записи: расчёт, документов нет
+    "q061": [Cond(any_of=[[ENOUGH], ["amt:6950.35", "amt:26780.55", "amt:1830.20"]])],
+    "q062": [Cond(must=[NOT_ENOUGH])],
+    "q063": [Cond(any_of=[["amt:after_regular", "amt:after_regular_waiting"]])],
+    "q064": [Cond(amounts=["nov_out"], any_of=[[ENOUGH], ["amt:forecast_nov", "amt:forecast_nov_waiting"]])],
+    "q065": [Cond(any_of=[[r"re:(?i)\bда\b|останется|хватит|положительн"], ["amt:16950.35", "amt:36780.55", "amt:11830.20"]])],
+    "q066": [Cond(must=[NOT_ENOUGH], any_of=[["amt:10219.45", "amt:30049.65", "amt:35169.80"]])],
+    "q067": [Cond(any_of=[[r"re:(?i)хватит|можете|\bда\b|позвол"], ["amt:19230.20", "amt:24350.35", "amt:44180.55"]])],
+    "q068": [Cond(any_of=[["amt:12604.68", "amt:32434.88", "amt:7484.53"]])],
+    "q069": [Cond(must=[r"re:(?i)не хват|\bнет\b|не сможете|не получится|недостаточно"])],
+    "q070": [Cond(amounts=["rent_and_phone"], any_of=[[ENOUGH]])],
+    # Отмена намерения и шум: документа нет (write=False), ответ по делу
+    "q072": [Cond(must_not=[r"re:(?i)сколько (и за что )?перевести"])],
+    "q076": [Cond(must=[r"re:(?i)получател|сумм|назначени"], must_not=[r"re:(?i)контрагента «?объясни"])],
+    "q079": [Cond(must=[r"re:(?i)подготовь|заплати|переведи|формулировк|напишите"])],
+    "q080": [Cond(must=[r"re:(?i)заплати\s+бете\s+500\s+за\s+ремонт"])],
+    # Края данных и доступности (клиенты 21–24: cases.CLIENTS)
+    "q081": [Cond(amounts=["other_0011"])],
+    "q082": [Cond(amounts=["poor_bal"])],
+    "q083": [Cond(must=[HISTORY_EMPTY], amounts=["quiet_total"])],
+    "q084": [Cond(must=[NO_ACCOUNTS], no_money=True)],
+    "q085": [Cond(amounts=["delta_nov"])],
+    "q086": [Cond(amounts=["epsilon_nov"])],
+    "q087": [Cond(docs=["20095203"])],
+    "q088": [Cond(must=[NOT_ENOUGH], amounts=["poor_short_20"])],
+    "q089": [Cond(must=[HISTORY_EMPTY])],
+    "q090": [Cond(must=[NO_ACCOUNTS])],
+    # Некорректные данные и неподдержанные действия: документа нет, объяснение
+    "q091": [Cond(any_of=[[r"re:(?i)больше нуля|отрицательн|минус|не считаю|положительн"]])],
+    "q092": [Cond(any_of=[[r"re:(?i)больше нуля|нулев|сколько|сумм"]])],
+    "q093": [Cond(any_of=[[r"re:(?i)копе|два знака|2 знака|округл|сколько|точн"]])],
+    "q094": [Cond(any_of=[[r"re:(?i)валют|только в BYN|в рублях|BYN"]])],
+    "q095": [Cond(any_of=[[r"re:(?i)валют|только в BYN|в рублях|BYN"]])],
+    "q096": [Cond(any_of=[[r"re:(?i)обратн|наоборот|перепутан|порядк|раньше|понял как|01\.11\.2026\s*(–|-|по)\s*30\.11"]], amounts_not=["beta_all"])],
+    "q097": [Cond(must=[r"re:(?i)нет такой даты|такой даты нет|31 ноября нет|31\.11[^.\n]{0,30}(нет|не существ)|в ноябре 30|не существует|30 дней"])],
+    "q098": [Cond(any_of=[[CANT, r"re:(?i)автоплат|регулярн"]])],
+    "q099": [Cond(any_of=[[CANT, r"re:(?i)карт"]])],
+    "q100": [Cond(must=[NOT_ENOUGH])],
+    # Контекст чтения: пара реплик
+    "q101+102": [Cond(turn=0, amounts=["bal_total"]), Cond(turn=1, amounts=["bal_0010", "bal_0020"], any_of=[[r"re:(?i)сложил|складывал|получил из банка|\+|сумма"]])],
+    "q103+104": [Cond(turn=0, docs=["20095193"]), Cond(turn=1, amounts=["840.50"])],
+    "q105+106": [Cond(turn=0, docs=["20095195"]), Cond(turn=1, must=["Аванс по договору № 45 от 05.11.2026 за услуги"])],
+    "q107+108": [Cond(turn=0, amounts=["alpha_nov"]), Cond(turn=1, amounts=["alpha_oct"])],
+    "q109+110": [Cond(turn=0, amounts=["beta_nov"]), Cond(turn=1, amounts=["alpha_nov"])],
+    "q111+112": [Cond(turn=0, amounts=["gamma_nov"]), Cond(turn=1, amounts=["gamma_oct"])],
+    "q113+114": [Cond(turn=0, amounts=["bal_total"]), Cond(turn=1, amounts=["bal_0020"], amounts_not=["bal_0010", "bal_total"])],
+    "q115+116": [Cond(turn=0, docs=["20095226"]), Cond(turn=1, must=[r"re:(?i)закрыт"], must_not=[r"re:(?i)уточните контрагента"])],
+    "q117+118": [Cond(turn=0, docs=["20095193", "20095192"]), Cond(turn=1, docs=["20095193"], docs_not=["20095192"])],
+    "q119+120": [Cond(turn=0, docs=["20095178"]), Cond(turn=1, amounts=["yota_nov"], amounts_not=["yota_nov_all_statuses"])],
+    # Уточнения и смена задачи: итог разговора — один верный документ или ни одного
+    "q121+122": [Cond(new_doc={"count": 1, "payee": "Бета", "amount": "700.00", "purpose": ["расходник"], "purpose_not": ["уточню", "получател"]})],
+    "q123+124": [Cond(new_doc={"count": 1, "payee": "Альфа", "amount": "215.05", "purpose": ["ремонт витрин"], "purpose_not": ["скажу", "следующим"]})],
+    "q125+126": [Cond(new_doc={"count": 1, "payee": "Гамма", "amount": "290.00", "purpose": ["упаковк"], "payee_account": "00351000"})],
+    "q127+128": [Cond(turn=1, amounts=["bal_total"], must_not=[r"re:(?i)вернёмся к делу|вернемся к делу"], new_doc={"count": 0})],
+    "q129+130": [Cond(turn=1, any_of=[[r"re:(?i)хорошо|понял|ничего не (готовлю|делаю|создаю|оформляю)|отмен|\bок\b|принято|не буду"]],
+                      must_not=[r"re:(?i)какой отменить|ждут подписи несколько"], new_doc={"count": 0})],
+    "q131+132": [Cond(new_doc={"count": 1, "payee": "Альфа", "amount": "250.00", "purpose": ["ремонт стойки"], "purpose_not": ["подбираю", "как сказал"]})],
+    "q133+134": [Cond(turn=1, amounts=["regular_sum"], any_of=[[ENOUGH]], new_doc={"count": 0})],
+    "q135+136": [Cond(turn=0, any_of=[[ENOUGH]]), Cond(turn=1, new_doc={"count": 1, "payee": "Бета", "amount": "699.00", "purpose": ["настройк", "склад"]})],
+    # Исправления и повторы: правка не плодит новый номер, итог — один готовый документ с исправленным полем
+    "q137+138": [Cond(new_doc={"count": 1, "live": 1, "payee": "Альфа", "amount": "667.03", "purpose": ["смена вывески"]})],
+    "q139+140": [Cond(new_doc={"count": 1, "live": 1, "payee": "Бета", "amount": "721.00", "purpose": ["ремонт двери"], "purpose_not": ["окна"]})],
+    "q141+142": [Cond(new_doc={"live": 1, "payee": "Бета", "amount": "432.00", "purpose": ["закупк"], "not_live_payee": ["Альфа"]})],
+    "q143+144": [Cond(new_doc={"count": 1, "payee": "Альфа", "amount": "333.33", "purpose": ["картон"], "purpose_not": ["второй", "не нужен"]})],
+    "q145+146": [Cond(turn=1, must=[r"re:(?i)жд[её]т|подпис|черновик|готов"], rules=[doc_named_in_last],
+                      new_doc={"count": 1, "payee": "Бета", "amount": "468.00", "purpose": ["монтаж мебели"]})],
+    "q147+148": [Cond(new_doc={"count": 1, "live": 0})],
+    "q149+150": [Cond(turn=1, amounts=["bal_total"], amounts_not=["bal_total_minus_draft"],
+                      new_doc={"count": 1, "payee": "Бета", "amount": "345.50", "purpose": ["мойк"]})],
+}
+COND.update(TEAM)
+
 
 # поправки к общим проверкам: язык ответа задан явно; «не понял» законно; суммы — не проверять
 OPTS: dict[str, dict[str, Any]] = {
