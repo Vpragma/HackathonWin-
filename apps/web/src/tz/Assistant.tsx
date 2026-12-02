@@ -349,7 +349,17 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
 
   const leave = (to: string) => {
     onClose();
-    navigate(to);
+    navigate(to, { state: { back: "/tz/assistant" } }); // «назад» из журнала и защиты данных — в разговор
+  };
+  // новый разговор: прежний закрывается, следующая реплика начнёт новую сессию помощника
+  const newChat = () => {
+    sessionId.current = null;
+    setItems([]);
+    setText("");
+    setLive([]);
+    setSigning(null);
+    setAsking(null);
+    setWhy(null);
   };
 
   const openSign = async (id: string) => {
@@ -392,6 +402,11 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
           <h1>Помощник</h1>
         </div>
         <div className="tz-top__right">
+          {items.length > 0 ? (
+            <button type="button" className="tz-top__btn" onClick={newChat} aria-label="Новый чат" title="Новый чат" disabled={busy}>
+              <Icon name="plus" />
+            </button>
+          ) : null}
           <button type="button" className="tz-top__btn" onClick={() => leave("/tz/privacy")} aria-label="Как защищены данные">
             <Icon name="shield" />
           </button>

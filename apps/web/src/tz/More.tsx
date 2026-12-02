@@ -1,7 +1,7 @@
 // «Продукты и сервисы» и «Инфо» оболочки банка из ТЗ (кадры 052–084); во вкладке «Ещё» — вместе (запись 02.12 09:40). Живое: профиль организации, журнал действий,
 // реквизиты банка, «О приложении». Остальное — плитка на месте, по нажатию «В прототипе не подключено».
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 
 import { type Action, bank, BankError } from "./api";
 import { shortName } from "./Home";
@@ -226,6 +226,7 @@ export function ActionLog() {
       .then(setRows)
       .catch((err: unknown) => setError(err instanceof BankError ? err.message : "Журнал не получен."));
   };
+  const location = useLocation();
   useEffect(load, [tz.session]);
   const download = () => {
     const blob = new Blob([JSON.stringify(rows ?? [], null, 1)], { type: "application/json" });
@@ -238,7 +239,7 @@ export function ActionLog() {
   return (
     <Page
       title="Журнал действий"
-      back="/tz/info"
+      back={(location.state as { back?: string } | null)?.back ?? "/tz/info"}
       right={
         <button type="button" className="tz-top__btn" onClick={load} aria-label="Обновить журнал">
           <Icon name="repeat" />
