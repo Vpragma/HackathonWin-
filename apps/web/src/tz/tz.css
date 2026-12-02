@@ -34,7 +34,7 @@
   color: inherit;
   font: inherit;
   text-align: inherit;
-  min-height: 0;
+  min-height: 44px;
   cursor: pointer;
   box-shadow: none;
   text-transform: none;
@@ -76,7 +76,7 @@
 }
 .tz-muted {
   color: var(--tz-muted);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-center {
   display: block;
@@ -121,9 +121,6 @@
   font-size: 16px;
   text-align: center;
 }
-.tz-primary:active {
-  background: var(--tz-teal-d);
-}
 .tz-round {
   flex: none;
   display: grid;
@@ -158,6 +155,7 @@
 /* --- экраны с нижним меню --- */
 .tz-screen {
   height: 100%;
+  padding-bottom: var(--tz-nav-h);
   display: flex;
   flex-direction: column;
 }
@@ -165,7 +163,7 @@
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-bottom: calc(var(--tz-nav-h) + 24px);
+  padding-bottom: 24px;
 }
 .tz-nav {
   position: absolute;
@@ -185,7 +183,7 @@
   justify-content: center;
   gap: 3px;
   color: var(--tz-c18);
-  font-size: 11px;
+  font-size: var(--tz-type-caption);
   text-decoration: none;
   min-width: 0;
 }
@@ -252,7 +250,7 @@
 }
 .tz-top__title p {
   color: var(--tz-muted);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
   overflow-wrap: anywhere;
 }
 .tz-top__right {
@@ -300,7 +298,7 @@
 }
 .tz-login__brand p {
   color: var(--tz-muted);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
   margin-top: 4px;
 }
 .tz-mark {
@@ -318,7 +316,7 @@
   border-radius: 8px 8px 8px 2px;
 }
 .tz-login__list h2 {
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
   color: var(--tz-muted);
   text-transform: uppercase;
   letter-spacing: 0.03em;
@@ -351,7 +349,7 @@
 .tz-pick small {
   display: block;
   color: var(--tz-muted);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
 }
 .tz-login__error {
   padding: 8px 0;
@@ -365,7 +363,7 @@
   border-radius: 50%;
   background: var(--tz-c22);
   color: var(--tz-teal-d);
-  font-size: 11px;
+  font-size: var(--tz-type-caption);
   font-weight: 600;
 }
 .tz-avatar i {
@@ -437,14 +435,14 @@
   border-radius: 18px;
 }
 .tz-acc__kind {
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-acc__iban {
   display: flex;
   align-items: center;
   gap: 2px;
   color: var(--tz-muted);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
   letter-spacing: 0.02em;
 }
 .tz-acc__iban button {
@@ -460,13 +458,13 @@
   letter-spacing: -0.01em;
 }
 .tz-acc__sum small {
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
   font-weight: 500;
   color: var(--tz-muted);
 }
 .tz-acc__note {
   color: var(--tz-muted);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
 }
 .tz-home--c1 .tz-track,
 .tz-home--c1 .tz-acc__actions,
@@ -510,7 +508,7 @@
   border-radius: 12px;
   background: var(--tz-c29);
   color: var(--tz-ink);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
 }
 .tz-dots {
   display: flex;
@@ -559,7 +557,7 @@
 }
 .tz-tile small {
   color: var(--tz-muted);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
 }
 .tz-ribbon {
   display: flex;
@@ -580,19 +578,19 @@
   padding: 8px;
   border-radius: 14px;
   color: var(--tz-c15);
-  font-size: 11px;
+  font-size: var(--tz-type-caption);
   line-height: 1.2;
-  background: linear-gradient(140deg, var(--tz-c31), var(--tz-c32));
+  background: linear-gradient(140deg, var(--tz-c59), var(--tz-c31));
 }
 .tz-promo .tz-icon {
   align-self: flex-end;
   opacity: 0.9;
 }
 .tz-promo--1 {
-  background: linear-gradient(140deg, var(--tz-c33), var(--tz-c34));
+  background: linear-gradient(140deg, var(--tz-series-4), var(--tz-series-8));
 }
 .tz-promo--2 {
-  background: linear-gradient(140deg, var(--tz-c35), var(--tz-c36));
+  background: linear-gradient(140deg, var(--tz-c31), var(--tz-c59));
 }
 .tz-ops {
   margin: 0 12px 10px;
@@ -606,14 +604,14 @@
   margin-bottom: 8px;
 }
 .tz-ops__head h2 {
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
   text-transform: uppercase;
   letter-spacing: 0.02em;
   font-weight: 500;
 }
 .tz-ops__head p {
   color: var(--tz-muted);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
 }
 .tz-oplist {
   padding-top: 4px;
@@ -645,7 +643,7 @@
 .tz-op small {
   display: block;
   color: var(--tz-muted);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
   overflow-wrap: anywhere;
 }
 .tz-op__sum {
@@ -669,11 +667,11 @@
   margin: 0 12px 10px;
 }
 .tz-seg button {
-  min-height: 38px;
+  min-height: 44px;
   padding: 6px 8px;
   border-radius: 11px;
   text-align: center;
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
   color: var(--tz-muted);
 }
 .tz-seg button.is-on {
@@ -700,12 +698,12 @@
 .tz-chips button,
 .tz-chip {
   flex: none;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 14px;
   border-radius: 20px;
   background: var(--tz-c15);
   color: var(--tz-ink);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
   white-space: nowrap;
 }
 .tz-chips button.is-on {
@@ -738,7 +736,7 @@
 }
 .tz-empty p {
   color: var(--tz-muted);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-skeleton {
   padding: 12px;
@@ -750,7 +748,7 @@
   border-radius: 6px;
   background: linear-gradient(90deg, var(--tz-c40), var(--tz-c41), var(--tz-c40));
   background-size: 200% 100%;
-  animation: tz-wait 1.2s linear infinite;
+  animation: tz-wait 1.1s linear infinite;
 }
 .tz-skeleton__card span:first-child {
   width: 40%;
@@ -786,7 +784,7 @@
 .tz-row span {
   display: block;
   color: var(--tz-muted);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
 }
 .tz-row strong {
   display: block;
@@ -795,7 +793,7 @@
   white-space: pre-line;
 }
 .tz-cap {
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
   font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.03em;
@@ -836,7 +834,7 @@
   display: block;
   color: var(--tz-muted);
   font-weight: 400;
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
 }
 .tz-menu button.is-danger,
 .tz-menu button.is-danger span {
@@ -878,7 +876,7 @@
 .tz-switch small {
   display: block;
   color: var(--tz-muted);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
 }
 .tz-switch input {
   position: absolute;
@@ -923,7 +921,7 @@
 .tz-date span {
   display: block;
   color: var(--tz-muted);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
   margin-bottom: 4px;
 }
 .tz-date input {
@@ -936,13 +934,13 @@
 }
 .tz-total {
   color: var(--tz-muted);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
   margin: 0 4px 10px;
 }
 .tz-day {
   text-align: center;
   color: var(--tz-muted);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
   margin: 6px 0 8px;
 }
 
@@ -993,12 +991,12 @@
 .tz-field :is(input, textarea):focus + label,
 .tz-field :is(input, textarea):not(:placeholder-shown) + label {
   top: 7px;
-  font-size: 11px;
+  font-size: var(--tz-type-caption);
 }
 .tz-field__suffix {
   padding-right: 12px;
   color: var(--tz-muted);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-field__pick {
   display: grid;
@@ -1010,7 +1008,7 @@
 .tz-field__hint,
 .tz-field__error {
   margin: 4px 4px 0;
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
   color: var(--tz-muted);
 }
 .tz-field__error {
@@ -1022,12 +1020,13 @@
   align-items: center;
   margin: 0 0 12px;
 }
+.tz-dialog__actions .tz-link, .tz-steps button { min-width: 44px; }
 .tz-steps button {
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 44px;
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-steps i {
   display: grid;
@@ -1037,7 +1036,7 @@
   border-radius: 50%;
   background: var(--tz-c17);
   font-style: normal;
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-steps .is-on i,
 .tz-steps .is-done i {
@@ -1055,16 +1054,16 @@
 }
 .tz-plaque span {
   color: var(--tz-ink);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-plaque em {
   display: block;
-  color: var(--tz-teal);
   font-style: normal;
+  color: var(--tz-c59);
 }
 .tz-payer {
   margin: -4px 4px 12px;
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
   text-transform: uppercase;
 }
 
@@ -1137,7 +1136,7 @@
   border-radius: 12px;
   background: var(--tz-c49);
   color: var(--tz-c15);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-toast {
   bottom: calc(var(--tz-nav-h) + 14px);
@@ -1187,25 +1186,25 @@
 }
 .tz-doc__sum small,
 .tz-doccard__sum small {
-  font-size: 11px;
+  font-size: var(--tz-type-caption);
   color: var(--tz-muted);
 }
 .tz-doc__kind {
   display: block;
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
   font-weight: 500;
   text-transform: uppercase;
 }
 .tz-doc__payee {
   display: block;
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
   text-transform: uppercase;
   overflow-wrap: anywhere;
 }
 .tz-doc__purpose {
   display: block;
   color: var(--tz-muted);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1213,14 +1212,14 @@
 .tz-doccard__note {
   margin-top: 8px;
   color: var(--tz-muted);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-status {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   color: var(--tz-muted);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
 }
 .tz-status i {
   width: 7px;
@@ -1278,13 +1277,13 @@
 }
 .tz-pickbar span {
   flex: 1;
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-pickbar .tz-primary {
   width: auto;
 }
 .tz-sign__what {
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
   margin-bottom: 10px;
 }
 .tz-sms {
@@ -1294,7 +1293,7 @@
   border-radius: 12px;
   background: var(--tz-c46);
   color: var(--tz-c47);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-sms p {
   color: var(--tz-ink);
@@ -1302,7 +1301,7 @@
 .tz-sms small {
   display: block;
   color: var(--tz-muted);
-  font-size: 11px;
+  font-size: var(--tz-type-caption);
 }
 .tz-sheet .tz-primary {
   margin-top: 12px;
@@ -1334,7 +1333,7 @@
 .tz-setrow__main span,
 .tz-setrow__main > small {
   display: block;
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
   color: var(--tz-muted);
   overflow-wrap: anywhere;
 }
@@ -1398,7 +1397,7 @@
 .tz-service small {
   display: block;
   color: var(--tz-muted);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
 }
 .tz-banner {
   display: block;
@@ -1406,7 +1405,7 @@
   margin: 4px 12px 10px;
   padding: 18px 16px;
   border-radius: 18px;
-  background: linear-gradient(140deg, var(--tz-c59), var(--tz-c60));
+  background: linear-gradient(140deg, var(--tz-c59), var(--tz-c31));
   color: var(--tz-c15);
   text-align: center;
 }
@@ -1416,8 +1415,8 @@
   font-weight: 600;
 }
 .tz-banner span {
-  font-size: 12px;
-  opacity: 0.85;
+  font-size: var(--tz-type-caption);
+  opacity: 1;
 }
 .tz-info > .tz-muted {
   padding: 4px 16px 0;
@@ -1438,13 +1437,14 @@
 }
 .tz-profile p {
   color: var(--tz-muted);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-log {
   display: flex;
   gap: 12px;
   align-items: flex-start;
 }
+.tz-log > div { min-width: 0; overflow-wrap: anywhere; }
 .tz-log__code {
   flex: none;
   min-width: 42px;
@@ -1452,7 +1452,7 @@
   border-radius: 8px;
   background: var(--tz-c22);
   color: var(--tz-teal-d);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
   font-weight: 600;
   text-align: center;
 }
@@ -1470,7 +1470,7 @@
 .tz-log small {
   display: block;
   color: var(--tz-muted);
-  font-size: 11px;
+  font-size: var(--tz-type-caption);
   overflow-wrap: anywhere;
 }
 
@@ -1559,7 +1559,7 @@
   padding: 6px 14px;
   background: var(--tz-c15);
   color: var(--tz-muted);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
 }
 .tz-chat__file span {
   flex: 1;
@@ -1579,7 +1579,7 @@
 .tz-msg__by {
   margin-top: 8px !important;
   color: var(--tz-muted);
-  font-size: 11px;
+  font-size: var(--tz-type-caption);
 }
 .tz-msg__note {
   padding-left: 8px;
@@ -1595,7 +1595,7 @@
   border-bottom: 1px solid var(--tz-line);
   list-style: none;
   white-space: normal;
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
   color: var(--tz-muted);
 }
 .tz-did li {
@@ -1631,14 +1631,14 @@
 .tz-did small {
   display: block;
   color: var(--tz-muted);
-  font-size: 11px;
+  font-size: var(--tz-type-caption);
 }
 .tz-checks {
   margin: 8px 0 0;
   padding: 0;
   list-style: none;
   white-space: normal;
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
 }
 .tz-checks li {
   padding: 2px 0 2px 16px;
@@ -1675,7 +1675,7 @@
   background: var(--tz-c61);
   color: var(--tz-red);
   white-space: normal;
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-msg__acts {
   display: grid;
@@ -1703,11 +1703,11 @@
 }
 .tz-why {
   display: block;
-  min-height: 40px;
+  min-height: 44px;
   margin-top: 4px;
   padding: 8px 0 0;
   color: var(--tz-teal);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -1719,7 +1719,7 @@
   padding: 2px 6px 2px 14px;
   border-radius: 12px;
   background: var(--tz-c39);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-log__who {
   margin-left: 8px;
@@ -1727,7 +1727,7 @@
   border-radius: 10px;
   background: var(--tz-c39);
   color: var(--tz-teal-d);
-  font-size: 11px;
+  font-size: var(--tz-type-caption);
   font-style: normal;
   font-weight: 500;
 }
@@ -1739,7 +1739,7 @@
 .tz-sign__hint {
   margin-top: 8px;
   color: var(--tz-muted);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
 }
 
 /* --- проверка по ТЗ и учебные сбои --- */
@@ -1749,13 +1749,13 @@
   align-items: center;
   gap: 8px;
   width: calc(100% - 24px);
-  min-height: 40px;
+  min-height: 44px;
   margin: 6px 12px;
   padding: 6px 12px;
   border-radius: 12px;
   background: var(--tz-c61);
   color: var(--tz-red);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
   text-align: left;
 }
 .tz-faultstrip span {
@@ -1774,7 +1774,7 @@
   margin-bottom: 8px;
   padding: 12px 14px;
   color: var(--tz-muted);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-note p + p {
   margin-top: 6px;
@@ -1794,7 +1794,7 @@
 .tz-fault p {
   margin: 2px 0 10px;
   color: var(--tz-muted);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
   overflow-wrap: anywhere;
 }
 .tz-checkgroup {
@@ -1815,13 +1815,13 @@
   flex: none;
   min-width: 22px;
   color: var(--tz-teal);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
   font-weight: 600;
 }
 .tz-checkrow p {
   margin: 4px 0 0 30px;
   color: var(--tz-muted);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-checkrow__who {
   color: var(--tz-ink) !important;
@@ -1903,12 +1903,12 @@
 }
 .tz-model {
   align-self: center;
-  min-height: 32px;
+  min-height: 44px;
   padding: 0 12px;
   border-radius: 16px;
   background: var(--tz-c22);
   color: var(--tz-c59);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
   white-space: nowrap;
 }
 .tz-models {
@@ -1934,12 +1934,12 @@
 }
 .tz-models small {
   display: block;
-  font-size: 11px;
+  font-size: var(--tz-type-caption);
 }
 .tz-models p {
   grid-column: 1 / -1;
   color: var(--tz-c5);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
 }
 
 /* остаток не пришёл: слова вместо суммы и «Повторить» */
@@ -1948,7 +1948,7 @@
 }
 .tz-acc__retry {
   align-self: flex-start;
-  min-height: 36px;
+  min-height: 44px;
   margin-top: 6px;
   padding: 0 14px;
   border-radius: 18px;
@@ -1971,7 +1971,7 @@
   display: block;
   margin-top: 2px;
   color: var(--tz-muted);
-  font-size: 11px;
+  font-size: var(--tz-type-caption);
   font-style: normal;
 }
 .tz-menu button.is-stub {
@@ -1983,7 +1983,7 @@
   grid-template-columns: repeat(5, minmax(0, 1fr)); /* пять равных долей: два — помощник — два (записи 09:40, 11:15) */
 }
 .tz-nav a span {
-  font-size: 10.5px;
+  font-size: var(--tz-type-caption);
   white-space: nowrap;
 }
 .tz-nav a.tz-nav__ai {
@@ -2000,8 +2000,9 @@
   color: var(--tz-c15);
 }
 .tz-nav a.tz-nav__ai.is-on svg {
-  outline: 3px solid var(--tz-mint);
-  outline-offset: 2px;
+  /* кольцо вплотную к кругу: с outline-offset между ними просвечивала тёмная полоса */
+  outline: none;
+  box-shadow: 0 0 0 3px var(--tz-mint), 0 6px 16px var(--tz-c19);
 }
 .tz-nav a.tz-nav__ai span {
   color: var(--tz-c18);
@@ -2118,13 +2119,13 @@
 }
 .tz-fold {
   margin-top: 8px;
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
   color: var(--tz-c4);
 }
 .tz-fold summary {
   cursor: pointer;
   color: var(--tz-teal-d);
-  min-height: 32px;
+  min-height: 44px;
   display: flex;
   align-items: center;
 }
@@ -2143,7 +2144,7 @@
   border-radius: 10px;
   background: var(--tz-c61);
   color: var(--tz-c4);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-mini-accs {
   display: grid;
@@ -2162,7 +2163,7 @@
 }
 .tz-mini-acc small {
   color: var(--tz-c5);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
 }
 .tz-mini-acc strong {
   font-size: 22px;
@@ -2170,7 +2171,7 @@
 }
 .tz-mini-acc span {
   color: var(--tz-c5);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
 }
 .tz-draft {
   margin-top: 10px;
@@ -2181,7 +2182,7 @@
 }
 .tz-draft__kind {
   color: var(--tz-c5);
-  font-size: 11px;
+  font-size: var(--tz-type-caption);
   letter-spacing: 0.02em;
 }
 .tz-draft__sum {
@@ -2200,7 +2201,7 @@
 }
 .tz-draft dt {
   color: var(--tz-c5);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
   margin-top: 6px;
 }
 .tz-draft dd {
@@ -2234,7 +2235,7 @@
 }
 .tz-docrow small {
   color: var(--tz-c5);
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
 }
 .tz-docrow b {
   font-weight: 600;
@@ -2242,7 +2243,7 @@
 }
 .tz-why__about {
   color: var(--tz-c5);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-why__head {
   margin: 14px 0 6px;
@@ -2262,7 +2263,7 @@
 }
 .tz-why__list code {
   display: block;
-  font-size: 12px;
+  font-size: var(--tz-type-caption);
   color: var(--tz-c5);
   overflow-wrap: anywhere;
 }
@@ -2298,12 +2299,12 @@
 }
 .tz-ask__hints button {
   flex: none;
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 12px;
   border-radius: 18px;
   background: var(--tz-c22);
   color: var(--tz-c59);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-plaque--ai {
   background: var(--tz-c22);
@@ -2313,9 +2314,9 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 32px;
+  min-height: 44px;
   color: var(--tz-teal-d);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 
 /* --- ближе к образцу (запись 02.12 01:15, «оболочка ближе к образцу») --- */
@@ -2327,7 +2328,7 @@
   font-size: 15px;
 }
 .tz-acc__iban {
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-acc__sum {
   font-size: 32px;
@@ -2451,7 +2452,7 @@
 }
 .tz-safe__pair small {
   display: block;
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
   color: var(--tz-muted);
   margin-bottom: 4px;
 }
@@ -2459,13 +2460,14 @@
   font-size: 14px;
   overflow-wrap: anywhere;
 }
+.tz-safe__after small, .tz-safe__dot { color: var(--tz-ink); }
 .tz-safe__after {
   background: var(--tz-mint);
   border-color: transparent !important;
 }
 .tz-safe__note {
   margin-top: 10px;
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-safe__never {
   margin: 0;
@@ -2500,7 +2502,6 @@
   font-size: 15px !important;
   font-weight: 600;
   text-align: left;
-  transition: transform 120ms var(--tz-ease, ease-out), background-color 120ms;
 }
 .tz-go span {
   flex: 1;
@@ -2511,9 +2512,6 @@
   flex: none;
   color: var(--tz-teal-d);
 }
-.tz-go:active {
-  transform: scale(0.98);
-}
 .tz-go:focus-visible {
   outline: 2px solid var(--tz-teal-d);
   outline-offset: 2px;
@@ -2521,7 +2519,7 @@
 .tz-msg__src {
   margin: 4px 0 0;
   color: var(--tz-muted, var(--tz-ink));
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
   opacity: 0.75;
 }
 .tz-win {
@@ -2622,7 +2620,7 @@
 }
 .tz-win__acc small {
   color: var(--tz-muted);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-win__acc strong {
   font-size: 18px;
@@ -2632,7 +2630,7 @@
   display: block;
   margin-top: 2px;
   color: var(--tz-teal-d);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
   font-style: normal;
 }
 .tz-win__inner .tz-steps {
@@ -2672,7 +2670,7 @@
 }
 .tz-chat .tz-did small,
 .tz-chat .tz-msg__by {
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-chat .tz-chip {
   font-size: 15px;
@@ -2688,7 +2686,7 @@
 button.tz-pill {
   display: inline-flex;
   align-items: center;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 14px;
   border-radius: 999px;
   background: var(--tz-card) !important;
@@ -2724,7 +2722,7 @@ details.tz-pill[open] > ol {
   color: var(--tz-teal-d);
   font-weight: 500;
   cursor: pointer;
-  min-height: 40px;
+  min-height: 44px;
   display: flex;
   align-items: center;
   padding: 0 4px;
@@ -2811,7 +2809,7 @@ details.tz-pill[open] > ol {
   border-radius: 999px;
   background: var(--tz-new-bg);
   color: var(--tz-new-ink);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
   font-style: normal;
   font-weight: 700;
   line-height: 1.4;
@@ -2831,7 +2829,7 @@ details.tz-pill[open] > ol {
   border-radius: 999px;
   background: var(--tz-mint);
   color: var(--tz-teal-d);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
   font-style: normal;
   font-weight: 600;
 }
@@ -2865,7 +2863,7 @@ details.tz-pill[open] > ol {
 .tz-intro__step {
   margin-top: 12px !important;
   color: var(--tz-muted);
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 .tz-intro h2 {
   font-size: 20px;
@@ -2937,7 +2935,7 @@ details.tz-pill[open] > ol {
   font-size: 15px;
 }
 .tz-stubmark {
-  font-size: 13px;
+  font-size: var(--tz-type-caption);
 }
 /* узкий телефон: подписи меню помещаются с воздухом */
 @media (max-width: 340px) {
@@ -2968,44 +2966,9 @@ details.tz-pill[open] > ol {
 }
 
 /* ===== Вид на настоящем телефоне (запись 02.12 11:15) ===== */
-/* окно: нажатие — лёгкое сжатие, без заливки и без серой вспышки касания */
-.tz-win {
-  transition: transform var(--tz-press, 120ms) cubic-bezier(0.2, 0, 0, 1);
-  -webkit-tap-highlight-color: transparent;
-}
-.tz-win__cap {
-  -webkit-tap-highlight-color: transparent;
-}
-.tz-win:active {
-  transform: scale(0.98);
-}
 @media (hover: hover) {
   .tz-win:hover .tz-win__open {
     text-decoration: underline;
-  }
-}
-/* окно ⇄ экран: общий элемент, кривая и длительность — как у переходов «Вежи» */
-::view-transition-group(tz-morph) {
-  animation-duration: 320ms;
-  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
-}
-::view-transition-old(tz-morph),
-::view-transition-new(tz-morph) {
-  height: 100%;
-  overflow: clip;
-}
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: 200ms;
-}
-@media (prefers-reduced-motion: reduce) {
-  .tz-win {
-    transition: none;
-  }
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none !important;
   }
 }
 /* «← К разговору» — в шапке раздела, с учётом безопасной зоны; не плавающая кнопка */
@@ -3050,17 +3013,13 @@ details.tz-pill[open] > ol {
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--tz-ink) 18px);
   mask-image: linear-gradient(to bottom, transparent 0, var(--tz-ink) 18px);
 }
-/* клавиатура: приложение — ровно в видимой области, меню спрятано, строка ввода — у клавиатуры */
-.tz-app[data-typing] {
-  bottom: auto;
-  top: var(--tz-vvt, 0);
-  height: var(--tz-vvh, 100%);
-}
-.tz-app[data-typing] .tz-nav {
-  display: none;
-}
-.tz-app[data-typing] .tz-chat {
-  inset: 0;
+/* Keep both controls in the visible viewport when the software keyboard opens. */
+@media (max-width: 719px) {
+  .tz-app[data-typing] {
+    top: var(--tz-vvt, 0);
+    bottom: auto;
+    height: var(--tz-vvh, 100%);
+  }
 }
 html:has(.tz-app),
 html:has(.tz-app) body {
@@ -3111,73 +3070,6 @@ html:has(.tz-app) body {
   margin-right: 0;
 }
 
-/* Статистика (Stats.tsx, запись 02.12 13:55): только работа — вид нарисует ChatGPT (work/DESIGN-HANDOFF.md) */
-.tz-top__btn--text {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  width: auto;
-  padding: 0 10px;
-  font-size: 14px;
-  font-weight: 600;
-}
-.tz-stats {
-  display: grid;
-  gap: 12px;
-  padding-bottom: 24px;
-}
-.tz-stats h2 {
-  margin: 0 0 8px;
-  font-size: 17px;
-}
-.tz-stats h3 {
-  margin: 12px 0 6px;
-  font-size: 15px;
-}
-.tz-stats__preset {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.tz-stats__sum p {
-  margin: 4px 0;
-}
-.tz-stats__cat {
-  border-top: 1px solid var(--tz-line);
-}
-.tz-stats__cat.is-picked {
-  box-shadow: 0 0 0 2px var(--tz-teal);
-  border-radius: 12px;
-}
-.tz-stats__row {
-  position: relative;
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 2px 8px;
-  width: 100%;
-  min-height: 48px;
-  padding: 10px 4px 14px;
-  text-align: left;
-  color: var(--tz-ink);
-}
-.tz-stats__row small {
-  grid-column: 1 / -1;
-  color: var(--tz-muted);
-}
-.tz-stats__bar {
-  position: absolute;
-  left: 4px;
-  bottom: 6px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--tz-teal);
-}
-.tz-stats__ops {
-  display: grid;
-  gap: 6px;
-  padding: 4px 0 12px;
-}
 .tz-stats__months {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -3221,3 +3113,166 @@ html:has(.tz-app) body {
 .tz-stats__usual li[data-dir="up"] {
   color: var(--tz-red);
 }
+/* Общие элементы управления. Подсветка нажатия действует внутри разделов. */
+:where(.tz-app button, .tz-app summary) {
+  position: relative;
+  -webkit-tap-highlight-color: transparent;
+}
+.tz-app :is(button, summary):not(:disabled)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--tz-press-overlay);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+}
+.tz-app :is(button, summary):not(:disabled):active::before {
+  opacity: 1;
+  transition-duration: 65ms;
+}
+:where(.tz-app) summary { min-height: 44px; }
+:where(.tz-app) small { font-size: var(--tz-type-caption); }
+.tz-nav a { -webkit-tap-highlight-color: transparent; letter-spacing: -.025em; }
+.tz-nav a:focus-visible { outline-offset: -4px; outline-color: var(--tz-mint); }
+.tz-top__title h1 { font-weight: var(--tz-weight-heading); }
+.tz-card { border-radius: var(--tz-radius-card); }
+.tz-app :is(input, textarea)::placeholder { color: var(--tz-muted); opacity: 1; }
+.tz-docs .tz-top { grid-template-columns: minmax(44px, 1fr) auto minmax(88px, 1fr); }
+.tz-docs__stats { border-radius: var(--tz-radius-round); }
+.tz-docs .tz-doc { min-height: 128px; }
+.tz-doc__purpose { white-space: normal; overflow-wrap: anywhere; }
+.tz-doc__sum { font-size: var(--tz-type-money); font-variant-numeric: tabular-nums; }
+.tz-doc__kind { margin-top: 5px; }
+.tz-docs__stats:focus-visible, .tz-ask__line:focus-within { outline: 2px solid var(--tz-teal); }
+.tz-ask__line, .tz-docs > .tz-ask-here {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) 44px;
+  min-height: 54px;
+  gap: 8px;
+  padding: 5px 5px 5px 16px;
+  border-radius: var(--tz-radius-pill);
+}
+.tz-ask__line textarea {
+  width: 100%; min-width: 0; min-height: 44px;
+  background: transparent; border: 0; border-radius: 0; outline: 0;
+  padding: 10px 0; resize: none; line-height: 1.4; field-sizing: content; max-height: 92px;
+  color: var(--tz-ink); font-size: var(--tz-type-input);
+}
+.tz-app .tz-ask__line textarea:focus-visible { outline: 0; }
+.tz-ask__send { display: grid; place-items: center; width: 44px; border-radius: var(--tz-radius-round); background: var(--tz-teal); }
+.tz-ask__send .tz-icon:first-child { color: var(--tz-card); }
+.tz-ask__send:disabled { background: var(--tz-c17); opacity: 1; }
+.tz-ask__send:disabled .tz-icon:first-child { color: var(--tz-muted); }
+.tz-ask--new .tz-ask__line { background: var(--tz-c42); box-shadow: none; }
+.tz-ask__new em, .tz-intro__icon { color: var(--tz-c4); }
+.tz-chat__form textarea { font-size: var(--tz-type-input); }
+.tz-payment-list { margin: 8px 0; }
+.tz-payment-list ul { list-style: none; margin: 0; padding: 0; }
+.tz-payment-list li { padding: 8px 0; border-top: 1px solid var(--tz-line); }
+.tz-payment-list small { color: var(--tz-muted); }
+.tz-payment-list strong { font-variant-numeric: tabular-nums; }
+.tz-payment-list__total {
+  display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+  padding: 10px 0 2px !important; border-top: 1px solid var(--tz-line); color: var(--tz-teal-d);
+}
+.tz-msg__text > p + p { margin-top: 4px; }
+.tz-loading-list { position: relative; }
+.tz-loading-list[aria-busy="true"] { min-height: min(60vh, 480px); }
+.tz-loading-list[data-reveal] > .tz-loading-list__placeholder { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.tz-docs .tz-skeleton { padding: 28px var(--tz-side) 0; }
+.tz-docs .tz-skeleton__card { min-height: 132px; margin-bottom: 20px; padding-top: 22px; }
+.tz-skeleton__card span { animation-duration: 1.1s; }
+@keyframes tz-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tz-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes tz-enter-detail { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: none; } }
+@keyframes tz-tab-in {
+  from { opacity: 0; }
+  50% { opacity: .5; }
+  to { opacity: 1; }
+}
+@keyframes tz-tab-out {
+  from { opacity: 1; }
+  50% { opacity: .5; }
+  to { opacity: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tz-frame > .tz-page, .tz-sheet, .tz-dialog { animation: tz-enter-detail 225ms cubic-bezier(.4,0,.2,1); }
+  .tz-loading-list[data-reveal] .tz-loading-list__placeholder { animation: tz-fade-out 180ms ease-out both; }
+  .tz-loading-list[data-reveal] .tz-loading-list__content { animation: tz-fade-in 180ms ease-out both; }
+  html:active-view-transition-type(tz-tab) .tz-app:not([data-path="/tz/assistant"]) :is(.tz-frame > .tz-page, .tz-screen > .tz-scroll),
+  html:active-view-transition-type(tz-tab) .tz-frame > .tz-chat:not([hidden]) { view-transition-name: tz-content; }
+  html:active-view-transition-type(tz-tab) .tz-nav { view-transition-name: tz-nav; }
+  html:active-view-transition-type(tz-tab) .tz-fab { view-transition-name: tz-fab; }
+  html:active-view-transition-type(tz-tab)::view-transition-group(*) { animation-duration: 130ms; }
+  html:active-view-transition-type(tz-tab)::view-transition-old(root),
+  html:active-view-transition-type(tz-tab)::view-transition-old(tz-nav),
+  html:active-view-transition-type(tz-tab)::view-transition-old(tz-fab) { animation: none; opacity: 0; }
+  html:active-view-transition-type(tz-tab)::view-transition-new(root),
+  html:active-view-transition-type(tz-tab)::view-transition-new(tz-nav),
+  html:active-view-transition-type(tz-tab)::view-transition-new(tz-fab) { animation: none; }
+  html:active-view-transition-type(tz-tab)::view-transition-old(tz-content) { animation: tz-tab-out 130ms cubic-bezier(.4,0,.2,1) both; }
+  html:active-view-transition-type(tz-tab)::view-transition-new(tz-content) { animation: tz-tab-in 130ms cubic-bezier(.4,0,.2,1) both; }
+  html:active-view-transition-type(tz-tab)::view-transition-group(tz-fab),
+  html:active-view-transition-type(tz-tab)::view-transition-group(tz-nav),
+  html:active-view-transition-type(tz-tab)::view-transition-group(tz-content) { animation: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tz-app *, .tz-app *::before, .tz-app *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  .tz-loading-list[data-reveal] .tz-loading-list__placeholder { visibility: hidden; }
+}
+
+/* Операции. Обе диаграммы используют суммы и порядок из легенды. */
+.tz-app[data-path="/tz/stats"] .tz-frame {
+  background: radial-gradient(95% 55% at 0% 2%, var(--tz-stats-mint), transparent 87%),
+    radial-gradient(90% 50% at 100% 4%, var(--tz-stats-lilac), transparent 92%), var(--tz-c13);
+}
+.tz-app[data-path="/tz/stats"] .tz-page { padding-bottom: var(--tz-nav-h); }
+.tz-app[data-path="/tz/stats"] .tz-body { padding: 0 var(--tz-side) 24px; }
+.tz-app[data-path="/tz/stats"] .tz-top { padding: 8px 10px; }
+.tz-stats { display: grid; gap: 12px; }
+.tz-stats h2 { font-size: var(--tz-type-heading); font-weight: var(--tz-weight-heading); margin-bottom: 8px; }
+.tz-stats h3 { font-size: var(--tz-type-body); font-weight: 600; margin: 12px 0 6px; }
+.tz-stats .tz-card { margin: 0; }
+.tz-stats__filters, .tz-stats__chart-tools, .tz-stats__preset { display: flex; align-items: center; gap: 8px; }
+.tz-stats__filters { flex-wrap: wrap; }
+.tz-stats__filters button {
+  display: inline-flex; gap: 8px; align-items: center; padding: 0 14px; border-radius: var(--tz-radius-pill);
+  background: var(--tz-card); font-weight: var(--tz-weight-medium); font-size: var(--tz-type-label); text-transform: none;
+}
+.tz-stats__filters button:first-child { background: var(--tz-c28); color: var(--tz-c59); }
+.tz-stats__summary { text-align: center; }
+.tz-stats__summary > .tz-seg, .tz-stats__chart-tools .tz-seg {
+  width: fit-content; margin: 0 auto; border-radius: var(--tz-radius-pill); background: var(--tz-c16);
+}
+.tz-stats__summary .tz-seg button { min-width: 54px; padding: 4px 14px; border-radius: var(--tz-radius-pill); }
+.tz-stats__summary > .tz-seg button { min-width: 90px; }
+.tz-stats__summary > .tz-seg .is-on { background: var(--tz-c4); color: var(--tz-card); }
+.tz-stats__summary > strong { display: block; margin-top: 12px; font-size: var(--tz-type-total); letter-spacing: -.045em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.tz-stats__summary > strong span { font-size: .73em; }
+.tz-stats__summary > p { color: var(--tz-muted); margin: 3px 0; font-size: var(--tz-type-body); }
+.tz-distribution { display: block; width: min(100%, 255px); height: 210px; margin: 0 auto; }
+.tz-ring-track { stroke: var(--tz-line); stroke-width: 36; fill: none; }
+.tz-ring-label { fill: currentColor; font-size: var(--tz-type-caption); font-weight: var(--tz-weight-heading); }
+.tz-ring-label--1,.tz-ring-label--4,.tz-ring-label--6,.tz-ring-label--8 { color: var(--tz-card); }
+.tz-ring-label--2,.tz-ring-label--3,.tz-ring-label--5,.tz-ring-label--7 { color: var(--tz-ink); }
+.tz-ring-count { fill: var(--tz-ink); font-size: var(--tz-type-count); font-weight: var(--tz-weight-heading); }
+.tz-ring-caption { fill: var(--tz-muted); font-size: var(--tz-type-caption); }
+.tz-distribution--bars { height: auto; min-height: 210px; display: grid; align-content: center; gap: 5px; text-align: left; }
+.tz-distribution--bars span { font-size: var(--tz-type-caption); }
+.tz-distribution--bars i { display: block; height: 7px; border-radius: var(--tz-radius-pill); }
+.tz-stats__chart-tools { position: relative; justify-content: center; margin: 4px 0; }
+.tz-stats__chart-tools .tz-round { position: absolute; right: 0; }
+.tz-stats__legend { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+.tz-stats__row { display: grid; grid-template-columns: 30px minmax(0,1fr); align-content: center; column-gap: 8px; min-height: 70px; padding: 10px; text-align: left; background: var(--tz-card); border-radius: var(--tz-radius-card); box-shadow: var(--tz-shadow-card); overflow-wrap: anywhere; }
+.tz-stats__row[aria-expanded="true"] { box-shadow: var(--tz-active-ring); }
+.tz-series-icon { grid-row: span 3; align-self: center; width: 30px; height: 30px; border-radius: var(--tz-radius-round); display: grid; place-items: center; }
+.tz-stats__row span, .tz-stats__row strong { font-size: var(--tz-type-caption); line-height: 1.3; }
+.tz-stats__row strong { margin-top: 3px; font-weight: var(--tz-weight-heading); }
+.tz-stats__row small { color: var(--tz-muted); }
+.tz-stats__ops { margin-top: 10px !important; }
+.tz-stats__says { padding: 8px 12px; border-left: 3px solid var(--tz-teal); background: var(--tz-c39); border-radius: var(--tz-radius-small); }
+.tz-stats__ask { padding: 0; }
+.tz-stats__ask button { white-space: normal; }
+.tz-stats__choices .tz-pick { display: flex; align-items: center; justify-content: space-between; }

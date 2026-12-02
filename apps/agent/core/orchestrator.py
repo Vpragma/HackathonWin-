@@ -4372,7 +4372,11 @@ class Orchestrator:
             head = str(cp_id or "").split("~", 1)[0]
             tz = (run.ident.bank or "") == "tz"
             same = [t.amount for t in moves if tz and head and t.amount is not None and str(t.counterparty_id or "").split("~", 1)[0] == head]
-            if same:
+            if tz and cp is not None and getattr(cp, "usual_amount", None):
+                # одна «обычная сумма» получателя на весь ответ: та же, что в проверке суммы под черновиком, — иначе рядом
+                # стояли «обычно около 1 050» и «обычного платежа 980» (s18, full-5)
+                usual = cp.usual_amount
+            elif same:
                 usual = antifraud.q(Decimal(statistics.median(same)))  # q — округление до копеек (apps.common.money)
             else:
                 usual = antifraud.usual_payment(
@@ -4459,13 +4463,21 @@ class Orchestrator:
         titles = ", ".join(_lower_first(s.title) for s in assessment.signals if s.weight == 2) or ", ".join(
             _lower_first(s.title) for s in assessment.signals
         )
+        # строка о счёте списания из прежнего ответа — остаётся: с какого счёта пойдут деньги, человек должен видеть (s18)
+        kept = [x for x in result.summary_lines if x.startswith("Счёт списания")][:1] if not card else []
         result.summary_lines = [
             texts.t("fraud.summary.stop_card" if card else "fraud.summary.stop", doc_number=doc.number),
+            *kept,
             texts.t("fraud.summary.why", signals=titles),
             assessment.scheme or "",
             assessment.advice or "",
         ]
         result.summary_lines = [line for line in result.summary_lines if line]
+        said_purpose = (doc.fields.purpose if doc.fields is not None else "") or ""
+        if not card and said_purpose.strip() == texts.t("purpose_templates.transfer"):
+            # назначения человек не называл: «Перевод» поставил код, чтобы предупреждение не ждало вопроса «за что?» —
+            # сказать прямо, а не выдавать за слова человека (s18, full-5)
+            result.summary_lines.insert(1, texts.t("fraud.summary.purpose_assumed", purpose=said_purpose.strip()))
         result.keep_template = True
 
     # ------------------------------------------------------------------------------------------------
