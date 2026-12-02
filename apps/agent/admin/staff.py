@@ -44,6 +44,7 @@ RIGHTS: dict[str, frozenset[Role]] = {
     "answer": frozenset({Role.OPERATOR, Role.ADMIN}),  # отвечать клиенту в очереди обращений
     "reveal": frozenset({Role.OPERATOR, Role.SECURITY, Role.ADMIN}),  # показать персональные данные (с записью)
     "rate": frozenset({Role.ANALYST, Role.SECURITY, Role.ADMIN}),  # разобрать оценку клиента
+    "clear_ratings": frozenset({Role.ADMIN}),  # удалить все оценки (перед показом)
     "rules": frozenset({Role.SECURITY, Role.ADMIN}),
     "operations": frozenset({Role.ADMIN, Role.SECURITY}),
     "model": frozenset({Role.ADMIN}),

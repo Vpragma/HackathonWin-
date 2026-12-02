@@ -141,6 +141,10 @@ class AdminState:
             return self._rows("SELECT * FROM ratings WHERE value=? ORDER BY at DESC LIMIT ?", (value, limit))
         return self._rows("SELECT * FROM ratings ORDER BY at DESC LIMIT ?", (limit,))
 
+    def clear_ratings(self) -> int:
+        """Удалить все оценки ответов (перед показом): сколько удалено."""
+        return self._write("DELETE FROM ratings", ())
+
     def decide_rating(self, rating_id: str, status: str, by_id: str, at: str) -> bool:
         return self._write(
             "UPDATE ratings SET status=?, decided_by=?, decided_at=? WHERE id=?", (status, by_id, at, rating_id)

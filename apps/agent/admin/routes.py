@@ -454,6 +454,17 @@ async def guests_export(request: Request, authorization: str | None = Header(def
     )
 
 
+@router.post("/ratings/clear")
+async def clear_ratings(request: Request, authorization: str | None = Header(default=None)):
+    """Удалить все оценки ответов — только администратор, с записью в журнал."""
+    staff = _sees(request, authorization, "ratings")
+    svc = request.app.state.admin.service
+    svc.need(staff, "clear_ratings")
+    gone = svc.state.clear_ratings()
+    svc.log(staff, "ratings_cleared", data={"count": gone}, count=str(gone))
+    return {"cleared": gone}
+
+
 @router.post("/ratings/{rating_id}")
 async def decide_rating(rating_id: str, body: RatingBody, request: Request, authorization: str | None = Header(default=None)):
     staff = _sees(request, authorization, "ratings")
