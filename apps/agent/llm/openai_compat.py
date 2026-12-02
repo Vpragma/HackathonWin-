@@ -77,6 +77,34 @@ def to_chat_tools(tools: list[ToolSpec]) -> list[dict[str, Any]]:
     ]
 
 
+REASON_CHARS = 160  # сколько знаков из отказа сервера уходит в журнал: хватает на «Invalid params: …»
+
+
+def server_reason(resp: httpx.Response) -> str:
+    """Что сервер модели сказал об отказе — поле `message` (или `error.message`, `detail`), иначе начало текста; одной
+    строкой и коротко. Без этого в журнале только номер ошибки, а причину не узнать (02.12 22:50: GigaChat на сайте
+    отвечал ошибкой, по журналу её было не разобрать)."""
+    try:
+        data = resp.json()
+    except ValueError:
+        data = None
+    text = ""
+    if isinstance(data, dict):
+        err = data.get("error")
+        for value in (data.get("message"), err.get("message") if isinstance(err, dict) else err, data.get("detail")):
+            if isinstance(value, str) and value.strip():
+                text = value
+                break
+    if not text:
+        text = resp.text or ""
+    return " ".join(text.split())[:REASON_CHARS]
+
+
+def with_reason(message: str, resp: httpx.Response) -> str:
+    reason = server_reason(resp)
+    return f"{message}: {reason}" if reason else message
+
+
 def parse_arguments(raw: Any) -> dict[str, Any]:
     """Аргументы вызова: по стандарту — строка с JSON, у части серверов — уже объект."""
     if raw is None or raw == "":
@@ -137,11 +165,11 @@ class OpenAICompatProvider:
         except httpx.HTTPError as exc:
             raise LLMError("LLM_UNAVAILABLE", "Нет связи с сервером модели") from exc
         if resp.status_code in (401, 403):
-            raise LLMError("LLM_NO_KEY", "Сервер модели не принял ключ")
+            raise LLMError("LLM_NO_KEY", with_reason("Сервер модели не принял ключ", resp))
         if resp.status_code == 429:
-            raise LLMError("LLM_RATE_LIMIT", "Сервер модели просит подождать")
+            raise LLMError("LLM_RATE_LIMIT", with_reason("Сервер модели просит подождать", resp))
         if resp.status_code >= 400:
-            raise LLMError("LLM_UNAVAILABLE", f"Сервер модели ответил ошибкой {resp.status_code}")
+            raise LLMError("LLM_UNAVAILABLE", with_reason(f"Сервер модели ответил ошибкой {resp.status_code}", resp))
         try:
             data = resp.json()
         except ValueError as exc:
