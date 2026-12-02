@@ -672,6 +672,13 @@ SUPER_RE = re.compile(
     r"(?:\s+(?:мо[яйеию]\w*|моей|по\s+сумме|разов\w+|одн\w+|карточн\w+|из\s+всех|наша?|за\s+[а-я]+\s+[а-я]+))*"
     r"\s+(?:(?P<out>" + _THING_OUT + r")|(?P<in>" + _THING_IN + r")|(?P<any>" + _THING_ANY + r"))"
 )
+# обратный порядок: «какой платёж был самым крупным?», «какая трата самая большая» — между ними только связка, чтобы
+# «перевод на самый большой счёт» не стал поиском операции
+SUPER_AFTER_RE = re.compile(
+    r"(?<![а-я])(?:(?P<out>" + _THING_OUT + r")|(?P<in>" + _THING_IN + r")|(?P<any>" + _THING_ANY + r"))"
+    r"\s+(?:(?:был[аио]?|были|оказал\w*|у\s+меня|мо[йяеи]|из\s+всех)\s+){0,2}"
+    r"(?P<sam>сам\w{2,3})\s+(?:(?P<big>" + _BIG + r")|(?P<small>" + _SMALL + r"))"
+)
 SUPER_VERB_RE = re.compile(
     r"(?<![а-я])(?:на\s+что|куда)\s+(?:я\s+)?(?:больше\s+всего\s+|"
     r"сам\w+\s+больш\w+\s+)?(?:потратил\w*|заплатил\w*|отдал\w*)\s+"
@@ -708,6 +715,16 @@ def superlative(text: str) -> Superlative | None:
         raw = n.group("n1") or n.group("n2")
         top = int(raw) if raw.isdigit() else _NUM.get(raw, 3)
     m = SUPER_RE.search(low)
+    after = SUPER_AFTER_RE.search(low) if m is None else None
+    if after is not None:
+        if (after.group("any") or "").startswith("сумм") or re.search(r"лимит|тариф|комисси|депозит|вклад|овердрафт|кредит", low):
+            return None
+        order = "smallest" if after.group("small") else "largest"
+        direction = "debit" if after.group("out") else "credit" if after.group("in") else None
+        thing = after.group("out") or after.group("in") or after.group("any") or ""
+        if top == 1 and after.group("sam") in ("самые", "самых") and re.search(r"(?:[ыи]|ей|ов|ий|ок)$", thing):
+            top = 3  # «платежи самые крупные» — несколько
+        return Superlative(order, direction, min(max(top, 1), 10))
     if m is None:
         if SUPER_VERB_RE.search(low):
             return Superlative("largest", "debit", top)

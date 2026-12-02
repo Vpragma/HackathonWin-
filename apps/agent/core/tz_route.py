@@ -16,7 +16,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from apps.agent import texts
-from apps.agent.core import intent, offtopic, payees, tz_more, tz_open, tz_talk
+from apps.agent.core import dialog, intent, offtopic, payees, tz_more, tz_open, tz_talk
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification
 from apps.common.agent_response import AgentResponse, Option
@@ -217,6 +217,20 @@ async def track_payee(run: Run) -> dict[str, Any]:
 def call(run: Run, name: str, **args: Any) -> ToolCall:
     clean = {k: v for k, v in args.items() if v not in (None, "")}
     return ToolCall(id=f"code_{run.turn}", name=name, arguments=clean)
+
+
+async def biggest(run: Run, top: dialog.Superlative, who: dict[str, Any]) -> ToolCall:
+    """Самый крупный (мелкий) платёж или N таких — поиск операций по сумме, как у общего пути (`orchestrator`, «самая
+    большая трата»). Назван получатель — только его платежи: по названию из справочника банка или по слову человека."""
+    name = who.get("query")
+    if who.get("counterparty_id"):
+        try:
+            book = await payees.book(run)
+        except BankError:
+            book = []
+        name = next((c.name for c in book if c.id == who["counterparty_id"]), None)
+    return call(run, "search_transactions", order=top.order, top=top.top, direction=top.direction or "debit",
+                period=run.message, query=name)  # fmt: skip
 
 
 def ask(run: Run, key: str, operation: str, options: list[Option], args: dict[str, Any], topic: str = "counterparty") -> None:
@@ -422,8 +436,12 @@ async def _pick(run: Run, low: str) -> ToolCall | bool | None:
             return call(run, "tz_payment", repeat=True, amount=amount, **who)
     if PAYMENT_RE.search(low) and not pays:
         who = await payee_args(run)
+        if (top := dialog.superlative(run.message)) is not None:
+            # «найди самый крупный платеж и покажи», «три самых крупных платежа Гамме» — платёж (или N) по сумме, а не все
+            # платежи по дате (снимок пульта 02.12 23:10: ответил списком «Ваши платежи: 25…», крупнейшего в нём не было)
+            return await biggest(run, top, who)
         if not who and not GENERIC_RE.search(low) and (EVERY_RE.search(low) or FIND_RE.search(low) or WHOM_RE.search(low)):
-            # «покажи мои платежи», «кому я платил в ноябре?», «какой платёж был самым крупным?» — все платежи клиента
+            # «покажи мои платежи», «кому я платил в ноябре?» — все платежи клиента
             return call(run, "tz_payments", mode="list", everyone=True, period=period)
         if who or FIND_RE.search(low) or LAST_RE.search(low):
             # «последний платёж альфе», «платежи гамме» — глагола нет, а просьба понятна
