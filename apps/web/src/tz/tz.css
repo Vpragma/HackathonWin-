@@ -2017,8 +2017,8 @@
 }
 .tz-nav a.tz-nav__ai svg {
   box-sizing: content-box;
-  padding: 9px;
-  margin-top: -6px; /* чуть выше соседей, но внутри тёмной панели */
+  padding: 7px;
+  margin-top: 0; /* круг 38 px целиком внутри тёмной панели; выше соседей за счёт размера */
   border-radius: 50%;
   background: linear-gradient(135deg, var(--tz-c1), var(--tz-c32));
   box-shadow: 0 6px 16px var(--tz-c19);
@@ -2027,7 +2027,7 @@
 .tz-nav a.tz-nav__ai.is-on svg {
   /* кольцо вплотную к кругу: с outline-offset между ними просвечивала тёмная полоса */
   outline: none;
-  box-shadow: 0 0 0 3px var(--tz-mint), 0 6px 16px var(--tz-c19);
+  box-shadow: 0 0 0 2px var(--tz-mint), 0 6px 16px var(--tz-c19);
 }
 .tz-nav a.tz-nav__ai span {
   color: var(--tz-c18);
