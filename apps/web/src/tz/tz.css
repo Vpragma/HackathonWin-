@@ -3280,3 +3280,23 @@ html:has(.tz-app) body {
 .tz-stats__ask { padding: 0; }
 .tz-stats__ask button { white-space: normal; }
 .tz-stats__choices .tz-pick { display: flex; align-items: center; justify-content: space-between; }
+
+/* пункты списка в ответе помощника: маркер и отступ, чтобы длинные перечисления читались */
+.tz-msg__text .tz-msg__item {
+  position: relative;
+  margin: 6px 0 0;
+  padding-left: 16px;
+}
+.tz-msg__text .tz-msg__item::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: .62em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tz-mint);
+}
+.tz-msg__text .tz-msg__item + p:not(.tz-msg__item) {
+  margin-top: 8px;
+}

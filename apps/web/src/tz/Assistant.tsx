@@ -661,6 +661,9 @@ function ReplyText({ text, message }: { text: string; message: Bot }) {
     }
     const numbered = /^№\s*(\d+)\s+от\s+\d{2}\.\d{2}\.\d{4}\s+—\s+[\d\s]+,\d{2}\s+BYN\.?$/u.exec(line);
     if (numbered && table?.rows.some((row) => row.id === numbered[1])) return null;
+    // строки-перечисления («№ … от …», «Счёт …0020: …», «На счёт …») — пунктами списка с отступом, чтобы читалось
+    if (/^(?:№\s*\d|(?:На\s+)?[Сс]ч[её]т\s+…\d{4}|•|–\s)/u.test(line))
+      return <p key={index} className="tz-msg__item">{line.replace(/^[•–]\s*/u, "")}</p>;
     return <p key={index}>{line}</p>;
   });
   return (
