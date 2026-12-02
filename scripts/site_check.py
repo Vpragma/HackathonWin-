@@ -467,7 +467,8 @@ def free_base() -> int:
 
 
 def run_local(root: Path = ROOT, strict: bool = False) -> int:
-    """Тот же сайт одним процессом здесь: без настоящей модели и бота, пароли — случайные на этот запуск."""
+    """Тот же сайт одним процессом здесь: без настоящей модели и бота; пароли и ключ данных — случайные на запуск."""
+    import base64
     import secrets
     import tempfile
 
@@ -482,6 +483,8 @@ def run_local(root: Path = ROOT, strict: bool = False) -> int:
                 "HW_PASSWORD_ADMIN": password, "HW_WEB_URL": f"http://127.0.0.1:{base + 5}",
                 "HW_PUBLIC_GUEST_LOGINS_PER_HOUR": "50", "HW_GUESTS_OPEN": "1",
                 "HW_PUBLIC_RATE_PER_MIN": "1000", "HW_GUEST_GAP_S": "0.2", "HW_GUEST_MESSAGES": "300",
+                # сервер сайта без ключа шифрования не стартует: здесь — разовый ключ на этот запуск, не сохраняется
+                "HW_DATA_KEY": base64.b64encode(secrets.token_bytes(32)).decode("ascii"),
             }
         )  # fmt: skip
         log_path = ROOT / ".cache" / "site-local.log"

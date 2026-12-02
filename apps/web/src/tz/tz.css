@@ -2915,3 +2915,21 @@ details.tz-pill[open] > ol {
   font-weight: 600;
   cursor: pointer;
 }
+
+/* плитки продуктов: название целиком, пометка «нет в прототипе» — строкой под ним (не мельче 13 px) */
+.tz-prod {
+  flex-direction: column;
+  justify-content: space-between;
+  overflow-wrap: normal;
+  hyphens: auto;
+  font-size: 15px;
+}
+.tz-stubmark {
+  font-size: 13px;
+}
+/* узкий телефон: подписи меню помещаются с воздухом */
+@media (max-width: 340px) {
+  .tz-nav a span {
+    letter-spacing: -0.02em;
+  }
+}
