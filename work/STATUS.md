@@ -2,7 +2,8 @@
 
 ## Нужно от тебя
 
-0. **HANDOFF-BRAIN.md на GitHub — можно запускать второго Claude** (`work/HANDOFF-BRAIN.md`, ветка `brain/fix`).
+0. **HANDOFF-BRAIN.md на GitHub — можно запускать второго Claude** (`work/HANDOFF-BRAIN.md`, ветка `brain/fix`;
+   отправлено 02.12 в 12:53, коммит `ee5d9d2`; раньше в этой строке было «на GitHub» до отправки — моя ошибка).
    Ключ модели на его компьютере — только в `.env`.
 
 1. **Проверьте руками на сайте** — выложено 02.12 в 10:26 (`DEPLOY=OK`, снаружи 43 из 43; https://pomoshnik-production.up.railway.app):
