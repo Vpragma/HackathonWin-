@@ -30,6 +30,7 @@ export function routeOf(w: Win): string {
 
 /** Разделы по адресу: значок и как назвать переход. */
 const SCREENS: [RegExp, string, string][] = [
+  [/^\/tz\/stats/, "statement", "Перейти в статистику"],
   [/^\/tz\/requisites\//, "share", "Перейти к реквизитам счёта"],
   [/^\/tz\/statement\//, "statement", "Перейти к выписке"],
   [/^\/tz\/accounts/, "gear", "Перейти к настройке счетов"],

@@ -53,6 +53,21 @@ def test_ext_points_are_own_and_private(tmp_path) -> None:
     assert any(r["path"].endswith("/ext/cards") and r["status"] == 200 for r in s.bank_requests())
 
 
+def test_categories_cover_every_document(tmp_path) -> None:
+    """Статистика (запись 02.12 13:55): категория у каждого документа клиента; поступление — «income»; ключи — как у «Вежи»."""
+    s = site(tmp_path)
+    head = {"Authorization": f"Bearer {s.login()['accessToken']}", "X-Request-ID": str(uuid.uuid4())}
+    rows = s.bank_http.get("/api/v1/clients/2000000020/ext/categories", headers=head).json()
+    docs = {str(d["id"]) for d in s.bank.documents[2000000020]}
+    assert {r["document_id"] for r in rows} == docs
+    keys = {r["category"] for r in rows}
+    assert keys <= {"suppliers", "rent", "taxes", "telecom", "transport", "salary", "ads", "fees", "other", "income"}
+    assert {"rent", "taxes", "income"} <= keys
+    by_id = {r["document_id"]: r for r in rows}
+    rent = next(d for d in s.bank.documents[2000000020] if "аренд" in str(d).lower())
+    assert by_id[str(rent["id"])]["category"] == "rent" and by_id[str(rent["id"])]["reason"] == "rule:rent"
+
+
 def test_loan_numbers_are_from_common_code(tmp_path) -> None:
     s = site(tmp_path)
     gw = gateway(s)

@@ -595,7 +595,7 @@ function BotMessage({ m, last, busy, onOption, onWhy, onSign, leave }: BotProps)
   const draft = m.doc ? tz.docs.find((d) => String(d.id) === m.doc?.id) : undefined;
   // фраза — первая строка; остальное либо показано окном в приложение, либо уходит в «подробнее»
   const found = m.found.map((id) => tz.docs.find((d) => d.id === id)).filter((d): d is Doc => Boolean(d));
-  const win = windowOf(m, Boolean(draft), found, tz.accounts.find((a) => a.listed)?.number);
+  const win = windowOf(m, Boolean(draft), found);
   if (win) return <BotWithWindow m={m} win={win} last={last} busy={busy} onOption={onOption} onWhy={onWhy} onSign={onSign} leave={leave} />;
   const native = Boolean(m.money || (m.doc && draft) || m.why);
   const head = m.why ? "Объяснение открыто отдельным листом." : m.money ? (lines.find((l) => l.startsWith("Всего")) ?? lines[0]) : native ? lines[0] : null;
@@ -767,7 +767,9 @@ function isoOf(ddmmyyyy: string): string {
 
 /** Действие интерфейса из ответа: какой экран показать окном, с какими параметрами и что подсветить. Без окна —
  *  вопросы не по теме, «почему», расчёты «хватит ли» и ошибки (запись 02.12 07:40, А). */
-export function windowOf(m: Bot, hasDraft: boolean, found: Doc[], account?: string): Win | null {
+const STATS_OPS = ["tz_spending", "analyze_spending", "get_spending_trends", "find_savings"];
+
+export function windowOf(m: Bot, hasDraft: boolean, found: Doc[]): Win | null {
   if (m.kind === "error" || m.kind === "refusal" || m.why) return null;
   if (m.money) return { kind: "money" };
   if (m.link) return { kind: "screen", to: m.link };
@@ -776,9 +778,10 @@ export function windowOf(m: Bot, hasDraft: boolean, found: Doc[], account?: stri
     return { kind: "draft", id: m.doc.id, from: source };
   }
   if (found.length > 0) return { kind: "docs", ids: found.map((d) => d.id) };
-  if ((m.ops ?? []).includes("tz_spending") && account) {
+  if ((m.ops ?? []).some((op) => STATS_OPS.includes(op))) {
+    // траты, категории, «больше обычного» — в статистику с тем же периодом (запись 02.12 13:55, п. 2)
     const dates = [...m.text.matchAll(/(\d{2}\.\d{2}\.\d{4})/g)].map((x) => isoOf(x[1]));
-    return { kind: "statement", account, from: dates[0], to: dates[1], all: true }; // траты — по всем счетам, как в ответе
+    return { kind: "screen", to: dates.length >= 2 ? `/tz/stats?from=${dates[0]}&to=${dates[1]}` : "/tz/stats" };
   }
   return null;
 }

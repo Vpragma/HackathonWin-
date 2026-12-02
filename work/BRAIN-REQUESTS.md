@@ -39,3 +39,11 @@
   `summary.cancel_many.ok_cleared`, `again.cleared`, `again.cleared_plain` в `texts/agent.ru.json`; `tools/ops/documents.py`,
   `core/again.py`). Тесты — `apps/agent/tests/test_tz_cancel_own.py` (8). Не переписывай это при слиянии; если меняешь
   отмену — тест должен остаться зелёным.
+- 02.12 14:45 · **статистика** (запись человека 13:55, п. 2). Готово у `solo`: экран `/tz/stats?from=&to=&cat=`, операция
+  `tz_open` умеет раздел `screen="stats"`, кнопка «Перейти в статистику» под ответами `tz_spending`, `analyze_spending`,
+  `get_spending_trends`, `find_savings` (интерфейс сам берёт период из дат в тексте). Категории документов — своя точка
+  банка `GET /api/v1/clients/{id}/ext/categories` (ключи как у «Вежи»: suppliers, rent, taxes, telecom, transport, …,
+  income). Нужно от мозга: (1) «Покажи статистику», «открой статистику» → `tz_open(screen="stats")` (правило в
+  `core/tz_open.py`); (2) «на что больше всего трачу», «траты по категориям за ноябрь» — ответ по категориям банка, а не
+  «категорий в данных банка нет, разбил по получателям»: переходник может ставить `Transaction.category` из этой точки —
+  скажи, и `solo` включит, или включи сам в `gateway/bank_tz.py` (`list_transactions`), проверив 23 строки.

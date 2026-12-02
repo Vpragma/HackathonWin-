@@ -85,6 +85,7 @@ export function Info() {
     [
       "Управление",
       [
+        ["Статистика", "statement", "/tz/stats"],
         ["Профиль организации", "person", "/tz/profile"],
         ["Журнал действий", "book", "/tz/actions"],
         ["Как защищены данные", "shield", "/tz/privacy"],

@@ -24,7 +24,7 @@ from fastapi.responses import JSONResponse
 
 from apps.mockbank_tz.store import ApiError, TzBank
 
-WHAT = ("card-operations", "cards", "loans", "card-products", "tariff-plans", "deposit-offers", "deposits",
+WHAT = ("categories", "card-operations", "cards", "loans", "card-products", "tariff-plans", "deposit-offers", "deposits",
         "credit-offers", "fx-rates", "tariffs", "invoices", "obligations")  # fmt: skip
 
 # Покупки по бизнес-карте за месяц: (день, сумма, продавец, MCC). Сумма слегка гуляет от месяца к месяцу.
@@ -97,6 +97,36 @@ def _directory_of(bank: TzBank, cid: int) -> list[dict[str, Any]]:
     return list(seen.values())
 
 
+# Категории документов (запись человека 02.12 13:55, п. 1): у API организаторов их нет — размечает своё дополнение по
+# получателю и назначению. Ключи — те же, что у «Вежи» (apps/web/src/format/category.ts): экран и помощник читают одно.
+CATEGORY_RULES: tuple[tuple[str, str, str], ...] = (
+    ("taxes", "tax", r"имнс|налог"),
+    ("taxes", "fszn", r"фсзн|взнос"),
+    ("rent", "rent", r"аренд"),
+    ("salary", "salary", r"зарплат|заработн"),
+    ("ads", "ads", r"реклам"),
+    ("telecom", "telecom", r"связ[ьи]|интернет|телефон"),
+    ("transport", "transport", r"доставк|перевозк|транспорт|топлив"),
+    ("fees", "fee", r"комисси"),
+    ("suppliers", "supplier", r"оборудован|товар|материал|упаковк|картон|расходник|сыр[ьб]|поставк|монтаж|ремонт|услуг|консультац|работ"),
+)
+
+
+def category_of(payee: str, purpose: str) -> tuple[str, str]:
+    """Категория платежа и правило, по которому она поставлена: «rule:rent». Ничего не подошло — «other»."""
+    import re as _re
+
+    low = f"{payee} {purpose}".lower().replace("ё", "е")
+    for key, rule, rx in CATEGORY_RULES:
+        if _re.search(rx, low):
+            return key, f"rule:{rule}"
+    return "other", "rule:other"
+
+
+def _attr(doc: dict[str, Any], name: str) -> str:
+    return next((str(a.get("value") or "") for a in doc.get("attributes") or [] if a.get("enumName") == name), "")
+
+
 def _card_blocked(done: list[dict[str, Any]], card_id: str) -> bool:
     """Последнее подписанное действие с картой: блокировка — заблокирована, разблокировка — снова действует."""
     acts = [d["details"].get("action") for d in done if d["type"] == "card_action" and d["details"].get("card_id") == card_id]
@@ -113,6 +143,16 @@ def build(bank: TzBank, cid: int, what: str) -> Any:
     tail = f"{_seed(cid) % 9000 + 1000}"
     if what == "card-products":
         return CARD_PRODUCTS
+    if what == "categories":
+        # поступление — документ, где получатель — счёт клиента (так в своём наборе данных); остальное — по правилам
+        out = []
+        for doc in bank.documents.get(cid, []):
+            if _attr(doc, "COMMON_COLUMNS_CONTRAGENT_ACCOUNT") in accounts:
+                key, why = "income", "rule:incoming"
+            else:
+                key, why = category_of(_attr(doc, "COMMON_COLUMNS_CONTRAGENT"), _attr(doc, "PAYMENT_PURPOSE"))
+            out.append({"document_id": str(doc.get("id")), "category": key, "reason": why})
+        return out
     done = [d for d in state(bank)["docs"].values() if d["client_id"] == cid and d["status"] == "ACCEPTED"]
     if what == "tariff-plans":
         changed = [d["details"].get("plan_id") for d in done if d["type"] == "request" and d["details"].get("kind") == "tariff_change"]

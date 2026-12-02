@@ -23,7 +23,7 @@ from apps.common.operations import RiskClass
 
 NAME = "tz_open"
 ISO = "ISO 20022"
-Screen = Literal["requisites", "statement", "accounts", "profile", "actions", "bank", "bankday", "privacy", "rejected", "drafts", "iso", "delete"]
+Screen = Literal["requisites", "statement", "accounts", "profile", "actions", "bank", "bankday", "privacy", "rejected", "drafts", "iso", "delete", "stats"]
 
 
 class OpenInput(OpInput):
@@ -66,7 +66,7 @@ async def tz_open(ctx: OpContext, args: OpenInput) -> OpResult:
         link = {
             "accounts": "/tz/accounts", "profile": "/tz/profile", "actions": "/tz/actions", "bank": "/tz/bank",
             "bankday": "/tz/bank-day", "privacy": "/tz/privacy", "rejected": "/tz/documents?tab=rejected",
-            "drafts": "/tz/documents?tab=drafts",
+            "drafts": "/tz/documents?tab=drafts", "stats": "/tz/stats",
         }[screen]  # fmt: skip
         line = T(f"open.{args.screen}_any" if args.screen in ("iso", "delete") else f"open.{args.screen}", format=ISO)
     result.summary_lines = [line]

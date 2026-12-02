@@ -113,7 +113,8 @@ def test_no_means_nothing_is_sent(site):
     assert no["kind"] == "clarification" and text(no).startswith(f"Не отправляю. Черновик № {card['document_number']}")
     assert [o["label"] for o in no["options"]] == ["Оставить черновик", "Удалить черновик"]
     gone = site.chat("", session_id=r["session_id"], option_id="o2")
-    assert "отменён" in text(gone)
+    # отмены в API нет: честно «очищен», пустая запись осталась (запись человека 02.12 13:35)
+    assert "очищен" in text(gone) and "отменён" not in text(gone)
     doc = next(d for d in site.bank.documents[MAIN] if str(d["id"]) == card["document_id"])
     assert doc["status"]["name"] == "Черновик"  # реквизиты очищены: подписать нечего
     assert site.request_code(card["document_id"], card["fingerprint"]).status_code != 200

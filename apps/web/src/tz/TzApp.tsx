@@ -12,6 +12,7 @@ import { backToWindow } from "./motion";
 import { Privacy } from "./Privacy";
 import { CreateList, PaymentForm } from "./Create";
 import { DocumentCard, Documents } from "./Documents";
+import { Stats } from "./Stats";
 import { AccountSettings, Home, Requisites, Statement } from "./Home";
 import { About, ActionLog, BankDay, BankRequisites, Info, Products, Profile } from "./More";
 import { Dialog, Empty, Icon, Page } from "./ui";
@@ -422,6 +423,7 @@ export default function TzApp() {
             <Route path="statement/:account" element={<Guard><Statement /></Guard>} />
             <Route path="accounts" element={<Guard><AccountSettings /></Guard>} />
             <Route path="documents" element={<Shell><Documents /></Shell>} />
+            <Route path="stats" element={<Guard><Stats /></Guard>} />
             <Route path="documents/:id" element={<Guard><DocumentCard /></Guard>} />
             <Route path="create" element={<Shell><CreateList /></Shell>} />
             <Route path="create/payment" element={<Guard><PaymentForm /></Guard>} />

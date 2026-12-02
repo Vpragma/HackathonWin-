@@ -93,7 +93,7 @@ test("ответ текстом и «Перейти в …»: деньги, до
   await shot(page, "after-06-draft.png");
 
   await say(page, "Сколько я потратил с августа");
-  await expect(lastBot(page).getByRole("button", { name: "Перейти к выписке" })).toBeVisible();
+  await expect(lastBot(page).getByRole("button", { name: "Перейти в статистику" })).toBeVisible(); // траты — в статистику (запись 13:55)
   await shot(page, "after-07-statement.png");
 
   // управление банком (запись 07:40, Б): переход в раздел по адресу

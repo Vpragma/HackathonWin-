@@ -3110,3 +3110,114 @@ html:has(.tz-app) body {
   margin-left: 0;
   margin-right: 0;
 }
+
+/* Статистика (Stats.tsx, запись 02.12 13:55): только работа — вид нарисует ChatGPT (work/DESIGN-HANDOFF.md) */
+.tz-top__btn--text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  padding: 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.tz-stats {
+  display: grid;
+  gap: 12px;
+  padding-bottom: 24px;
+}
+.tz-stats h2 {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+.tz-stats h3 {
+  margin: 12px 0 6px;
+  font-size: 15px;
+}
+.tz-stats__preset {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tz-stats__sum p {
+  margin: 4px 0;
+}
+.tz-stats__cat {
+  border-top: 1px solid var(--tz-line);
+}
+.tz-stats__cat.is-picked {
+  box-shadow: 0 0 0 2px var(--tz-teal);
+  border-radius: 12px;
+}
+.tz-stats__row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 4px 14px;
+  text-align: left;
+  color: var(--tz-ink);
+}
+.tz-stats__row small {
+  grid-column: 1 / -1;
+  color: var(--tz-muted);
+}
+.tz-stats__bar {
+  position: absolute;
+  left: 4px;
+  bottom: 6px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--tz-teal);
+}
+.tz-stats__ops {
+  display: grid;
+  gap: 6px;
+  padding: 4px 0 12px;
+}
+.tz-stats__months {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  align-items: end;
+}
+.tz-stats__month {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 4px 0;
+  color: var(--tz-muted);
+}
+.tz-stats__month.is-on {
+  color: var(--tz-ink);
+  font-weight: 600;
+}
+.tz-stats__col {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 120px;
+}
+.tz-stats__col i {
+  display: block;
+  width: 10px;
+  min-height: 2px;
+  border-radius: 3px 3px 0 0;
+}
+.tz-stats__out {
+  background: var(--tz-teal);
+}
+.tz-stats__in {
+  background: var(--tz-line);
+}
+.tz-stats__usual {
+  margin: 0;
+  padding-left: 18px;
+}
+.tz-stats__usual li[data-dir="up"] {
+  color: var(--tz-red);
+}
