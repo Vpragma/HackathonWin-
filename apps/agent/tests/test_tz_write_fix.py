@@ -263,3 +263,29 @@ def test_past_tax_payments_come_from_history(tmp_path) -> None:
         summary = reply["summary"].replace(chr(160), " ")
         assert "645,00" in summary and "215,00" in summary and "28.11.2026" in summary, summary
         assert _docs(site) == before
+
+
+def test_recurring_forecast_uses_monthly_payments(tmp_path) -> None:
+    site = TzSite(tmp_path, HW_TZ_DATA_DIR="work/tz/data-v2")
+    with site.http:
+        before = _docs(site)
+        reply = site.chat("Прикинь, хватит ли денег до конца месяца; объясни, что посчитал повторяющимся.")
+        summary = reply["summary"].replace(chr(160), " ")
+        assert "1 995,00" in summary and "42 785,55" in summary and "три месяца" in summary, summary
+        assert _docs(site) == before
+
+
+def test_history_shortcut_does_not_drop_second_recipient_or_superlative(monkeypatch) -> None:
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from apps.agent.core import tz_route
+
+    lookup = AsyncMock(return_value=[])
+    monkeypatch.setattr(tz_route.payees, "book", lookup)
+    monkeypatch.setattr(tz_route.payees, "mentions", lambda *_: [])
+    monkeypatch.setattr(tz_route.payees, "distinct", lambda _: [SimpleNamespace(id="a"), SimpleNamespace(id="b")])
+    for text in ("Покажи платежи Альфе и Бете", "Покажи платежи Бете, только самый крупный"):
+        run = SimpleNamespace(message=text, turn=1)
+        assert asyncio.run(tz_route._requested_history(run, tz_route.low_of(text))) is None

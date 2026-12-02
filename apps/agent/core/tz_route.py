@@ -52,7 +52,7 @@ CREATE_RE = re.compile(A + r"(?:созда\w+|подготов\w+|сделай\w
 # слово, после которого человек называет получателя: «платежи омеге», «заплати омеге», «повтори омеге»
 BEFORE_NAME_RE = re.compile(r"плат[её]ж\w*|оплат\w*|(?:за|о)?плати\w*|повтор\w*|перевед\w*|перев[её]л\w*|переводил\w*|перечисл\w*|отправ\w*|ушло|операци\w*|продублир\w*|рассчита\w*|закин\w*|кинь|скинь|перекин\w*")
 AFTER_PREP_RE = re.compile(r"(?<![а-яё])(?:для|с|со)\s+([а-яё][а-яё-]{2,})")
-REGULAR_RE = re.compile(A + r"(?:регулярн\w*|постоянн\w*|ежемесячн\w*|обязательн\w*)")
+REGULAR_RE = re.compile(A + r"(?:регулярн\w*|повторяющ\w*|постоянн\w*|ежемесячн\w*|обязательн\w*)")
 PURPOSE_RE = re.compile(r"(?<![а-яё])(за\s+[а-яё].{2,120})$")
 LEGAL_FORMS = frozenset("ооо оао зао одо ип уп чуп чтуп куп руп ао пао".split())
 WHOM_RE = re.compile(A + r"кому" + Z)
@@ -168,13 +168,15 @@ def said_name(message: str) -> str | None:
     return None
 
 
-async def payee_args(run: Run) -> dict[str, Any]:
+async def payee_args(run: Run, *, single: bool = False) -> dict[str, Any]:
     """Кто назван в реплике: один контрагент из данных банка — его номер; иначе — слово человека."""
     try:
         book = await payees.book(run)
     except BankError:
         book = []
     found = payees.distinct(payees.mentions(run.message, book))
+    if single and len(found) > 1:
+        return {}
     if len(found) == 1:
         return {"counterparty_id": found[0].id}
     # имя стоит где угодно: «Альфе 300 за доставку заплати», «контрагенту ООО Бета»
@@ -271,12 +273,12 @@ LIST_REQUEST_RE = re.compile(
 
 
 async def _requested_history(run: Run, raw: str) -> ToolCall | None:
-    if not LIST_REQUEST_RE.match(raw) or re.search(r"\b(?:и|затем|потом)\s+(?:создай|подготовь|отправь|покажи|найди|сделай|заплати)\b", raw):
+    if not LIST_REQUEST_RE.match(raw) or dialog.superlative(raw) or re.search(r"\b(?:и|затем|потом)\s+(?:создай|подготовь|отправь|покажи|найди|сделай|заплати)\b", raw):
         return None
     # Список контрагента по истории. Другие статусы, счета и составные условия разбирает общий маршрут.
     if re.search(r"\b(?:счет\w*|отклон\w*|подпис\w*|отказ\w*|почему|черновик\w*|сколько|сравни)\b|\d", raw):
         return None
-    who = await payee_args(run)
+    who = await payee_args(run, single=True)
     if not who:
         return None
     return call(run, "tz_payments", **who, period=period_words(raw), mode="latest" if LAST_RE.search(raw) else "list")
@@ -294,6 +296,9 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] 
         return call(run, "tz_payments", query="ИМНС", mode="list", **dates)
     if orch.settings.tz_route and (history := await _requested_history(run, raw)) is not None:
         return history
+    if re.match(r"(?:подскажи,?\s+)?как\s+(?:(?:правильно|лучше|грамотно)\s+)?(?:написать|указать|сформулировать|заполнить)\s+назначение\s+платежа\b", raw):
+        tz_talk.simple(run, T("purpose_help"), offer=False)
+        return True
     if re.search(r"\bкак\s+(?:правильно\s+)?(?:оформ(?:ить|ляют)|заполн(?:ить|яют)|состав(?:ить|ляют))\s+(?:плат[её]ж(?:к\w*|ное\s+поручение)?)\b",
                  low_of(run.raw_message or run.message)):
         tz_talk.simple(run, T("payment_instructions"), offer=False)

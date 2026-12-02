@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import calendar
+import re
 from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
@@ -586,8 +587,10 @@ async def _track(ctx: OpContext, args: PaymentsInput) -> OpResult:
         if twin is not None:
             # платёж идёт на счёт, который банк получателя уже отклонил как закрытый (С9): сказать до того, как отклонят снова
             ctx.facts.text(T("label.document"), twin.number, step=step, event=ev)
+            code = re.search(r"\b[A-Z]{2}\d{2}\b", str(twin.details.get("bank_note") or ""))
+            reason = f"{code[0]}, " if code else ""
             lines.append(T("track.closed_account", number=d.number, acc=payee_tail(d.payee.iban), rejected=twin.number,
-                           date=format_date(twin.created_at.date())))  # fmt: skip
+                           date=format_date(twin.created_at.date()), reason=reason))  # fmt: skip
     if len(picked) > MAX_TRACK:
         lines.append(T("track.more", count=str(len(picked) - MAX_TRACK)))
     lines.append(T("track.source"))

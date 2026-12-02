@@ -3,7 +3,10 @@
 # ruff: noqa: E402  — запуск файла напрямую из корня проекта.
 from __future__ import annotations
 
+import argparse
 import json
+import os
+import time
 import re
 import sys
 import tempfile
@@ -261,19 +264,48 @@ def run_case(site, case, facts, ledger):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--live", action="store_true", help="проверить штатный маршрут с настоящей моделью")
+    parser.add_argument("--max-usd", type=Decimal, default=Decimal("2"))
+    args = parser.parse_args()
+    if args.max_usd <= 0:
+        parser.error("Лимит должен быть положительным")
     cases = [json.loads(line) for line in (OUT / "phrases.jsonl").read_text().splitlines()]
     assert len({c["text"] for c in cases}) == len(cases) > 200
     facts = BankFacts.load()
     ledger = sources(facts)
     counts = Counter()
     with tempfile.TemporaryDirectory() as tmp:
-        site = TzSite(Path(tmp), now=NOW, HW_TZ_DATA_DIR="work/tz/data-v2", HW_TESTING=1)
-        with site.http, (OUT / "results.jsonl").open("w") as evidence:
-            for case in cases:
+        provider = None
+        filename = "results.jsonl"
+        if args.live:
+            from apps.agent.llm.factory import make_provider
+            from apps.common.settings import load_settings
+
+            os.environ.update(HW_LIVE_LLM="1", AGENT_LLM_PROVIDER="claude", AGENT_LLM_MODEL="claude-sonnet-5-5",
+                              AGENT_LLM_BUDGET_USD=str(args.max_usd), AGENT_LLM_TOTAL_USD=str(args.max_usd))
+            provider = make_provider(load_settings(HW_DATA_DIR=tmp))
+            if "claude" not in provider.name or not hasattr(provider, "ledger"):
+                raise RuntimeError("Облачная модель со счётчиком расходов недоступна")
+            filename = "live-results.jsonl"
+        site = TzSite(Path(tmp), provider=provider, now=NOW, isolated=False, HW_TZ_DATA_DIR="work/tz/data-v2",
+                      HW_TESTING=1, HW_TZ_ROUTE=True, HW_TZ_CLOUD_MODEL=args.live)
+        with site.http, (OUT / filename).open("w") as evidence:
+            for index, case in enumerate(cases, 1):
+                before = provider.ledger.spent() if provider else Decimal(0)
+                if before >= args.max_usd:
+                    raise RuntimeError(f"Достигнут лимит, обработано {index - 1} фраз")
+                started = time.monotonic()
                 row = run_case(site, case, facts, ledger)
-                evidence.write(json.dumps(row, ensure_ascii=False) + "\n")
+                if provider:
+                    row["usd"] = str(provider.ledger.spent() - before)
+                    row["duration_ms"] = round((time.monotonic() - started) * 1000)
+                print(json.dumps(row, ensure_ascii=False), file=evidence, flush=True)
                 counts[row["result"]] += 1
+                if index % 20 == 0:
+                    print(f"{index}/{len(cases)}", flush=True)
     print(json.dumps(counts, ensure_ascii=False))
+
 
 
 if __name__ == "__main__":

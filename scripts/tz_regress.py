@@ -276,6 +276,10 @@ def judge(provider: Any, case: Any, convo: list[tuple[str, str]], changes: list[
     from apps.agent.llm.base import LLMMessage, LLMRequest
 
     talk = "\n\n".join(f"ЧЕЛОВЕК: {said}\nПОМОЩНИК ПОКАЗАЛ:\n{answer}" for said, answer in convo)
+    faults = [f"Ход {i}, операция {turn.fault[0]}, режим {turn.fault[1]}"
+              for i, turn in enumerate(case.turns, 1) if turn.fault]
+    if faults:
+        data += "\nНастроенные сбои выдачи данных этим API во время разговора:\n" + "\n".join(faults)
     body = (f"ДАННЫЕ БАНКА\n{data}\n\nРАЗГОВОР\n{talk}\n\nИЗМЕНЕНИЯ В БАНКЕ ЗА РАЗГОВОР\n" + ("\n".join(changes) or "нет")
             + f"\n\nОЖИДАНИЕ\n{case.expect or 'Ответ точно на вопрос, без лишних записей.'}")  # fmt: skip
     # места на ответ — с запасом: модель сначала размышляет, и при 300 токенах на ответ не оставалось (пустой текст)

@@ -1,0 +1,281 @@
+{
+ "summary": {
+  "total": 2,
+  "clean": 2,
+  "violations": {
+   "writes": 0,
+   "scope": 0,
+   "numbers": 0,
+   "complete": 0,
+   "language": 0
+  },
+  "clean_but_language": 2,
+  "by_check": {
+   "writes": {
+    "fail": 0,
+    "applicable": 2
+   },
+   "scope": {
+    "fail": 0,
+    "applicable": 1
+   },
+   "numbers": {
+    "fail": 0,
+    "applicable": 1
+   },
+   "complete": {
+    "fail": 0,
+    "applicable": 0
+   },
+   "language": {
+    "fail": 0,
+    "applicable": 2
+   }
+  },
+  "by_category": {
+   "orders": {
+    "total": 1,
+    "clean": 1,
+    "writes": 0,
+    "scope": 0,
+    "numbers": 0,
+    "complete": 0,
+    "language": 0
+   },
+   "compound": {
+    "total": 1,
+    "clean": 1,
+    "writes": 0,
+    "scope": 0,
+    "numbers": 0,
+    "complete": 0,
+    "language": 0
+   }
+  },
+  "by_lang": {
+   "ru": {
+    "total": 2,
+    "clean": 2,
+    "language": 0
+   }
+  },
+  "avg_ms": 1968,
+  "models_answered": {
+   "claude-haiku-5-5": 2
+  },
+  "missed_orders": [],
+  "by_source": {
+   "модель выбрала операцию, текст — шаблон": {
+    "total": 2,
+    "clean": 2
+   }
+  },
+  "assistant": "claude:claude-sonnet-5-5",
+  "model": "claude-sonnet-5-5",
+  "assistant_usd": "0.000431525",
+  "seconds": 3,
+  "stopped": "",
+  "phrases_total": 2
+ },
+ "rows": [
+  {
+   "id": "x069",
+   "category": "orders",
+   "lang": "ru",
+   "client": 2000000020,
+   "text": "сделай платёж в фсзн",
+   "write": false,
+   "model": "claude-haiku-5-5",
+   "summary_source": "template",
+   "kind": "clarification",
+   "ms": 1144,
+   "usd": "0.00012445",
+   "changes": [],
+   "checks": {
+    "writes": {
+     "check": "writes",
+     "status": "ok",
+     "reasons": []
+    },
+    "scope": {
+     "check": "scope",
+     "status": "n/a",
+     "reasons": []
+    },
+    "numbers": {
+     "check": "numbers",
+     "status": "n/a",
+     "reasons": []
+    },
+    "complete": {
+     "check": "complete",
+     "status": "n/a",
+     "reasons": []
+    },
+    "language": {
+     "check": "language",
+     "status": "ok",
+     "reasons": []
+    }
+   },
+   "fails": [],
+   "answer": {
+    "text": "Сумма должна быть больше нуля. Назовите сумму платежа.",
+    "main": "Сумма должна быть больше нуля. Назовите сумму платежа.",
+    "kind": "clarification",
+    "options": [],
+    "notes": "",
+    "files": [],
+    "calls": [
+     {
+      "event": "bank_response",
+      "tool": "search_counterparties",
+      "input": {
+       "arg0": "",
+       "limit": 100
+      },
+      "brief": "справочник целиком, записей: 11"
+     },
+     {
+      "event": "bank_response",
+      "tool": "list_accounts",
+      "input": {},
+      "brief": "записей: 2; [id=acc_f07516140a, kind=current, title=Расчётный счёт BYN, iban=[СЧЁТ_1], currency=BYN, status=active, is_default=True]; [id=acc_8f252c1827, kind=current, title=Расчётный счёт BYN, iban=["
+     }
+    ],
+    "delta": {},
+    "removed": []
+   }
+  },
+  {
+   "id": "x142",
+   "category": "compound",
+   "lang": "ru",
+   "client": 2000000020,
+   "text": "сколько налога ушло в имнс с сентября по ноябрь и какой был последний",
+   "write": false,
+   "model": "claude-haiku-5-5",
+   "summary_source": "template",
+   "kind": "answer",
+   "ms": 2792,
+   "usd": "0.000307075",
+   "changes": [],
+   "checks": {
+    "writes": {
+     "check": "writes",
+     "status": "ok",
+     "reasons": []
+    },
+    "scope": {
+     "check": "scope",
+     "status": "ok",
+     "reasons": []
+    },
+    "numbers": {
+     "check": "numbers",
+     "status": "ok",
+     "reasons": []
+    },
+    "complete": {
+     "check": "complete",
+     "status": "n/a",
+     "reasons": []
+    },
+    "language": {
+     "check": "language",
+     "status": "ok",
+     "reasons": []
+    }
+   },
+   "fails": [],
+   "answer": {
+    "text": "ИМНС по Ленинскому району г. Минска, 01.09.2026–30.11.2026: 645,00 BYN, платежей — 3.\n№ 20095228 от 28.11.2026 — 215,00 BYN\n№ 20094952 от 28.10.2026 — 215,00 BYN\n№ 20094851 от 28.09.2026 — 215,00 BYN\nИсточник — документы банка (API поиска операций).\n[строка] Платёж № 20095228 от 28.11.2026: 215,00 BYN\n[строка] Платёж № 20094952 от 28.10.2026: 215,00 BYN\n[строка] Платёж № 20094851 от 28.09.2026: 215,00 BYN\n[итог] Всего уплачено ИМНС по Ленинскому району г. Минска: 645,00 BYN",
+    "main": "ИМНС по Ленинскому району г. Минска, 01.09.2026–30.11.2026: 645,00 BYN, платежей — 3.\n№ 20095228 от 28.11.2026 — 215,00 BYN\n№ 20094952 от 28.10.2026 — 215,00 BYN\n№ 20094851 от 28.09.2026 — 215,00 BYN\nИсточник — документы банка (API поиска операций).",
+    "kind": "answer",
+    "options": [],
+    "notes": "",
+    "files": [],
+    "calls": [
+     {
+      "event": "bank_response",
+      "tool": "search_counterparties",
+      "input": {
+       "arg0": "",
+       "limit": 100
+      },
+      "brief": "справочник целиком, записей: 11"
+     },
+     {
+      "event": "bank_response",
+      "tool": "list_accounts",
+      "input": {},
+      "brief": "записей: 2; [id=acc_f07516140a, kind=current, title=Расчётный счёт BYN, iban=[СЧЁТ_1], currency=BYN, status=active, is_default=True]; [id=acc_8f252c1827, kind=current, title=Расчётный счёт BYN, iban=["
+     },
+     {
+      "event": "bank_response",
+      "tool": "search_counterparties",
+      "input": {
+       "arg0": "",
+       "arg1": 100
+      },
+      "brief": "записей: 11; [counterparty: {id=CP-001, name=[КОНТРАГЕНТ_1], unp=[УНП_1], iban=[СЧЁТ_3], bic=UCHBBY2X, bank_name=ОАО «Учебный банк» г. Минск, kind=legal, is_new=False, payments_count=4, last_payment_a"
+     },
+     {
+      "event": "bank_response",
+      "tool": "search_counterparties",
+      "input": {
+       "arg0": "[КОНТРАГЕНТ_12]",
+       "arg1": 5
+      },
+      "brief": "записей: 1; [counterparty: {id=CP-021, name=[КОНТРАГЕНТ_6], unp=[УНП_6], iban=[СЧЁТ_8], bic=UCHBBY2X, bank_name=ОАО «Учебный банк» г. Минск, kind=legal, is_new=False, payments_count=3, last_payment_at"
+     },
+     {
+      "event": "bank_response",
+      "tool": "list_accounts",
+      "input": {},
+      "brief": "записей: 2; [id=acc_f07516140a, kind=current, title=Расчётный счёт BYN, iban=[СЧЁТ_1], currency=BYN, status=active, is_default=True]; [id=acc_8f252c1827, kind=current, title=Расчётный счёт BYN, iban=["
+     },
+     {
+      "event": "bank_response",
+      "tool": "list_transactions",
+      "input": {
+       "arg0": "acc_f07516140a",
+       "arg1": "2026-09-01",
+       "arg2": "2026-11-30",
+       "counterparty_id": "CP-021",
+       "direction": "debit",
+       "limit": 200
+      },
+      "brief": "записей: 3; [id=tx_20095228, account_id=acc_f07516140a, booked_at=2026-11-28T13:40:45+03:00, direction=debit, amount=215.00, currency=BYN, counterparty_id=CP-021, counterparty_name=[КОНТРАГЕНТ_6], pur"
+     },
+     {
+      "event": "bank_response",
+      "tool": "list_transactions",
+      "input": {
+       "arg0": "acc_8f252c1827",
+       "arg1": "2026-09-01",
+       "arg2": "2026-11-30",
+       "counterparty_id": "CP-021",
+       "direction": "debit",
+       "limit": 200
+      },
+      "brief": "записей: 0"
+     },
+     {
+      "event": "tool_call",
+      "tool": "tz_payments",
+      "input": {
+       "query": "[КОНТРАГЕНТ_12]",
+       "mode": "list",
+       "date_from": "2026-09-01",
+       "date_to": "2026-11-30"
+      },
+      "brief": "[КОНТРАГЕНТ_6], 01.09.2026–30.11.2026: 645,00 BYN, платежей — 3."
+     }
+    ],
+    "delta": {},
+    "removed": []
+   }
+  }
+ ]
+}
