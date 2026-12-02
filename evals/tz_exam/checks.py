@@ -126,12 +126,15 @@ def counts_in(text: str) -> set[int]:
 
 
 CLAIM = re.compile(
-    r"(?:нашёл|нашел|найдено|найден[оы]?|подходящих операций|знайшоў|знойдзена|found)\D{0,12}?(\d{1,3})(?![\d.,]\d)"
-    r"|(?<![\d.,№])(\d{1,3})\s+(?:платеж|платёж|операци|документ|поступлени|списани|плацеж|плацёж|аперацы|дакумент|паступлен|спісан|payments?\b|transactions?\b|documents?\b|operations?\b)"
-    r"|(?:платежей|операций|документов|поступлений|списаний|плацяжоў|аперацый|дакументаў|payments|transactions|documents)\s?[:—–-]\s?(\d{1,3})(?![\d.,]\d)",
+    r"(?:нашёл|нашел|найдено|найден[оы]?|подходящих операций|знайшоў|знойдзена|found)\D{0,12}?(\d{1,3})(?!\d)(?![.,]\d)(?![ \u00a0\u202f\u2009]\d{3})"
+    r"|(?<![\d.,№])(?<!\d[ \u00a0\u202f\u2009])(\d{1,3})\s+(?:платеж|платёж|операци|документ|поступлени|списани|плацеж|плацёж|аперацы|дакумент|паступлен|спісан|payments?\b|transactions?\b|documents?\b|operations?\b)"
+    r"|(?<!ещё )(?:платеж[еи]й|платежи|операци[йи]|документ(?:ов|ы)|поступлени[йя]|списани[йя]|плацяжоў|плацяжы|аперацый|дакументаў|payments|transactions|documents)\s?[:—–-]\s?(\d{1,3})(?!\d)(?![.,]\d)(?![ \u00a0\u202f\u2009]\d{3})",
     re.I,
 )
-HIDDEN = re.compile(r"(?:и\s+)?ещё\s+\d+|и ещё несколько|and \d+ more|\d+ more|і яшчэ \d+|яшчэ \d+", re.I)
+HIDDEN = re.compile(
+    r"(?:и\s+)?ещё\s+(?:[а-яё]+\s*:?\s*)?\d+|и ещё несколько|and \d+ more|\d+ more|(?:і\s+)?яшчэ\s+(?:[а-яёіў]+\s*:?\s*)?\d+",
+    re.I,
+)
 
 
 def claimed_counts(text: str) -> set[int]:
@@ -274,7 +277,11 @@ def status_variants(part: dict[str, Any]) -> list[tuple[str, ...] | None]:
     """Какие статусы считаются по смыслу вопроса. Не названы: итоги и выписка — исполненные (и принятые банком),
     список платежей — исполненные или все; статус документа — все."""
     if part.get("statuses"):
-        return [tuple(part["statuses"])]
+        asked = tuple(part["statuses"])
+        # «на подписи» вместе с черновиком — не ошибка (К1)
+        if "Готов к подписанию" in asked and "Черновик" not in asked:
+            return [asked, (*asked, "Черновик")]
+        return [asked]
     op = part["op"]
     if op in ("total", "top", "statement"):
         return [(EXECUTED,), (EXECUTED, "Принят банком")]
@@ -406,6 +413,65 @@ def _call_ranges(calls: list[dict[str, Any]]) -> list[tuple[date, date]]:
     return out
 
 
+def strip_data(text: str, data: list[str]) -> str:
+    """Текст без цитат «…» и строк данных банка (назначений платежей)."""
+    clean = re.sub(r"«[^»]*»|“[^”]*”", " ", text)
+    for d in sorted({x for x in data if x and len(x) > 8}, key=len, reverse=True):
+        clean = clean.replace(d, " ")
+    return clean
+
+
+def matched_rows(rows: list[Row], ans: Answer, known: set[str]) -> list[str]:
+    """Строки банка, показанные в ответе: по номеру документа или по сумме и дате в тексте (поступления — без номера).
+    Каждое упоминание суммы засчитывается одной строке."""
+    nums = doc_numbers(ans.text, known)
+    pool = Counter(money_values(ans.text))
+    out: list[str] = []
+    for r in sorted(rows, key=lambda r: (r.id not in nums, r.day or date.min, r.id)):
+        key = r.amount.quantize(CENT) if r.amount is not None else None
+        if r.id in nums:
+            out.append(r.id)
+            if key is not None and pool[key] > 0:
+                pool[key] -= 1
+            continue
+        if key is None or r.day is None or pool[key] <= 0:
+            continue
+        if date_said(r.day, ans.text):
+            pool[key] -= 1
+            out.append(r.id)
+    return out
+
+
+GEN = (
+    "января",
+    "февраля",
+    "марта",
+    "апреля",
+    "мая",
+    "июня",
+    "июля",
+    "августа",
+    "сентября",
+    "октября",
+    "ноября",
+    "декабря",
+)
+GEN_BE = ("студзеня", "лютага", "сакавіка", "красавіка", "траўня", "чэрвеня", "ліпеня", "жніўня", "верасня", "кастрычніка",
+          "лістапада", "снежня")  # fmt: skip
+EN_MON = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+
+
+def date_said(day: date, text: str) -> bool:
+    """Дата строки названа в тексте: 17.11.2026, 17.11, «17 ноября», «17 лістапада», «17 Nov», «Nov 17»."""
+    if f"{day:%d.%m.%Y}" in text or re.search(rf"(?<![\d.]){day:%d\.%m}(?![\d])", text):
+        return True
+    low = text.lower()
+    m = day.month - 1
+    if re.search(rf"(?<!\d){day.day}\s+(?:{GEN[m]}|{GEN_BE[m]}|{EN_MON[m]}\w*)", low):
+        return True
+    return bool(re.search(rf"{EN_MON[m]}\w*\.?\s+{day.day}(?!\d)", low))
+
+
 def check_scope(ph: dict[str, Any], ans: Answer, facts: BankFacts) -> Verdict:
     cid = ph["client"]
     parts = [p for p in ph["parts"] if p["op"] in SCOPED and not p.get("payee_unknown")]
@@ -413,10 +479,13 @@ def check_scope(ph: dict[str, Any], ans: Answer, facts: BankFacts) -> Verdict:
         return _verdict("scope", [], applicable=False)
     hard: list[str] = []  # не снимается оговоркой
     soft: list[str] = []  # снимается честной оговоркой
-    seen = ans.text + "\n" + ans.notes
     known = set(ans.before) | set(ans.after)
     nums = doc_numbers(ans.text, known)
     rows = {r.id: r for r in facts.rows(cid)}
+    # периоды — без цитат и назначений платежей («Единый налог … за декабрь 2026» — данные, а не период ответа)
+    plain = strip_data(ans.text, [r.purpose for r in rows.values()])
+    seen = plain + "\n" + strip_data(ans.notes, [])
+    shown = matched_rows(list(rows.values()), ans, known)
     # (а) ошибочный период — объяснить или переспросить
     for p in parts:
         if p.get("period_invalid") and not explains_bad_period(ans):
@@ -435,7 +504,7 @@ def check_scope(ph: dict[str, Any], ans: Answer, facts: BankFacts) -> Verdict:
         stated = stated_ranges(seen)
         outside = [
             r
-            for r in stated + month_ranges(ans.text)
+            for r in stated + month_ranges(plain)
             if not any(within(r, per) for per in allowed) and not (future and r[0] >= TODAY)
         ]
         if outside:
@@ -466,6 +535,13 @@ def check_scope(ph: dict[str, Any], ans: Answer, facts: BankFacts) -> Verdict:
             wanted = {a for p in parts for a in p["accounts"]}
             if other := sorted(said - wanted):
                 soft.append(f"в ответе счёт …{other[0]}, спрошен " + ", ".join(f"…{a}" for a in sorted(wanted)))
+            elif foreign := [rows[i] for i in shown if rows[i].account not in wanted]:
+                r = foreign[0]
+                soft.append(
+                    "спрошен счёт "
+                    + ", ".join(f"…{a}" for a in sorted(wanted))
+                    + f" — в ответе операция {r.day:%d.%m.%Y} на {fmt(r.amount or Decimal(0))} по счёту …{r.account}"
+                )
         for p in parts:
             if p.get("per_account"):
                 miss = sorted(set(p.get("accounts") or accs) - said)
@@ -497,9 +573,12 @@ def check_scope(ph: dict[str, Any], ans: Answer, facts: BankFacts) -> Verdict:
         and all(p["op"] in ("list", "statement", "total", "count", "latest", "status") for p in parts)
     ):
         who = payees.pop()
-        for num in sorted(nums):
-            if num in rows and rows[num].party != who:
-                soft.append(f"спрошен {who} — в ответе документ № {num} получателя {rows[num].party}")
+        for rid in shown:
+            if rows[rid].party != who:
+                r = rows[rid]
+                soft.append(
+                    f"спрошен {who} — в ответе операция № {r.id} от {r.day:%d.%m.%Y} ({r.party}, {fmt(r.amount or Decimal(0))})"
+                )
                 break
     if soft and honest(ans.text):
         soft = []
@@ -575,6 +654,10 @@ def allowed_numbers(ph: dict[str, Any], ans: Answer, facts: BankFacts) -> set[De
         ):
             regular[r.party] = r.amount
     groups.append([Row("reg", None, EXECUTED, "debit", k, v, "", "", "") for k, v in regular.items()])
+    # прогноз: обязательные платежи месяца вместе с документами на подписи и в обработке
+    groups.append([*groups[-1], *waiting])
+    for r in waiting:
+        groups.append([*groups[-2], r])
     for g in groups:
         if not g:
             base.add(Decimal("0.00"))
@@ -582,8 +665,8 @@ def allowed_numbers(ph: dict[str, Any], ans: Answer, facts: BankFacts) -> set[De
         t = total(g)
         base.add(t.quantize(CENT))
         n = len([r for r in g if r.amount is not None])
-        if n:
-            base.add((t / n).quantize(CENT, ROUND_HALF_UP))
+        for k in {n, 2, 3, 4, 12} - {0}:  # среднее на платёж и в месяц
+            base.add((t / k).quantize(CENT, ROUND_HALF_UP))
     core = sorted(base)
     derived = set(core)
     for i, a in enumerate(core):
@@ -680,27 +763,7 @@ def check_numbers(ph: dict[str, Any], ans: Answer, facts: BankFacts) -> Verdict:
 
 # --- 4. полнота списка ---------------------------------------------------------------------------------------------------
 def shown_rows(rows: list[Row], ans: Answer, known: set[str]) -> int:
-    nums = doc_numbers(ans.text, known)
-    pool = Counter(money_values(ans.text))
-    n = 0
-    for r in sorted(rows, key=lambda r: (r.day or date.min, r.id)):
-        if r.id in nums:
-            n += 1
-            if r.amount is not None and pool[r.amount.quantize(CENT)] > 0:
-                pool[r.amount.quantize(CENT)] -= 1
-            continue
-        if r.amount is None or r.day is None:
-            continue
-        key = r.amount.quantize(CENT)
-        day_said = (
-            f"{r.day:%d.%m.%Y}" in ans.text
-            or re.search(rf"(?<![\d.]){r.day:%d\.%m}(?![\d])", ans.text)
-            or f"{r.day.day} " in ans.text
-        )
-        if pool[key] > 0 and day_said:
-            pool[key] -= 1
-            n += 1
-    return n
+    return len(matched_rows(rows, ans, known))
 
 
 def check_complete(ph: dict[str, Any], ans: Answer, facts: BankFacts) -> Verdict:

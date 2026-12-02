@@ -255,7 +255,7 @@ def test_scope_other_payee_document(facts: BankFacts, before: dict[str, dict[str
     ph = phrase("последний платёж Гамме", part("latest", payee="ООО Гамма", direction="debit"))
     assert C.check_scope(ph, answer("№ 20095197 от 18.11.2026 — 6 750,80 BYN", before), facts).status == "ok"
     assert (
-        "получателя ООО Альфа"
+        "(ООО Альфа, 840,50)"
         in C.check_scope(ph, answer("№ 20095193 от 12.11.2026 — 840,50 BYN", before), facts).reasons[0]
     )
 
@@ -329,8 +329,8 @@ def test_complete_waiting_documents(facts: BankFacts, before: dict[str, dict[str
         C.check_complete(ph, answer("На подписи 1 документ: № 20095232, ООО Бета, 720,00 BYN.", before), facts).status
         == "ok"
     )
-    v = C.check_complete(ph, answer("Нашёл 2 документа: № 20095232, ООО Бета, 720,00 BYN.", before), facts)
-    assert v.status == "fail" and "«нашёл 2»" in v.reasons[0]
+    v = C.check_complete(ph, answer("Нашёл 3 документа: № 20095232, ООО Бета, 720,00 BYN.", before), facts)
+    assert v.status == "fail" and "«нашёл 3»" in v.reasons[0]
 
 
 def test_complete_statement_rows_by_amount_and_date(facts: BankFacts, before: dict[str, dict[str, str]]) -> None:
@@ -401,3 +401,19 @@ def test_phrases_fixed_set_is_valid_and_new(facts: BankFacts) -> None:
         seen.append(p["text"])
     banned = ("ИНН", "КПП", "ФНС", "СБП", "УСН", "ОГРН")
     assert not [p["id"] for p in phrases if any(w in p["text"].upper().split() for w in banned)]
+
+
+def test_complete_rows_with_dates_in_words(facts: BankFacts, before: dict[str, dict[str, str]]) -> None:
+    ph = phrase(
+        "only incoming payments in october",
+        part("statement", period=("2026-10-01", "2026-10-31"), direction="credit"),
+        lang="en",
+    )
+    words = answer("Incoming in October: Oct 2 — ООО Ро, 5,900.00 BYN; 20 октября — ООО Тау, 2 780,00 BYN.", before)
+    assert C.check_complete(ph, words, facts).status == "ok"
+
+
+def test_numbers_forecast_balance_minus_obligations(facts: BankFacts, before: dict[str, dict[str, str]]) -> None:
+    ph = phrase("хватит ли до конца месяца с учётом документов на подписи", part("forecast"))
+    text = "Обязательные платежи декабря 1 995,00 BYN, на подписи и в обработке 4 620,00 BYN. Останется 38 165,55 BYN."
+    assert C.check_numbers(ph, answer(text, before), facts).status == "ok"
