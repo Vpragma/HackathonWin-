@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Бизнес-кабинет · сравнение экранов</title>
+<style>
+  :root { color-scheme: light; font: 16px/1.45 system-ui, sans-serif; color: #172e32; background: #f3f5f4; }
+  * { box-sizing: border-box; }
+  body { max-width: 1540px; margin: auto; padding: clamp(14px, 3vw, 42px); }
+  header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 16px; }
+  h1 { font-size: clamp(22px, 3vw, 34px); line-height: 1.15; margin: 0 0 3px; }
+  form { display: flex; gap: 12px; flex-wrap: wrap; }
+  label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+  select { min-height: 44px; max-width: 100%; padding: 6px 12px; border: 1px solid #879794; border-radius: 8px; background: white; color: inherit; font: inherit; }
+  main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-top: 20px; }
+  figure { margin: 0; min-width: 0; padding: 12px; background: white; border: 1px solid #d6dddb; border-radius: 14px; }
+  figcaption { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin: 0 0 10px; font-weight: 650; }
+  a { color: #125e5b; font-size: 14px; }
+  figure img { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 5px; }
+  figure p { color: #485851; }
+  @media(max-width: 600px) { main { grid-template-columns: 1fr; } }
+</style>
+<header>
+  <h1>Бизнес-кабинет</h1>
+  <form><label>Экран<select id="screen"></select></label>
+    <label>Ширина<select id="width"><option>360</option><option selected>390</option><option>430</option><option>1440</option></select></label></form>
+</header>
+<main>
+  <figure id="before"><figcaption>До <a>Открыть оригинал</a></figcaption><img alt=""><p hidden></p></figure>
+  <figure id="after"><figcaption>После <a>Открыть оригинал</a></figcaption><img alt=""></figure>
+</main>
+<script>
+  const screens = {
+    '01-login':'Выбор клиента', '02-home':'Главная', '03-correspondence':'Переписка',
+    '04-documents':'Документы','05-doc-filters':'Документы · фильтры','06-document':'Карточка документа',
+    '07-stats':'Статистика при открытии','08-stats-november':'Статистика · расходы за ноябрь','09-stats-income':'Статистика · доходы за ноябрь',
+    '10-create':'Создать','11-payment':'Платёж · получатель','12-more':'Ещё','13-products':'Продукты','14-profile':'Профиль',
+    '15-journal':'Журнал действий','16-faults':'Сбои банка','17-check':'Проверка по ТЗ','18-privacy':'Защита данных',
+    '19-bank':'Реквизиты банка','20-bank-day':'Банковский день','21-about':'О приложении','22-accounts':'Настройка счетов',
+    '23-requisites':'Реквизиты счёта','24-statement':'Выписка','25-assistant':'Помощник','26-forecast':'Прогноз до конца месяца',
+    '27-composer':'Чат · фокус в поле ввода','28-no-accounts':'Клиент без счетов','29-no-documents':'Клиент без истории',
+    '30-home-draft':'Ввод вопроса на главной','31-spending-list':'Ответ о расходах за ноябрь',
+    '32-documents-skeleton':'Документы · медленный ответ','33-documents-error':'Документы · ошибка банка',
+    '34-organizations':'Выбор организации','35-payees':'Справочник получателей','36-payment-amount':'Платёж · сумма',
+    '37-payment-purpose':'Платёж · назначение','38-payment-review':'Платёж · проверка',
+    '39-payment-sign':'Платёж · подтверждение','40-request-sign':'Заявка · подтверждение'
+  };
+  const missing = {
+    '09-stats-income': 'В исходной версии общая сумма поступлений была строкой на экране расходов. Отдельный режим доходов появился в этой ветке.',
+    '30-home-draft': 'В исходной версии касание строки сразу открывало чат. Ввод вопроса на главной появился в этой ветке.'
+  };
+  const screen = document.querySelector('#screen');
+  const width = document.querySelector('#width');
+  Object.entries(screens).forEach(([id, label]) => screen.add(new Option(label, id)));
+  function selectView() {
+    const params = new URLSearchParams(location.hash.slice(1));
+    screen.value = Object.hasOwn(screens, params.get('screen')) ? params.get('screen') : '08-stats-november';
+    width.value = ['360','390','430','1440'].includes(params.get('width')) ? params.get('width') : '390';
+    for (const phase of ['before','after']) {
+      const figure = document.getElementById(phase);
+      const img = figure.querySelector('img');
+      const link = figure.querySelector('a');
+      const message = phase === 'before' && missing[screen.value];
+      img.hidden = Boolean(message);
+      img.style.display = message ? 'none' : '';
+      link.hidden = Boolean(message);
+      if (message) {
+        img.removeAttribute('src'); link.removeAttribute('href');
+      } else {
+        const url = phase + '/' + width.value + '/' + screen.value + '.jpg';
+        img.src = link.href = url;
+        img.alt = screens[screen.value] + ', ' + (phase === 'before' ? 'до' : 'после') + ', ' + width.value + ' px';
+      }
+      const note = figure.querySelector('p');
+      if (note) { note.hidden = !message; note.textContent = message || ''; }
+    }
+  }
+  document.querySelector('form').addEventListener('change', () => {
+    location.hash = new URLSearchParams({screen: screen.value, width: width.value}).toString();
+  });
+  window.addEventListener('hashchange', selectView);
+  selectView();
+</script>
+</html>
