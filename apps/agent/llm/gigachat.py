@@ -3,7 +3,8 @@
 - токен доступа: `POST https://ngw.devices.sberbank.ru:9443/api/v2/oauth`, заголовки `Authorization: Basic <ключ
   авторизации>` и `RqUID: <uuid4>`, тело `scope=GIGACHAT_API_PERS` (для ИП и юрлиц — `GIGACHAT_API_B2B` или
   `GIGACHAT_API_CORP`); в ответе `access_token` и `expires_at` (миллисекунды), токен живёт 30 минут;
-- запросы: `POST https://api.giga.chat/v1/chat/completions`, `Authorization: Bearer <токен>`, нужен `User-Agent`;
+- запросы: `POST https://gigachat.devices.sberbank.ru/api/v1/chat/completions`, `Authorization: Bearer <токен>`,
+  нужен `User-Agent`;
 - операции описываются в массиве `functions`, режим — `function_call: "auto"`; модель отвечает
   `message.function_call = {"name", "arguments"}` и `functions_state_id`, `finish_reason = "function_call"`;
 - в истории ответ модели с вызовом возвращается вместе с `function_call` и `functions_state_id`, результат
@@ -30,8 +31,45 @@ from pydantic import SecretStr
 from apps.agent.llm.base import LLMError, LLMMessage, LLMRequest, LLMResponse
 from apps.agent.llm.openai_compat import OpenAICompatProvider
 
-DEFAULT_API_URL = "https://api.giga.chat/v1"
+# официальный адрес API (02.12 15:20: прежний api.giga.chat отвечал 404 на chat/completions, токен при этом выдавался)
+DEFAULT_API_URL = "https://gigachat.devices.sberbank.ru/api/v1"
 DEFAULT_AUTH_URL = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
+DROP_KEYS = frozenset(
+    {"$defs", "definitions", "$schema", "title", "default", "examples", "pattern", "format", "maxLength", "minLength",
+     "additionalProperties"}  # fmt: skip
+)
+
+
+def plain_schema(schema: Any, defs: dict[str, Any] | None = None) -> Any:
+    """Описание параметров операции в виде, который принимает GigaChat (02.12 15:21: 422 «Type properties.amount.type is
+    wrong»): у поля один тип — «строка или пусто» становится «строка»; `anyOf`/`oneOf` — первый непустой вариант; ссылки
+    `$ref` раскрыты; служебные ключи JSON Schema убраны. Смысл и обязательные поля не меняются."""
+    if not isinstance(schema, dict):
+        return schema
+    defs = schema.get("$defs", defs or {})
+    if "$ref" in schema:
+        name = str(schema["$ref"]).rsplit("/", 1)[-1]
+        merged = {**defs.get(name, {}), **{k: v for k, v in schema.items() if k != "$ref"}}
+        return plain_schema(merged, defs)
+    for key in ("anyOf", "oneOf"):
+        if key in schema:
+            options = [o for o in schema[key] if not (isinstance(o, dict) and o.get("type") == "null")]
+            rest = {k: v for k, v in schema.items() if k != key}
+            return plain_schema({**(options[0] if options else {"type": "string"}), **rest}, defs)
+    out: dict[str, Any] = {}
+    for k, v in schema.items():
+        if k in DROP_KEYS:
+            continue
+        if k == "type" and isinstance(v, list):
+            v = next((t for t in v if t != "null"), "string")
+        elif k == "properties" and isinstance(v, dict):
+            v = {name: plain_schema(p, defs) for name, p in v.items()}
+        elif k == "items":
+            v = plain_schema(v, defs)
+        out[k] = v
+    if "enum" in out and "type" not in out:
+        out["type"] = "string"
+    return out
 DEFAULT_MODEL = "GigaChat"
 DEFAULT_SCOPE = "GIGACHAT_API_PERS"
 USER_AGENT = "hackathonwin-assistant/1.0"
@@ -142,7 +180,8 @@ class GigaChatProvider(OpenAICompatProvider):
         }
         if req.tools:
             body["functions"] = [
-                {"name": t.name, "description": t.description, "parameters": t.input_schema} for t in req.tools
+                {"name": t.name, "description": t.description, "parameters": plain_schema(t.input_schema)}
+                for t in req.tools
             ]
             body["function_call"] = "auto"
         return body
