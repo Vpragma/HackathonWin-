@@ -9,8 +9,9 @@
 
 Прочитай перед работой: `CLAUDE.md` (правила проекта — обязательны и для тебя), `docs/checkpoint/README.md`
 (вопросы жюри с чекпоинта и как на них отвечать), `docs/04-rubric-map.md` (оценка 100 баллов), `work/tz/TZ-ANALYSIS.md`.
-Из `CLAUDE.md` к тебе не относятся: режим одного чата, роли, доска, Windows-пути (ты в Linux: `.venv/bin/...`),
-запрет ставить браузеры для Playwright (в твоём контейнере — можно).
+Из `CLAUDE.md` к тебе не относятся: режим одного чата, роли, доска, запрет ставить браузеры для Playwright (тебе —
+можно). Пути: на Windows — `.venv\Scripts\python.exe`, на Linux/macOS — `.venv/bin/python` (ниже везде Linux-вид).
+Ключи моделей лежат в `.env` в корне проекта (образец — `.env.sample`): читать их можно только коду, не печатай.
 
 ## Неприкосновенное
 
@@ -43,8 +44,10 @@
 
 ```
 python -m venv .venv && .venv/bin/pip install --no-input -r requirements.txt
-cd apps/web && npm install --no-audit --no-fund && npx playwright install --with-deps chromium
+cd apps/web && npm install --no-audit --no-fund && npx playwright install chromium
 ```
+ffmpeg для видео: если его нет — поставь (Windows: `winget install --id Gyan.FFmpeg -e`, Linux: `apt-get install ffmpeg`).
+Компьютер не должен засыпать: если ты на Windows и можешь — `powercfg /change standby-timeout-ac 0`.
 - Тесты сервисов: `HW_DATA_KEY=<64 случайных hex> .venv/bin/python -m pytest -q <пути>` (полный набор ~11 000 тестов идёт
   долго — гоняй по зонам).
 - Экран: `cd apps/web && npm run check`; браузерные — `npm run test:e2e`.
