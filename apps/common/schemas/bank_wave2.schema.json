@@ -552,6 +552,23 @@
           "title": "Limit",
           "type": "string"
         },
+        "min_amount": {
+          "anyOf": [
+            {
+              "examples": [
+                "1250.00"
+              ],
+              "pattern": "^-?\\d+\\.\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Сумма кредита от — чем больше, тем ниже ставка",
+          "title": "Min Amount"
+        },
         "rate_percent": {
           "examples": [
             "3.2450"

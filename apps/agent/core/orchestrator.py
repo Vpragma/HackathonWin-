@@ -4536,7 +4536,7 @@ class Orchestrator:
         bank_caps.finish(self, run)
         await answer_check.check(self, run)  # проверщик ответа (запись 11:45, п. 4.2): сверка с вопросом и данными хода
         lab = run.session.labeler
-        facts = run.facts.facts
+        facts = _with_requests(run, run.facts.facts)
         rounds = run.rounds
         base_question = run.clarification.question if run.clarification is not None else ""
         if run.clarification is not None and run.refusal is None and run.error is None and not run.repeat_question:
@@ -5006,3 +5006,39 @@ class Orchestrator:
                 return "\n".join(dict.fromkeys(done))
             return texts.t("summary.nothing_done")
         return texts.t(f"summary.fallback.{kind}")
+
+
+_REQUEST_OF = {"list_transactions": "/documents", "search_transactions": "/documents", "get_document": "/documents",
+               "list_documents": "/documents", "get_balance": "/balance", "list_accounts": "/clients/{id}",
+               "get_profile": "/clients/{id}", "search_counterparties": "/counterparties"}  # fmt: skip
+
+
+def _with_requests(run: Any, facts: list[Any]) -> list[Any]:
+    """Пруф числа прямо в ответе: к факту из банка — запрос, X-Request-ID и время ответа (из журнала этого хода).
+    Журнал не прочитался — факты как есть: число и его источник остаются, пропадает только подробность запроса."""
+    try:
+        events = run.log.events()
+    except Exception:  # noqa: BLE001 — подробность для окошка, не условие ответа
+        return facts
+    http: dict[str | None, list[Any]] = {}
+    link: dict[str, Any] = {}
+    seen: list[Any] = []  # все запросы хода по порядку: банк из ТЗ читает документы один раз и отдаёт их из памяти
+    for ev in events:
+        if ev.event != "bank_response":
+            continue
+        if ev.tool == "http_request":
+            http.setdefault(ev.step, []).append(ev)
+            seen.append(ev)
+        elif rows := http.pop(ev.step, []):
+            link[ev.event_id] = rows[-1]
+        elif (part := _REQUEST_OF.get(str(ev.tool))) is not None:
+            # чтение из памяти шлюза: число — из ответа последнего запроса того же вида
+            link[ev.event_id] = next((h for h in reversed(seen) if part in str((h.input or {}).get("path") or "")), None)
+    out = []
+    for f in facts:
+        ev = link.get(f.source_event_id or "")
+        if ev is not None and isinstance(ev.input, dict):
+            f = f.model_copy(update={"request": f"{ev.input.get('method')} {ev.input.get('path')}",
+                                     "request_id": ev.input.get("request_id"), "at": ev.ts.isoformat()})  # fmt: skip
+        out.append(f)
+    return out

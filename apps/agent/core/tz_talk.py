@@ -19,6 +19,7 @@ from apps.agent import texts
 from apps.agent.core import intent, offtopic, payees
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification
+from apps.common.agent_response import Option as Choice
 from apps.common.bank import Account, BankError
 from apps.common.money import format_money
 
@@ -542,6 +543,10 @@ def simple(run: Run, text: str, *, offer: bool = True) -> bool:
     return True
 
 
+# «отправь / пришли / скинь остаток» без получателя и суммы — два смысла: показать или перевести всё оставшееся
+SEND_REST_RE = re.compile(r"(?:отправь|отправить|пришли|прислать|скинь|кинь|перешли|переведи)\s+(?:мне\s+)?(?:весь\s+|все\s+)?(?:остаток|остатки|оставшееся|оставшиеся\s+деньги)(?:\s+(?:по\s+сч[её]ту|со\s+сч[её]та|на\s+сч[её]те|денег))?")
+
+
 async def handle(run: Run, low: str) -> ToolCall | bool | None:
     """Просьбы, которые код понимает целиком, кроме семи операций: отчёт о тратах, регулярные платежи, расчёт, счёт списания."""
     from apps.agent.core import tz_route
@@ -552,6 +557,16 @@ async def handle(run: Run, low: str) -> ToolCall | bool | None:
 
     if HUMAN_RE.search(low):
         return simple(run, T("no_operator"))
+    if SEND_REST_RE.fullmatch(low.strip(" .!?")):
+        # «отправь остаток»: показать сумму в чате или перевести оставшиеся деньги? Деньги — не угадываем, спрашиваем
+        run.clarification = Clarification(
+            topic="not_understood", question=T("send_rest.question"), reason=T("send_rest.why"),
+            options=[Choice(id="o1", label=T("send_rest.show"), payload={"action": "call", "operation": "tz_money", "args": {}}),
+                     Choice(id="o2", label=T("send_rest.pay"), payload={"action": "call", "operation": "tz_payment", "args": {}}),
+                     Choice(id="cancel", label=texts.t("guard.no"), payload={"action": "cancel"})],
+            operation="tz_money")  # fmt: skip
+        run.allowed_drafts = set()
+        return True
     if RULE_RE.search(low):
         return simple(run, await account_rule(run, None), offer=False)
     if tz_route.FORECAST_RE.search(low) and (plan := plan_of(low)) is not None:

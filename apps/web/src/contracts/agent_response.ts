@@ -85,6 +85,10 @@ export type What = string;
  */
 export type Why = string;
 /**
+ * Когда банк ответил (ISO 8601)
+ */
+export type At = string | null;
+/**
  * Для расчёта в коде: факты-аргументы
  */
 export type DerivedFrom = string[];
@@ -105,6 +109,14 @@ export type Label1 = string;
  * Машинная запись: "3870.40", "2026-11-20", "6"
  */
 export type Raw = string;
+/**
+ * Запрос к банку, из ответа которого число: «GET …/balance»
+ */
+export type Request = string | null;
+/**
+ * X-Request-ID этого запроса
+ */
+export type RequestId = string | null;
 /**
  * Откуда: ответ банка, политика, расчёт в коде, реестр, слова человека
  */
@@ -488,7 +500,7 @@ export type TokensOut = number | null;
  */
 export type Tools = string[];
 export type Ts = string;
-export type At = string;
+export type At1 = string;
 /**
  * Кто подтвердил — по данным банка
  */
@@ -516,7 +528,7 @@ export type Field1 = string;
 export type Rule = string;
 export type Rows1 = PassportIsoRow[];
 export type Version = string;
-export type At1 = string;
+export type At2 = string;
 export type Channel3 = "web" | "telegram" | "voice" | "mcp";
 /**
  * Кто вошёл в банк — по данным банка
@@ -727,12 +739,15 @@ export interface Payload {
  * via the `definition` "Fact".
  */
 export interface Fact {
+  at?: At;
   derived_from?: DerivedFrom;
   formula?: Formula;
   id: Id1;
   kind?: Kind1;
   label: Label1;
   raw: Raw;
+  request?: Request;
+  request_id?: RequestId;
   source?: Source1;
   source_event_id?: SourceEventId;
   source_step_id?: SourceStepId;
@@ -1009,7 +1024,7 @@ export interface LlmMessageView {
  * via the `definition` "PassportConfirmation".
  */
 export interface PassportConfirmation {
-  at: At;
+  at: At1;
   by: By;
   channel?: Channel2;
   method: Method;
@@ -1039,7 +1054,7 @@ export interface PassportIsoRow {
  * via the `definition` "PassportRequester".
  */
 export interface PassportRequester {
-  at: At1;
+  at: At2;
   channel?: Channel3;
   client_name: ClientName;
   user: User;

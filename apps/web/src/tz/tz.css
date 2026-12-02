@@ -3491,3 +3491,60 @@ html:has(.tz-app) body {
 .tz-range__bad {
   color: var(--tz-red) !important;
 }
+
+/* число с пруфом: пунктир снизу, по нажатию — окошко «откуда число» */
+.tz-app button.tz-num {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline dotted var(--tz-teal);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.tz-app button.tz-num:hover {
+  color: var(--tz-teal);
+}
+.tz-proof h2 {
+  margin-top: 2px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.tz-proof__src {
+  color: var(--tz-teal);
+  font-size: 13px;
+  font-weight: 600;
+}
+.tz-proof__value {
+  margin: 6px 0 8px;
+  font-size: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.tz-proof__formula {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--tz-c22);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+}
+.tz-proof__rows {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+.tz-proof__rows dt {
+  color: var(--tz-muted);
+}
+.tz-proof__rows dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.tz-proof__id {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+}

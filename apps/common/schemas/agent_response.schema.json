@@ -785,6 +785,19 @@
     "Fact": {
       "description": "Факт с источником. Каждое число в ответе обязано быть фактом.",
       "properties": {
+        "at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Когда банк ответил (ISO 8601)",
+          "title": "At"
+        },
         "derived_from": {
           "description": "Для расчёта в коде: факты-аргументы",
           "items": {
@@ -833,6 +846,32 @@
           "description": "Машинная запись: \"3870.40\", \"2026-11-20\", \"6\"",
           "title": "Raw",
           "type": "string"
+        },
+        "request": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Запрос к банку, из ответа которого число: «GET …/balance»",
+          "title": "Request"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "X-Request-ID этого запроса",
+          "title": "Request Id"
         },
         "source": {
           "default": "bank",
