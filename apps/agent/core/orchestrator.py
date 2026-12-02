@@ -1076,6 +1076,13 @@ class Orchestrator:
             if not await self._resume(run):
                 return
             answered = True
+        elif session.pending is not None and run.message and self._says_no_to_offer(run, session.pending):
+            # «нет», «не надо», «отмена» на «Подготовить платёж?» — это кнопка «Не нужно»: ничего не создаём (проверка 02.12)
+            self._log_user_message(run)
+            run.log.emit("clarification", "user", status="warning", input={"answer": run.message}, result_brief="человек отказался: документ не готовлю")
+            run.request = run.request.model_copy(update={"option_id": "cancel"})
+            await self._resume(run)
+            return
         elif session.pending is not None and run.message and await tz_talk.pending(self, run) is False:
             self._log_user_message(run)
             return  # ответили по существу, вопрос остался ждать
@@ -1488,6 +1495,17 @@ class Orchestrator:
         said = "" if tz_talk.mine(run) else after_turn(self.admin, run, kind, summary)
         return f"{summary}\n{said}" if said and kind != "error" else summary
 
+    @staticmethod
+    def _says_no_to_offer(run: Run, pending: PendingClarification) -> bool:
+        """Ответ «нет» на вопрос с кнопками «сделать» / «Не нужно»: слова человека — это «Не нужно»."""
+        if not any(o.id == "cancel" and o.payload.get("action") == "cancel" for o in pending.options):
+            return False
+        if not any(o.payload.get("action") == "call" for o in pending.options):
+            return False
+        text = (run.raw_message or run.message).strip()
+        low = intent.spoken(text)
+        return bool(undo.NO_RE.match(low) or re.fullmatch(r"(?:отмена|отменить|отмени|не\s+готовь|не\s+создавай|не\s+делай|нет\s*,?\s*спасибо)[\s.!]*", low))
+
     async def _resume(self, run: Run) -> bool:
         """Человек выбрал вариант уточнения: продолжаем исходный запрос с подставленным выбором."""
         pending = run.session.pending
@@ -1502,6 +1520,12 @@ class Orchestrator:
             return await self._resume_action(run, pending, option)
         if action == "cancel":
             run.session.pending = None
+            offered = next((o.payload.get("args") or {} for o in pending.options if o.payload.get("action") == "call"), None)
+            if offered is not None and hasattr(run.gw, "audit"):
+                # «Не нужно» (кнопкой или словами) на «Подготовить платёж?» — отказ человека, в журнале банка
+                payee = offered.get("query") or offered.get("counterparty_query") or offered.get("counterparty_id")
+                amount = str(offered["amount"]) if offered.get("amount") is not None else None
+                await run.gw.audit("DECLINED", str(offered.get("document_id") or "") or None, amount, str(payee) if payee else None, actor="client")
             run.summary_lines = [texts.t("clarify.stopped")]
             run.summary_key = "answer"
             run.keep_template = True
@@ -4126,6 +4150,9 @@ class Orchestrator:
             if result.status == "ok" and result.document is not None:
                 await self._fraud_check(run, ctx, result)
                 await again.drop_replaced(run, ctx, result)
+                if op.name != "cancel_document" and hasattr(ctx.gw, "audit"):
+                    # черновик с реквизитами показан человеку — в журнале банка: подтверждение запрошено
+                    await ctx.gw.audit("CONFIRMATION_REQUESTED", str(result.document.id), actor="assistant")
             write_guard.no_nudge(run, result)  # «похоже на обман»: без «вы уже платили этому получателю N раз» (сценарий 18)
             msg, stop = self._absorb(run, op.name, step_id, record, result, reply, dict(call.arguments))
             if result.status == "error" and result.error is not None:

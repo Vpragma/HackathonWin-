@@ -1014,6 +1014,24 @@ class BankTzGateway(TzProducts, LocalReports, Fallbacks, MappedHttpBank):
                          seconds_left=int(held.get("secondsLeft") or 0))  # fmt: skip
         return doc.model_copy(update={"fraud_hold": hold})
 
+    async def audit(self, event: str, document_id: str | None = None, amount: str | None = None,
+                    payee: str | None = None, actor: str | None = None) -> None:
+        """Событие аудита в журнале действий банка: черновик показан на подтверждение, человек согласился или отказался.
+        Журнал — подспорье, а не условие: банк не ответил — ход не ломается."""
+        body: dict[str, Any] = {"event": event}
+        if document_id:
+            body["documentId"] = str(document_id)
+        if amount:
+            body["amount"] = amount
+        if payee:
+            body["payee"] = payee
+        if actor:
+            body["actor"] = actor
+        try:
+            await self.call("POST", "/internal/v1/audit", body=body)
+        except Exception:  # noqa: BLE001 — запись в журнал не должна ронять ответ
+            return
+
     async def set_favorite(self, document_id: str, favorite: bool) -> Document:
         """Признак «избранное» у документа — так в этом банке устроены шаблоны."""
         path = f"/clients/{seg(self.client_id)}/documents/{seg(document_id)}"

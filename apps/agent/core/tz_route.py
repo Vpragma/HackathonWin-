@@ -38,7 +38,7 @@ WHY_RE = re.compile(
 MONEY_RE = re.compile(
     A + r"(?:сколько\s+(?:у\s+меня\s+|сейчас\s+|всего\s+)*(?:денег|средств|на\s+сч[её]т\w*)|остат(?:ок|ки|ка)|баланс\w*|что\s+на\s+сч[её]т\w*|какие\s+у\s+меня\s+счета|что\s+(?:там\s+)?по\s+деньгам|деньги\s+(?:на\s+сч[её]т\w*\s+)?есть|есть\s+(?:ли\s+)?деньги)"
 )
-FORECAST_RE = re.compile(A + r"(?:хват(?:ит|ает)\s+ли|хватит\s+(?:мне\s+)?денег|останется\s+ли|сколько\s+останется|уйду\s+(?:ли\s+)?в\s+минус|прогноз\w*|хватит(?![а-я]))")
+FORECAST_RE = re.compile(A + r"(?:с[ао]?колько\s+(?:я\s+|мне\s+|нам\s+)?(?:ещё\s+|еще\s+)?(?:заплачу|заплати(?=\s+(?:в|за|до|на)\s)|заплатим|придётся\s+(?:за)?платить|придется\s+(?:за)?платить|предстоит\s+(?:за)?платить|нужно\s+(?:будет\s+)?(?:за)?платить|надо\s+(?:будет\s+)?(?:за)?платить|уйд[её]т\s+(?:до\s+конца|в\s+этом))|хват(?:ит|ает)\s+ли|хватит\s+(?:мне\s+)?денег|останется\s+ли|сколько\s+останется|уйду\s+(?:ли\s+)?в\s+минус|прогноз\w*|хватит(?![а-я]))")
 REPEAT_RE = re.compile(A + r"(?:повтор\w*|продублир\w*|то\s+же\s+самое|как\s+в\s+прошлый\s+раз|так(?:ой|ую)\s+же|так\s+же|еще\s+раз|снова|опять|как\s+обычно|как\s+всегда)")
 FIND_RE = re.compile(A + r"(?:найди|найти|покажи|показать|выведи|посмотри|какой|какие|когда|был[аи]?\s+ли|есть\s+ли|ищи|поиск|история|список)" + Z)
 PAYMENT_RE = re.compile(A + r"(?:плат[её]ж\w*|оплат\w*|перевод\w*|операци\w*|списани\w*|платил\w*)")
@@ -218,7 +218,7 @@ def ask(run: Run, key: str, operation: str, options: list[Option], args: dict[st
     run.allowed_drafts = {operation}
 
 
-FRESH_FORECAST_RE = re.compile(A + r"(?:хват\w+\s+ли|хватит\s+(?:мне\s+)?денег|останется|прогноз\w*|в\s+минус)")
+FRESH_FORECAST_RE = re.compile(A + r"(?:с[ао]?колько\s+(?:я\s+|мне\s+)?(?:заплачу|заплати(?=\s+(?:в|за|до|на)\s)|придётся\s+платить|предстоит\s+платить)|хват\w+\s+ли|хватит\s+(?:мне\s+)?денег|останется|прогноз\w*|в\s+минус)")
 
 
 def fresh(run: Run) -> bool:
@@ -512,6 +512,8 @@ async def card_reply(run: Run, low: str) -> bool:
         return True
     amount = format_money(doc.amount, doc.currency) if doc.amount is not None else ""
     payee = doc.payee.name if doc.payee is not None else ""
+    if hasattr(run.gw, "audit"):
+        await run.gw.audit("CONFIRMED" if yes else "DECLINED", str(doc.id), actor="client")
     if yes:
         run.reopen = doc
         run.summary_lines = [T("card.yes", number=doc.number, amount=amount, counterparty=payee)]

@@ -43,7 +43,22 @@ export type Doc = {
 };
 
 /** Запись журнала действий. actor: запрос сделал помощник или сам человек в приложении. */
-export type Action = { at: string; method: string; path: string; requestId: string; status: number; ms: number; actor?: "assistant" | "client" };
+export type Action = {
+  at: string;
+  method: string;
+  path: string;
+  requestId: string;
+  status: number;
+  ms: number;
+  actor?: "assistant" | "client" | "system";
+  /** событие аудита: показан черновик, человек подтвердил или отказался, нет ответа, подпись принята */
+  kind?: "event";
+  event?: "CONFIRMATION_REQUESTED" | "CONFIRMED" | "DECLINED" | "NO_RESPONSE" | "SIGNED";
+  documentId?: number | null;
+  amount?: string | null;
+  payee?: string | null;
+  hash?: string;
+};
 /** Учебный сбой на запросе API: включается на экране «Сбои банка», действует на своего клиента, сам выключается. */
 export type FaultMode = "500" | "empty" | "slow";
 export type Faults = Record<string, { mode: FaultMode; until: string }>;

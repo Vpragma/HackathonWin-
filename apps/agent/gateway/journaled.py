@@ -215,6 +215,13 @@ class JournaledGateway:
         result = await self._call(name, getattr(self._inner, name), args, kwargs, holder)
         return result, holder.get("event_id")
 
+    async def audit(self, event: str, document_id: str | None = None, amount: str | None = None,
+                    payee: str | None = None, actor: str | None = None) -> None:
+        """Событие аудита в журнале действий банка (у банка из ТЗ); у других банков такой записи нет — ничего."""
+        inner = getattr(self._inner, "audit", None)
+        if inner is not None:
+            await inner(event, document_id, amount, payee, actor)
+
     def __getattr__(self, name: str) -> Callable[..., Awaitable[Any]]:
         if name not in ALL_READ and name not in DRAFT_METHODS and name not in EXTRA_WRITES:
             raise AttributeError(name)
