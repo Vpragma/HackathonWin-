@@ -14,7 +14,7 @@ import { CreateList, PaymentForm } from "./Create";
 import { DocumentCard, Documents } from "./Documents";
 import { Stats } from "./Stats";
 import { AccountSettings, Home, Requisites, Statement } from "./Home";
-import { About, ActionLog, BankDay, BankRequisites, Info, Products, Profile } from "./More";
+import { About, ActionLog, BankDay, BankRequisites, Credits, Info, Products, Profile } from "./More";
 import { Dialog, Empty, Icon, Page } from "./ui";
 import "./tokens.css";
 import "./tz.css";
@@ -440,6 +440,7 @@ export default function TzApp() {
             <Route path="bank" element={<Guard><BankRequisites /></Guard>} />
             <Route path="bank-day" element={<BankDay />} />
             <Route path="about" element={<About />} />
+            <Route path="credits" element={<Guard><Credits /></Guard>} />
             <Route path="*" element={<Navigate to="/tz" replace />} />
           </Routes>
           </BackChat.Provider>

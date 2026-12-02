@@ -3383,6 +3383,7 @@ html:has(.tz-app) body {
 }
 .tz-distribution .tz-ring-caption--name {
   font-weight: 600;
+  font-size: 12px;
 }
 
 /* длинный ответ помощника свёрнут: кнопка «Развернуть» / «Свернуть» */
@@ -3397,4 +3398,49 @@ html:has(.tz-app) body {
   color: var(--tz-teal);
   font-size: 14px;
   font-weight: 500;
+}
+
+/* главное в ответе — мятной плашкой с бирюзовой чертой слева */
+.tz-msg__lead {
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--tz-c22);
+  box-shadow: inset 3px 0 0 var(--tz-teal);
+  color: var(--tz-ink);
+  font-weight: 600;
+}
+
+/* кредиты */
+.tz-credit__lead {
+  margin: 4px var(--tz-side) 8px;
+  color: var(--tz-muted);
+  font-size: 14px;
+}
+.tz-credit {
+  display: grid;
+  gap: 6px;
+}
+.tz-credit header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.tz-credit header strong {
+  font-size: 17px;
+}
+.tz-credit__rate {
+  color: var(--tz-teal);
+  font-size: 22px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.tz-credit__sum {
+  font-weight: 500;
+}
+.tz-credit small {
+  color: var(--tz-muted);
+}
+.tz-credit.is-best {
+  box-shadow: inset 0 0 0 2px var(--tz-mint);
 }

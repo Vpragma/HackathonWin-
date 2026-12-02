@@ -59,6 +59,17 @@ export type Action = {
   payee?: string | null;
   hash?: string;
 };
+export type CreditOffer = {
+  id: string;
+  kind: "overdraft" | "credit";
+  title: string;
+  limit: string;
+  min_amount?: string | null;
+  currency: string;
+  rate_percent: string;
+  term_months?: number | null;
+  conditions: string;
+};
 /** Учебный сбой на запросе API: включается на экране «Сбои банка», действует на своего клиента, сам выключается. */
 export type FaultMode = "500" | "empty" | "slow";
 export type Faults = Record<string, { mode: FaultMode; until: string }>;
@@ -165,6 +176,9 @@ export const bank = {
   /** Категории документов — своё дополнение к API организаторов (apps/mockbank_tz/ext.py), для статистики. */
   categories: (s: Session, signal?: AbortSignal) =>
     call<{ document_id: string; category: string; reason: string }[]>("GET", `${API}/clients/${s.clientId}/ext/categories`, { token: s.accessToken, signal }),
+  /** Кредиты банка — своё дополнение к API организаторов (apps/mockbank_tz/ext.py): чем больше сумма, тем ниже ставка. */
+  creditOffers: (s: Session, signal?: AbortSignal) =>
+    call<CreditOffer[]>("GET", `${API}/clients/${s.clientId}/ext/credit-offers`, { token: s.accessToken, signal }),
   balance: (s: Session, account: string, signal?: AbortSignal) =>
     call<{ accountNumber: string; balance: string; currency: { alphaCode: string } }>("GET", `${API}/accounts/${encodeURIComponent(account)}/balance`, {
       token: s.accessToken,

@@ -681,6 +681,14 @@ function ReplyText({ text, message }: { text: string; message: Bot }) {
       return <p key={index} className="tz-msg__item">{line.replace(/^[•–]\s*/u, "")}</p>;
     return <p key={index}>{line}</p>;
   });
+  // главное — первая строка ответа: выделена мятной плашкой, когда за ней есть подробности
+  const first = parts.findIndex((p) => p !== null);
+  if (first >= 0 && lines.length > 1 && typeof lines[first] === "string" && !/^(?:№|•|–)/u.test(lines[first]))
+    parts[first] = (
+      <p key={first} className="tz-msg__lead">
+        {lines[first]}
+      </p>
+    );
   // длинный ответ — свёрнут: первые строки, итог («Итого», «Всего») и кнопка «Развернуть»
   const [open, setOpen] = useState(false);
   const shown = parts.filter((p) => p !== null);
