@@ -3611,5 +3611,8 @@ html:has(.tz-app) body {
 .tz-chat .rate__send { padding-inline: 8px; color: var(--tz-teal); }
 .tz-chat .handoff { padding: 14px; border-radius: 16px; background: var(--tz-card); }
 .tz-chat .handoff__msg + .handoff__msg { margin-top: 10px; }
-.tz-chat .handoff__who { color: var(--tz-teal); }
+.tz-chat .handoff__who { color: var(--tz-teal-d); background: var(--tz-c22); }
+.tz-chat .handoff__text { color: var(--tz-ink); background: var(--tz-c17); }
+.tz-chat .handoff__msg[data-author=client] .handoff__text { background: var(--tz-c22); }
+.tz-chat .tz-msg__options .tz-chip { max-width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .tz-chat .handoff__msg[data-author=client] { text-align: right; }

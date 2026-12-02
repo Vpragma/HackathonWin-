@@ -206,6 +206,11 @@ async def _limited(run: Run, call: ToolCall) -> tuple[str, ...]:
         rest = await tz_talk.leftover(run, low_of(run.message))
     except Exception:  # noqa: BLE001 — не смогли разобрать — значит, поняли не всё
         return ("…",)
+    if call.name == "tz_payment" and call.arguments.get("repeat", True):
+        from apps.agent.tools.tz.pay import repeat_delta
+
+        if delta := repeat_delta(low_of(run.message)):
+            rest = [word for word in rest if word != delta["direction"]]
     known = " ".join(str(v) for k, v in call.arguments.items() if k in ("purpose", "query") and v)
     rest = [w for w in rest if not SERVICE_WORD_RE.fullmatch(w)]
     # назначение словами человека — тоже понятые данные: «назначение: …», «основание: …», «за …», «по договору …», в кавычках

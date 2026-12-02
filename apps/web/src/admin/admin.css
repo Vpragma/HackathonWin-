@@ -2041,7 +2041,7 @@ label.adm-setting > span {
   padding: 0 18px;
   border-radius: 24px;
   background: var(--tz-c22);
-  color: var(--tz-c1);
+  color: var(--tz-c2);
 }
 
 .adm-login .adm-btn[data-kind="main"] {
@@ -2118,15 +2118,3 @@ label.adm-setting > span {
 .adm .adm-side { border-right: 1px solid var(--tz-c6); }
 .adm .adm-brand { color: var(--tz-c2); }
 .adm .adm-nav__item[aria-current="page"] { color: var(--tz-c2); background: var(--tz-c22); }
-:root[data-theme] .adm :is(.adm-panel, .adm-stat, .adm-list, .adm-sheet, .adm-stop, .adm-attention) {
-  --color-info: #24559b;
-  --color-info-surface: #e8f0fd;
-  --color-warn: #774600;
-  --color-warn-surface: #fff0cf;
-  --color-ok: var(--tz-c2);
-  --color-ok-surface: var(--tz-c22);
-  --color-danger: #9c2542;
-  --color-danger-surface: #ffebee;
-  --color-accent: var(--tz-c1);
-  --color-accent-text: var(--tz-c2);
-}

@@ -19,6 +19,7 @@ from apps.agent import texts
 from apps.agent.core import intent, offtopic, payees, tz_more, tz_open, tz_talk
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification
+from apps.agent.tools.tz.pay import repeat_delta
 from apps.common.agent_response import AgentResponse, Option
 from apps.common.bank import EDITABLE_STATUSES, BankError
 from apps.common.money import format_money
@@ -329,6 +330,10 @@ async def _route(orch: Orchestrator, run: Run, low: str) -> tuple[ToolCall | boo
     if picked is None or offtopic_rules(orch, run):
         return picked, []
     rest = await tz_talk.leftover(run, low)
+    if isinstance(picked, ToolCall) and picked.name == "tz_payment" and picked.arguments.get("repeat", True):
+        delta = repeat_delta(low)
+        if delta:
+            rest = [word for word in rest if word != delta["direction"]]
     if rest and isinstance(picked, ToolCall) and low_of(str(picked.arguments.get("query") or "-")) in rest and len(rest) == 1:
         rest = []
     return picked, rest

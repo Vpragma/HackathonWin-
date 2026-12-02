@@ -89,6 +89,23 @@ SERVICE_RES = [
 ]
 # сумма названа, но не годится: ноль или минус
 ZERO_SAID_RE = re.compile(r"(?<![\d.,])0(?:[.,]0{1,2})?\s*(?:byn|бел\w*\s+руб\w*|руб\w*|р\.)(?![а-яё])|(?<![а-яё])(?:на|в)\s+0(?:[.,]0{1,2})?(?![\d.,])|(?:^|\s)[-−–]\s?\d|(?<![а-яё])минус\s+\d", re.I)
+# Добавка относится к взятому из банка образцу. Величина изменения никогда не становится суммой поручения.
+REPEAT_DELTA_RE = re.compile(
+    r"(?<!\w)на\s+(?P<delta>\d{1,12}(?:[.,]\d{1,2})?)\s*(?:byn\s*|руб(?:ль|ля|лей)?\s*)?"
+    r"(?P<direction>больше|меньше)\s*[.!]?\s*$", re.I
+)
+
+
+def repeat_delta(text: str) -> re.Match[str] | None:
+    match = REPEAT_DELTA_RE.search(text)
+    if not match:
+        return None
+    prefix = text[:match.start()]
+    if re.search(r"\d|назначени|основани|или\b|либо\b", prefix, re.I):
+        return None
+    return match if re.search(r"\bповтор(?:и|ите|ить)\b", prefix, re.I) else None
+
+
 # у повтора своя сумма: «но сумму поставь 1600», «на этот раз 1600», «только сумма 1600»
 NEW_AMOUNT_RE = re.compile(
     r"(?<![а-яё])(?:сумм\w*(?:\s+(?:\S+\s+){0,2}?(?:поставь|сделай|измени\w*|замени\w*|поменяй|укажи|пусть\s+будет|будет|на))?\s*[:—–-]?|"
@@ -402,7 +419,11 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
     if not named and args.repeat and (m := NEW_AMOUNT_RE.search((ctx.session.message or "").lower().replace("ё", "е"))) is not None:
         named = m.group("sum")  # «повтори платёж № 20095192, но сумму поставь 1600»: сумма — новая, остальное — из образца (x064)
     said = parse_amount(named) if named else None
-    if not args.repeat and (said is None or said <= 0) and ZERO_SAID_RE.search(ctx.session.message or ""):
+    delta = repeat_delta(ctx.session.message or "") if args.repeat and last is not None else None
+    if delta:
+        change = Decimal(delta["delta"].replace(",", "."))
+        said = last.amount + change if delta["direction"].lower() == "больше" else last.amount - change
+    if (delta and said <= 0) or (not args.repeat and (said is None or said <= 0) and ZERO_SAID_RE.search(ctx.session.message or "")):
         # «на 0,00 BYN», «на минус 300»: сумму называет человек — прошлую «как в прошлый раз» не подсовываем (q092)
         line = texts.t("write_guard.zero")
         await ctx.end_phase(line, "clarification")
@@ -547,8 +568,8 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
         # повтор: сумма и назначение — из прошлого платежа в банке, а не из слов просьбы («повтори последний…»)
         if not args.purpose:
             ctx.session.resolved["purpose_exact"] = (purpose or last.purpose or "")[:210]
-        if said is None:
-            ctx.session.resolved["amount"] = f"{last.amount:.2f}"
+        if said is None or delta:
+            ctx.session.resolved["amount"] = f"{amount:.2f}"
     draft_args = CreatePaymentDraftInput(
         counterparty_id=chosen["counterparty_id"],
         amount=f"{amount:.2f}" if amount is not None else None,

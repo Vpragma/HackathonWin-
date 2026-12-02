@@ -116,3 +116,17 @@
   --tz-weight-heading: 650;
   --tz-active-ring: inset 0 0 0 2px var(--tz-teal);
 }
+
+/* Цвета статусов пульта на светлых карточках банка. */
+:root[data-theme] .adm :is(.adm-panel, .adm-stat, .adm-list, .adm-sheet, .adm-stop, .adm-attention, .adm-pending) {
+  --color-info: #24559b;
+  --color-info-surface: #e8f0fd;
+  --color-warn: #774600;
+  --color-warn-surface: #fff0cf;
+  --color-ok: var(--tz-c2);
+  --color-ok-surface: var(--tz-c22);
+  --color-danger: #9c2542;
+  --color-danger-surface: #ffebee;
+  --color-accent: var(--tz-c1);
+  --color-accent-text: var(--tz-c2);
+}

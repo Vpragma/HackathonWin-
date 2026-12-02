@@ -129,7 +129,7 @@ export function JournalSection({ query }: { query: URLSearchParams }) {
   const desk = useDesk();
   const trace = query.get("trace");
   if (trace) return <TurnView id={trace} back={() => desk.open("journal")} />;
-  return <TurnList query={query} />;
+  return <TurnList key={query.toString()} query={query} />;
 }
 
 /** Чем кончился запрос: подписанный документ подписи уже не ждёт. */
