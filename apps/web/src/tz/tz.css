@@ -3216,7 +3216,18 @@ html:has(.tz-app) body {
 .tz-chat__form textarea { font-size: var(--tz-type-input); }
 .tz-payment-list { margin: 8px 0; }
 .tz-payment-list ul { list-style: none; margin: 0; padding: 0; }
-.tz-payment-list li { padding: 8px 0; border-top: 1px solid var(--tz-line); }
+.tz-payment-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+  align-items: end;
+  padding: 8px 0;
+  border-top: 1px solid var(--tz-line);
+}
+/* строка платежа: дата и номер — сверху, получатель — под ними, сумма — справа целиком, без переноса */
+.tz-payment-list li small { grid-column: 1 / -1; }
+.tz-payment-list li span { min-width: 0; overflow-wrap: anywhere; }
+.tz-payment-list li strong { white-space: nowrap; text-align: right; }
 .tz-payment-list small { color: var(--tz-muted); }
 .tz-payment-list strong { font-variant-numeric: tabular-nums; }
 .tz-payment-list__total {
@@ -3443,4 +3454,40 @@ html:has(.tz-app) body {
 }
 .tz-credit.is-best {
   box-shadow: inset 0 0 0 2px var(--tz-mint);
+}
+
+/* свой период в статистике: с дня по день */
+.tz-range {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  margin-bottom: 6px;
+  border-radius: 16px;
+  background: var(--tz-c17);
+}
+.tz-range__row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.tz-range label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--tz-muted);
+}
+.tz-range input {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--tz-line);
+  border-radius: 12px;
+  background: var(--tz-c7);
+  color: var(--tz-ink);
+}
+.tz-range small {
+  color: var(--tz-muted);
+  font-size: 13px;
+}
+.tz-range__bad {
+  color: var(--tz-red) !important;
 }

@@ -925,7 +925,7 @@ async def tz_forecast(ctx: OpContext, args: ForecastInput) -> OpResult:
                                                                      for t, _, _ in dropped[:MAX_ROWS]), what=_cond_words(conds)))  # fmt: skip
     worst = min(rest, after) if pend.counted else rest
     if worst < 0:
-        lines += await credit_hint(ctx, result, -worst)
+        lines[1:1] = await credit_hint(ctx, result, -worst)  # сразу под итогом: видно и в свёрнутом ответе
     lines += pend.lines(conds)
     if len(have) > 1:
         # несколько счетов: хватает ли на каждом счёте, с которого шли платежи
@@ -1169,7 +1169,7 @@ async def _all_accounts(ctx: OpContext, result: OpResult, own: list, amount: Dec
         lines.append(T(key, docs=format_money(docs_sum), rest=format_money(after), lack=format_money(-after)))
     lines.append(T("track.forecast.per_account", per=format_money(amount), items="; ".join(f"{p.name} — {format_money(p.balance)}" for p in own)))
     if rest < 0:
-        lines += await credit_hint(ctx, result, -rest)
+        lines[1:1] = await credit_hint(ctx, result, -rest)  # сразу под итогом: видно и в свёрнутом ответе
     lines += pend.lines([])
     lines += await income_lines(ctx, result, docs_seen=pend.any)
     result.summary_lines, result.keep_lines, result.brief = lines, len(lines), lines[0]

@@ -120,7 +120,7 @@ export function Credits() {
                 <button
                   type="button"
                   className="tz-link tz-left"
-                  onClick={() => tz.openChat(`Оформи ${o.title.replace(/^Кредит\s+/u, "кредит ")} на ${money(o.min_amount ?? o.limit)}`)}
+                  onClick={() => tz.openChat(`Хочу оформить ${o.title.replace(/^Кредит\s+/u, "кредит ")}`)}
                 >
                   Оформить через помощника
                 </button>

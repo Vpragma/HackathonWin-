@@ -2867,7 +2867,7 @@
     "isFavorite": false
   },
   {
-    "id": 20095231,
+    "id": 20095229,
     "attributes": [
       {
         "enumName": "PAYMENT_TYPE",
@@ -2888,6 +2888,99 @@
       {
         "enumName": "COMMON_COLUMNS_DOC_NUMBER",
         "value": "2026032"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_CUSTOMER_CURRENCY_CODE",
+        "value": "933"
+      },
+      {
+        "enumName": "PAYMENT_PURPOSE",
+        "value": "Оплата по счёту № 15 от 30.11.2026 за доставку"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_AMOUNT",
+        "value": "380.00"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_CONTRAGENT_BANK_COUNTRY_CODE",
+        "value": "112"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_CUSTOMER_UNP",
+        "value": "791006979"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_CUSTOMER_ACCOUNT",
+        "value": "BY28UCHB30131692710539330020"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_CONTRAGENT",
+        "value": "ООО Пи"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_CONTRAGENT_IDENTIFICATION_NUMBER",
+        "value": "200000322"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_CONTRAGENT_ACCOUNT",
+        "value": "BY88UCHB30121962750139530000"
+      },
+      {
+        "enumName": "CONTRAGENT_BANK_NAME",
+        "value": "ОАО «Учебный банк» г. Минск"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_CONTRAGENT_BANK_BIC",
+        "value": "UCHBBY2X"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_DATE_RECEIVED",
+        "value": "01.12.2026 14:39:10"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_DATE_EXECUTION",
+        "value": "01.12.2026 14:41:45"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_DOC_REFERENCE",
+        "value": "IFT0000020095229"
+      }
+    ],
+    "docType": "PAYDOCBY",
+    "status": {
+      "id": 17041,
+      "name": "Исполнен",
+      "businessDescription": null,
+      "iconName": "Success",
+      "statusColor": "#21A19A"
+    },
+    "customerCreatorId": 30700047,
+    "postClientCreatorId": 2000000020,
+    "serviceType": "MOBILE_CLIENT",
+    "isFavorite": false
+  },
+  {
+    "id": 20095231,
+    "attributes": [
+      {
+        "enumName": "PAYMENT_TYPE",
+        "value": "1"
+      },
+      {
+        "enumName": "PAYMENT_URGENCY",
+        "value": "21"
+      },
+      {
+        "enumName": "CHARGES_TYPE",
+        "value": "1"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_DOC_DATE",
+        "value": "01.12.2026"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_DOC_NUMBER",
+        "value": "2026033"
       },
       {
         "enumName": "COMMON_COLUMNS_CUSTOMER_CURRENCY_CODE",
@@ -2972,7 +3065,7 @@
       },
       {
         "enumName": "COMMON_COLUMNS_DOC_NUMBER",
-        "value": "2026033"
+        "value": "2026034"
       },
       {
         "enumName": "COMMON_COLUMNS_CUSTOMER_CURRENCY_CODE",
@@ -3053,7 +3146,7 @@
       },
       {
         "enumName": "COMMON_COLUMNS_DOC_NUMBER",
-        "value": "2026034"
+        "value": "2026035"
       },
       {
         "enumName": "COMMON_COLUMNS_CUSTOMER_CURRENCY_CODE",
@@ -3107,6 +3200,99 @@
     "customerCreatorId": 30700047,
     "postClientCreatorId": 2000000020,
     "serviceType": "MOBILE_CLIENT",
+    "isFavorite": false
+  },
+  {
+    "id": 20095230,
+    "attributes": [
+      {
+        "enumName": "PAYMENT_TYPE",
+        "value": "1"
+      },
+      {
+        "enumName": "PAYMENT_URGENCY",
+        "value": "21"
+      },
+      {
+        "enumName": "CHARGES_TYPE",
+        "value": "1"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_DOC_DATE",
+        "value": "02.12.2026"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_DOC_NUMBER",
+        "value": "2026036"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_CUSTOMER_CURRENCY_CODE",
+        "value": "933"
+      },
+      {
+        "enumName": "PAYMENT_PURPOSE",
+        "value": "Оплата по счёту № 58 от 01.12.2026 за товар"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_AMOUNT",
+        "value": "1250.00"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_CONTRAGENT_BANK_COUNTRY_CODE",
+        "value": "112"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_CUSTOMER_UNP",
+        "value": "200000322"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_CUSTOMER_ACCOUNT",
+        "value": "BY07PRTN30121962750139520000"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_CONTRAGENT",
+        "value": "Индивидуальный предприниматель Васин Александр Сергеевич"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_CONTRAGENT_IDENTIFICATION_NUMBER",
+        "value": "791006979"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_CONTRAGENT_ACCOUNT",
+        "value": "BY94UCHB30131962750139330010"
+      },
+      {
+        "enumName": "CONTRAGENT_BANK_NAME",
+        "value": "ОАО «Учебный банк» г. Минск"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_CONTRAGENT_BANK_BIC",
+        "value": "UCHBBY2X"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_DATE_RECEIVED",
+        "value": "02.12.2026 15:40:10"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_DATE_EXECUTION",
+        "value": "02.12.2026 15:42:45"
+      },
+      {
+        "enumName": "COMMON_COLUMNS_DOC_REFERENCE",
+        "value": "IFT0000020095230"
+      }
+    ],
+    "docType": "PAYDOCBY",
+    "status": {
+      "id": 17041,
+      "name": "Исполнен",
+      "businessDescription": null,
+      "iconName": "Success",
+      "statusColor": "#21A19A"
+    },
+    "customerCreatorId": 30700900,
+    "postClientCreatorId": 0,
+    "serviceType": "INTERNET_CLIENT",
     "isFavorite": false
   }
 ]

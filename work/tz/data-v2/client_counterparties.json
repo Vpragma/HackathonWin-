@@ -44,6 +44,10 @@
     "counterparty_id": "CP-025"
   },
   {
+    "clientId": 2000000020,
+    "counterparty_id": "CP-026"
+  },
+  {
     "clientId": 2000000021,
     "counterparty_id": "CP-005"
   },

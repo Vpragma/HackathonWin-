@@ -634,9 +634,7 @@ function PaymentList({ rows, total }: { rows: Payment[]; total?: string }) {
               {row.date}
               {row.id && ` · № ${row.id}`}
             </small>
-            {" — "}
             <span>{row.payee}</span>
-            {" — "}
             <strong>{row.amount}</strong>
           </li>
         ))}

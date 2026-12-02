@@ -98,7 +98,7 @@ def test_14_15_spending_by_all_accounts(site, phrase):
     r = site.chat(phrase)
     said = text(r)
     assert ops(r) == {"tz_spending"} and "с 01.08.2026 по 02.12.2026 по всем счетам" in said
-    first, total = {"own": ("05.09.2026", "33 926,30 BYN"), "original": ("11.11.2026", "18 391,30 BYN")}[site.set]
+    first, total = {"own": ("05.09.2026", "34 306,30 BYN"), "original": ("11.11.2026", "18 391,30 BYN")}[site.set]
     assert f"Операции в данных банка есть с {first}" in said and total in said and "ООО Гамма —" in said
     assert "списать" not in said and "не назван" not in said and "категори" not in said.lower()
 

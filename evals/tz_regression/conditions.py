@@ -330,6 +330,9 @@ def allowed_base(cid: int) -> frozenset[Decimal]:
     получателю; средние и медианы (обычный платёж); ежемесячные и ждущие документы любыми наборами; разности с остатками."""
     bal = list(balances(cid).values())
     tops = set(bal) | ({sum(bal, Decimal(0))} if bal else set())
+    from apps.mockbank_tz.ext import CREDIT_OFFERS  # предложения банка по кредитам — тоже данные банка (подсказка «не хватает»)
+
+    tops |= {Decimal(str(o[k])) for o in CREDIT_OFFERS for k in ("limit", "min_amount") if o.get(k)}
     ps = pays(cid)
     vals: set[Decimal] = {Decimal(0)} | tops | {p.amount for p in ps if p.amount is not None}
     out, inc = outgoing(cid), incoming(cid)
@@ -357,6 +360,11 @@ def allowed_base(cid: int) -> frozenset[Decimal]:
             sums.add((sum(amts, Decimal(0)) / len(amts)).quantize(CENT, ROUND_HALF_UP))
             for months in (2, 3):
                 sums.add((sum(amts, Decimal(0)) / months).quantize(CENT, ROUND_HALF_UP))
+            # среднее за сентябрь–ноябрь (история прогноза), даже если в группе есть операции декабря
+            hist = [p.amount or Decimal(0) for p in g if p.day and date(2026, 9, 1) <= p.day <= date(2026, 11, 30)]
+            if hist:
+                for months in (2, 3):
+                    sums.add((sum(hist, Decimal(0)) / months).quantize(CENT, ROUND_HALF_UP))
     # сравнение месяцев («на сколько больше, чем в октябре») — разности итогов по месяцам в каждой группе;
     # «категории» (аренда, налоги, поставщики …) — любые наборы получателей за месяц и за три месяца, и их разности
     months = [(date(2026, 9, 1), date(2026, 9, 30)), OCT, NOV]

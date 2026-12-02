@@ -11,7 +11,9 @@ from typing import Literal
 
 from pydantic import Field
 
-from apps.agent.tools.context import OpContext, OpResult
+from apps.agent import texts
+from apps.common.money import parse_amount
+from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
     bank_error_result,
@@ -41,13 +43,43 @@ async def create_credit_request(ctx: OpContext, args: CreditRequestInput) -> OpR
     if kind == "overdraft" and re.search(r"кредит|займ|крэдыт", said) and not re.search(r"овердрафт|авердрафт|оверадрафт", said):
         kind = "credit"  # «хочу кредит», «какие у вас кредиты» — кредиты, а не овердрафт
     same = [o for o in offers if o.kind == kind]
-    amount = args.amount or _amount_in(said)
+    named = next((o for o in same if _short(o.title) and _short(o.title) in said), None)  # «Оформи кредит «Развитие»»
+    if args.comment and named is None:
+        named = next((o for o in same if _short(o.title) and _short(o.title) in args.comment.lower()), None)
+    got = ctx.session.resolved.get("amount")  # ответ на вопрос «на какую сумму?»
+    amount = args.amount or (parse_amount(str(got)) if got else None) or _amount_in(said)
     fits = [o for o in same if amount is not None and (o.min_amount or 0) <= amount <= o.limit]
     offer = min(fits, key=lambda o: o.rate_percent) if fits else (same[0] if same else None)
     if offer is None:
         return not_found("credit_offer")
     step = ctx.step_id
-    ordered = re.search(r"заявк|оформ|пода[йт]|хочу\s+(взять|оформить|получить)", said)
+    ordered = re.search(r"заявк|оформ|пода[йт]|хочу|нужен|нужно|возьм|взять", said) or args.submit or bool(got)
+    if kind == "credit" and ordered and amount is None:
+        # сумму за человека не подставляем: спрашиваем и потом сверяем с рамками кредита
+        pick = named
+        lo = pick.min_amount if pick else min((o.min_amount or Decimal(0)) for o in same)
+        hi = pick.limit if pick else max(o.limit for o in same)
+        f_lo = ctx.facts.money(wlabel("credit_min"), lo or Decimal(0), offer.currency, step=step, event=ev)
+        f_hi = ctx.facts.money(wlabel("credit_limit"), hi, offer.currency, step=step, event=ev)
+        question = wt("briefs.credit_ask_named" if pick else "briefs.credit_ask", offer=pick.title if pick else "",
+                      min=money(lo or Decimal(0), offer.currency), limit=money(hi, offer.currency))  # fmt: skip
+        out = OpResult(status="clarification", brief=question, fact_ids=[f_lo.id, f_hi.id], clarification=Clarification(
+            topic="amount", question=question, reason=texts.t("clarify.amount.why"), options=[], operation="create_credit_request"))  # fmt: skip
+        return out
+    if kind == "credit" and named is not None and amount is not None and not ((named.min_amount or 0) <= amount <= named.limit):
+        # названный кредит на эту сумму не дают: говорим рамки и что подходит, заявку не готовим
+        f_amt = ctx.facts.money(wlabel("credit_amount"), amount, named.currency, step=step, event=None, source="user")
+        f_lo = ctx.facts.money(wlabel("credit_min"), named.min_amount or Decimal(0), named.currency, step=step, event=ev)
+        f_hi = ctx.facts.money(wlabel("credit_limit"), named.limit, named.currency, step=step, event=ev)
+        result.fact_ids += [f_amt.id, f_lo.id, f_hi.id]
+        line = wt("briefs.credit_out", offer=named.title, amount=money(amount, named.currency),
+                  min=money(named.min_amount or Decimal(0), named.currency), limit=money(named.limit, named.currency))  # fmt: skip
+        if fits:
+            f_rate = ctx.facts.text(wlabel("credit_rate"), str(offer.rate_percent).replace(".", ","), step=step, event=ev, raw=str(offer.rate_percent))
+            result.fact_ids.append(f_rate.id)
+            line += " " + wt("briefs.credit_instead", offer=offer.title, rate=str(offer.rate_percent).replace(".", ","))
+        result.summary_lines, result.brief = [line], line
+        return result
     if kind == "credit" and len(same) > 1 and not (ordered and fits):
         # несколько кредитов: все строками — чем больше сумма, тем ниже ставка; под названную сумму — подходящий
         for o in sorted(same, key=lambda o: o.min_amount or 0):
@@ -107,6 +139,12 @@ async def create_credit_request(ctx: OpContext, args: CreditRequestInput) -> OpR
     except BankError as err:
         return bank_error_result(err)
     return document_result(ctx, result, doc, wt("briefs.credit_request", offer=offer.title))
+
+
+def _short(title: str) -> str:
+    """«Кредит «Развитие»» → «развитие»: так человек называет кредит."""
+    m = re.search(r"«([^»]+)»", title)
+    return m.group(1).lower() if m else ""
 
 
 def _amount_in(low: str) -> Decimal | None:
