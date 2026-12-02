@@ -48,6 +48,7 @@ from apps.agent.gateway.adapter_kit import (
     same_day,
     seg,
 )
+from apps.agent.gateway.bank_tz_ext import TzProducts
 from apps.common.bank import (
     EDITABLE_STATUSES,
     Account,
@@ -142,17 +143,17 @@ FEATURES: tuple[tuple[str, str, str, bool], ...] = (
     ("templates", "Шаблоны платежей", "шаблонов платежей", True),
     ("budget", "Платежи в бюджет", "платежей в бюджет", False),
     ("invoices", "Счета на оплату", "счетов на оплату", False),
-    ("cards", "Бизнес-карты", "бизнес-карт", False),
-    ("tariff_plans", "Пакеты услуг", "пакетов услуг", False),
+    ("cards", "Бизнес-карты", "бизнес-карт", True),
+    ("tariff_plans", "Пакеты услуг", "пакетов услуг", True),
     ("salary", "Выплаты сотрудникам", "выплат сотрудникам", False),
     ("batch", "Пакет платежей", "пакета платежей", False),
     ("schedules", "Регулярные платежи", "регулярных платежей", False),
     ("acquiring", "Эквайринг", "эквайринга", False),
-    ("certificates", "Справки", "справок", False),
-    ("deposits", "Депозиты", "депозитов", False),
-    ("fx", "Валюта", "валюты и курсов", False),
-    ("credits", "Кредиты", "кредитов", False),
-    ("credit_request", "Заявка на кредит и овердрафт", "кредитов", False),
+    ("certificates", "Справки", "справок", True),
+    ("deposits", "Депозиты", "депозитов", True),
+    ("fx", "Валюта", "валюты и курсов", True),
+    ("credits", "Кредиты", "кредитов", True),
+    ("credit_request", "Заявка на кредит и овердрафт", "кредитов", True),
     ("overdraft", "Овердрафт к счёту", "подключённого овердрафта", False),
     ("phone_codes", "Код подписи в Telegram", "кодов подписи в Telegram", False),
 )
@@ -294,7 +295,7 @@ class TzMemory:
         self.from_files: dict[str, dict[str, dict[str, str]]] = {}
 
 
-class BankTzGateway(LocalReports, Fallbacks, MappedHttpBank):
+class BankTzGateway(TzProducts, LocalReports, Fallbacks, MappedHttpBank):
     """`BankGateway` банка из ТЗ: чтение и черновики по пропуску человека."""
 
     name = "bank_tz"
@@ -869,6 +870,8 @@ class BankTzGateway(LocalReports, Fallbacks, MappedHttpBank):
         return found[:limit]
 
     async def get_document(self, document_id: str) -> Document:
+        if self.is_ext(document_id):
+            return await self.ext_document(document_id)  # заявка банка: свои точки (bank_tz_ext.py)
         for raw in await self._documents():
             if str(raw.get("id")) == str(document_id):
                 return await self._document(raw)
@@ -984,6 +987,8 @@ class BankTzGateway(LocalReports, Fallbacks, MappedHttpBank):
 
     async def cancel_draft(self, document_id: str, *, idempotency_key: str) -> Document:
         """Отмены в API нет: реквизиты черновика очищаются. Такой документ подписать нельзя — он снова «Черновик»."""
+        if self.is_ext(document_id):
+            return await self.ext_cancel(document_id, idempotency_key)  # заявку банк отменяет сам
         doc = await self.get_document(document_id)
         if doc.status is DocStatus.CANCELLED:
             return doc
@@ -1039,29 +1044,11 @@ def _absent(name: str) -> Any:
 
 # Чего в API банка из ТЗ нет: честный отказ «нет в API», а не выдуманные данные.
 ABSENT = (
-    "list_invoices",
-    "list_obligations",
-    "get_tariffs",
-    "get_fx_rates",
-    "create_document",
     "flag_invoice",
     "link_phone",
     "void_codes",
-    "get_acquiring_summary",
-    "list_cards",
-    "list_credit_offers",
-    "list_deposit_offers",
-    "list_deposits",
     "list_employees",
-    "list_schedules",
     "list_templates",
-    "get_cashback_report",
-    "get_savings_report",
-    "list_card_products",
-    "list_loans",
-    "list_tariff_plans",
-    "preview_early_repayment",
-    "quote_full_repayment",
     "get_overdraft",
 )
 for _name in ABSENT:

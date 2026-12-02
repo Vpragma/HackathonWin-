@@ -163,6 +163,28 @@ class Guests:
             self._rows.clear()
         return len(gone)
 
+    def used(self) -> dict[str, int]:
+        """Сколько сообщений за сегодня у каждого посетителя с пределом — для пульта (ключ — номер клиента)."""
+        today = self.clock.today()
+        out: dict[str, int] = {}
+        with self._lock:
+            for key, row in self._rows.items():
+                if row.day == today and row.messages:
+                    who = key.split("|", 1)[0]
+                    out[who] = out.get(who, 0) + row.messages
+        return out
+
+    def reset(self, client_id: str | None = None) -> int:
+        """Кнопка «Сбросить лимит» в пульте: суточные счётчики сообщений и файлов — с нуля. Без номера — у всех.
+        Пауза между сообщениями остаётся: она против злоупотребления, а не лимит."""
+        with self._lock:
+            keys = [k for k in self._rows if client_id is None or k.split("|", 1)[0] == client_id]
+            for key in keys:
+                row = self._rows[key]
+                row.messages = 0
+                row.files = 0
+        return len(keys)
+
     def bind(self, ident: Identity) -> None:
         """Расход этого хода — на счёт гостей. Ставится в задаче хода: соседние разговоры его не видят."""
         if self.limited(ident):

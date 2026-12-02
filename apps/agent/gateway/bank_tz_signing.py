@@ -62,7 +62,9 @@ class BankTzSigningGateway(BankTzGateway):
 
     async def request_signature_code(self, document_id: str, fingerprint: str) -> CodeChallenge:
         await self._checked(document_id, fingerprint)
-        path = f"{INTERNAL}/clients/{seg(self.client_id)}/documents/{seg(document_id)}/otp"
+        # заявки банка (депозит, погашение, справка…) — свои точки имитации, тот же код на «учебный телефон»
+        part = "ext/documents" if self.is_ext(document_id) else "documents"
+        path = f"{INTERNAL}/clients/{seg(self.client_id)}/{part}/{seg(document_id)}/otp"
         raw = await self.call("POST", path, body={})
         if not isinstance(raw, dict) or not raw.get("challengeId"):
             raise bad_body()
@@ -84,7 +86,8 @@ class BankTzSigningGateway(BankTzGateway):
         if not challenge_id or not code:
             raise BankError(E.SIGNATURE_INVALID, "Нужен одноразовый код", details={"reason": "code_wrong"})
         body = {"signerId": self.user_id, "signType": "OTP_SMS", "signature": str(code)}
-        path = f"/clients/{seg(self.client_id)}/documents/{seg(document_id)}/sign"
+        part = "ext/documents" if self.is_ext(document_id) else "documents"
+        path = f"/clients/{seg(self.client_id)}/{part}/{seg(document_id)}/sign"
         try:
             raw = await self.call("POST", path, body=body, key=f"sign|{document_id}|{challenge_id}|{code}")
         except BankError as err:
@@ -93,6 +96,8 @@ class BankTzSigningGateway(BankTzGateway):
             self._forget()
         if not isinstance(raw, dict):
             raise bad_body()
+        if self.is_ext(document_id):
+            return self._ext_doc(raw)
         return await self._document(raw)
 
     async def acknowledge_fraud_hold(self, document_id: str, answer: str) -> Document:

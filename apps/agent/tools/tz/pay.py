@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from typing import Any
 
@@ -36,8 +37,8 @@ from apps.agent.tools.tz.common import (
     resolve_payee,
     variants_of,
 )
-from apps.common.agent_response import Option
-from apps.common.bank import BankError, BankErrorCode
+from apps.common.agent_response import Option, ResponseView
+from apps.common.bank import EDITABLE_STATUSES, BankError, BankErrorCode
 from apps.common.money import format_date, format_money, parse_amount
 from apps.common.operations import RiskClass
 
@@ -53,6 +54,92 @@ class PaymentInput(OpInput):
     from_account_id: str | None = Field(default=None, max_length=64, description="Счёт списания, если выбран")
     document_id: str | None = Field(default=None, max_length=32, description="Повторить этот документ: реквизиты из него")
     favorite: bool = Field(default=False, description="Образец — избранный документ (шаблон) этого контрагента")
+    allow_duplicate: bool = Field(default=False, description="Человек подтвердил: нужен второй такой же документ")
+
+
+STATUS_WORDS = {"draft": "черновик", "awaiting_signature": "ждёт подписи"}
+
+# --- назначение — только суть (запись 02.12 11:45, п. 2) -------------------------------------------------------------
+_W = r"(?<![а-яё])"
+SERVICE_RES = [
+    # «…, получателя уточню», «сумму скажу следующим сообщением», «счёт укажу отдельно», «остальные детали дам дальше»
+    re.compile(r"[,;.]?\s*" + _W + r"(?:получател\w*|сумм\w*|сч[её]т\w*(?:\s+получател\w*)?|реквизит\w*|назначени\w*|детал\w*|остальн\w*(?:\s+детал\w*)?|номер\w*\s+договор\w*)\s+(?:\S+\s+){0,2}?(?:уточн\w*|скаж\w*|назов\w*|пришл\w*|дам|сообщ\w*|укаж\w*|подбира\w*|позже|потом|отдельн\w*|следующ\w*|дальше|пока\s+не\s+\w+)\b.*$", re.I),
+    re.compile(r"[,;.]?\s*" + _W + r"(?:втор\w+|лишн\w+)\s+(?:документ\w*|плат[её]ж\w*|черновик\w*)\s+не\s+нуж\w*.*$", re.I),
+    re.compile(r"[,;.]?\s*" + _W + r"(?:остальное|прочее)\s+(?:как\s+сказал\w*|не\s+меняй\w*|оставь\w*).*$", re.I),
+    re.compile(r"[,;.]?\s*" + _W + r"(?:этого|этот|в\s+этом)\s+черновик\w*.*$", re.I),
+]
+LEAD_RE = re.compile(r"^(?:(?:нет|стоп|ладно|короче|ну|хорошо|ок|окей|итак)[\s,.!:—-]+)+", re.I)
+MONTH_FORMS = [
+    ("январь", "января", "январе"), ("февраль", "февраля", "феврале"), ("март", "марта", "марте"), ("апрель", "апреля", "апреле"),
+    ("май", "мая", "мае"), ("июнь", "июня", "июне"), ("июль", "июля", "июле"), ("август", "августа", "августе"),
+    ("сентябрь", "сентября", "сентябре"), ("октябрь", "октября", "октябре"), ("ноябрь", "ноября", "ноябре"), ("декабрь", "декабря", "декабре"),
+]  # fmt: skip
+MONTH_ANY_RE = re.compile(_W + r"(" + "|".join(f for forms in MONTH_FORMS for f in forms) + r")(?![а-яё])", re.I)
+SWAP_RE = re.compile(_W + r"(?:поменя\w*|замени\w*|измени\w*|исправ\w*|смени\w*|вместо)" + r"(?![а-яё])", re.I)
+
+
+def purpose_core(text: str | None) -> str | None:
+    """Назначение без служебных слов и обрывков просьбы: «за расходники, получателя уточню» → «за расходники»."""
+    if not text:
+        return text
+    out = LEAD_RE.sub("", text.strip())
+    for rx in SERVICE_RES:
+        out = rx.sub("", out)
+    out = out.strip(" ,;.—-")
+    return out or None
+
+
+def month_of(word: str) -> tuple[int, int] | None:
+    low = word.lower()
+    for i, forms in enumerate(MONTH_FORMS):
+        if low in forms:
+            return i, forms.index(low)
+    return None
+
+
+def swap_month(purpose: str | None, message: str) -> str | None:
+    """«Повтори аренду, только поменяй месяц на декабрь»: в назначении меняется только месяц, остальное — как было (С4)."""
+    if not purpose or not SWAP_RE.search(message):
+        return purpose
+    said = [m for m in (month_of(w) for w in MONTH_ANY_RE.findall(message)) if m is not None]
+    if not said:
+        return purpose
+    target = said[-1][0]
+
+    def put(m: re.Match[str]) -> str:
+        found = month_of(m.group(1))
+        if found is None:
+            return m.group(1)
+        word = MONTH_FORMS[target][found[1]]
+        return word.capitalize() if m.group(1)[:1].isupper() else word
+
+    return MONTH_ANY_RE.sub(put, purpose)
+
+
+def _norm(text: str | None) -> str:
+    return " ".join((text or "").lower().replace("ё", "е").split()).strip(" .,«»\"")
+
+
+async def same_waiting(ctx: OpContext, payee_id: str, payee_iban: str, amount: Decimal | None, purpose: str | None) -> Any | None:
+    """Дублей нет (запись человека 02.12 11:45, п. 2): черновик или документ на подписи тому же получателю на ту же
+    сумму (и с тем же назначением, если оно названо) уже есть — его и показать. Назначение другое — это другой платёж."""
+    if amount is None:
+        return None
+    try:
+        docs, _ = await ctx.gw.tracked("list_documents", limit=500)
+    except BankError:
+        return None
+    head = payee_id.split("~", 1)[0]
+    for d in docs:
+        if d.status not in EDITABLE_STATUSES or d.payee is None or d.amount is None or d.amount != amount:
+            continue
+        if d.payee.id.split("~", 1)[0] != head and not (payee_iban and d.payee.iban == payee_iban):
+            continue
+        theirs = d.fields.purpose if d.fields is not None else ""
+        if purpose and theirs and _norm(purpose) != _norm(theirs):
+            continue
+        return d
+    return None
 
 
 def _variant_label(v: dict[str, Any]) -> str:
@@ -140,7 +227,9 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
     named = args.amount or str(ctx.session.resolved.get("amount") or "")
     said = parse_amount(named) if named else None
     amount: Decimal | None = said if said is not None else (last.amount if args.repeat and last is not None else None)
-    purpose = args.purpose or (last.purpose if args.repeat and last is not None else None)
+    purpose = purpose_core(args.purpose) or (last.purpose if args.repeat and last is not None else None)
+    if args.repeat and last is not None and not args.purpose:
+        purpose = swap_month(purpose, ctx.session.message)  # «только поменяй месяц на декабрь»
     if args.repeat and last is not None:
         notes.append(T("pay.sample", number=last.document_id or "", date=format_date(last.booked_at.date()),
                        amount=format_money(last.amount, last.currency)))  # fmt: skip
@@ -218,13 +307,29 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
         notes.append(T("pay.account_from_directory", acc=payee_tail(chosen["iban"])))
     gap(result, "no_fees")
 
+    if not args.allow_duplicate and (twin := await same_waiting(ctx, chosen["counterparty_id"], chosen["iban"], amount, purpose)) is not None:
+        # такой документ уже ждёт: показать его, новый не создавать; второй — только по явному «создать ещё один»
+        status = STATUS_WORDS.get(str(getattr(twin.status, "value", twin.status)), "ждёт подписи")
+        line = T("pay.duplicate", number=twin.number, amount=format_money(twin.amount or 0, twin.currency),
+                 counterparty=twin.payee.name if twin.payee else cp.name,
+                 purpose=(twin.fields.purpose if twin.fields else "") or "—", status=status)  # fmt: skip
+        await ctx.end_phase(line)
+        options = [call_option(1, T("ask.duplicate.again"), NAME, **{**mine, "counterparty_id": chosen["counterparty_id"], "query": None,
+                                                                   "allow_duplicate": True, "amount": f"{amount:.2f}" if amount is not None else None}),
+                   Option(id="cancel", label=T("ask.duplicate.keep"), payload={"action": "cancel"})]  # fmt: skip
+        asked = choose(NAME, "duplicate", options)
+        asked.clarification.question = " ".join([line, asked.clarification.question])  # type: ignore[union-attr]
+        asked.view = ResponseView(link_url=f"/tz/documents/{twin.id}")
+        ctx.session.resolved["duplicate_of"] = twin.id
+        return asked
+
     # дальше — общая операция платежа: проверки, документ в банке, карточка подписи
     ctx.session.resolved["counterparty_id"] = chosen["counterparty_id"]
     ctx.session.resolved["from_account_id"] = purse.acc.id
     if args.repeat and last is not None:
         # повтор: сумма и назначение — из прошлого платежа в банке, а не из слов просьбы («повтори последний…»)
         if not args.purpose:
-            ctx.session.resolved["purpose_exact"] = (last.purpose or "")[:210]
+            ctx.session.resolved["purpose_exact"] = (purpose or last.purpose or "")[:210]
         if said is None:
             ctx.session.resolved["amount"] = f"{last.amount:.2f}"
     made = await create_payment_draft(

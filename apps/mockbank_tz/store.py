@@ -166,6 +166,7 @@ class TzBank:
         """Прочитать файлы набора заново: всё созданное в показе пропадает. Можно назвать другой набор."""
         if data_dir is not None:
             self.data_dir = data_dir
+        self.__dict__.pop("ext_state", None)  # свои заявки (apps/mockbank_tz/ext.py) — тоже с чистого листа
         self.clients: dict[int, dict[str, Any]] = {int(c["id"]): c for c in self._read("clients.json")}
         self.balances: dict[tuple[int, str], Decimal] = {}
         for row in self._read("balances.json"):

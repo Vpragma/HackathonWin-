@@ -42,7 +42,7 @@ async function legible(page: Page, where: string) {
   const bad = await page.evaluate(() => {
     const out: string[] = [];
     const frame = document.querySelector(".tz-frame")?.getBoundingClientRect();
-    for (const el of document.querySelectorAll<HTMLElement>(".tz-chat .tz-msg *:not(.tz-win__inner *)")) {
+    for (const el of document.querySelectorAll<HTMLElement>(".tz-chat .tz-msg *")) {
       const r = el.getBoundingClientRect();
       if (!r.width || !el.childNodes.length || ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim())) continue;
       const size = parseFloat(getComputedStyle(el).fontSize);
@@ -54,7 +54,7 @@ async function legible(page: Page, where: string) {
   expect(bad, where).toEqual([]);
 }
 
-test("окно в приложение: деньги, документы, платёж, выписка; раскрытие с «← К разговору»", async ({ page }) => {
+test("ответ текстом и «Перейти в …»: деньги, документы, платёж, выписка; раскрытие с «← К разговору»", async ({ page }) => {
   test.setTimeout(240_000);
   await login(page);
   await shot(page, "after-01-home.png");
@@ -67,48 +67,48 @@ test("окно в приложение: деньги, документы, пла
   await shot(page, "after-02-assistant-empty.png");
 
   await say(page, "Сколько у меня денег?");
-  await expect(lastBot(page).locator(".tz-win--money")).toBeVisible();
-  await expect(lastBot(page).getByRole("button", { name: /Главная · счета.*Открыть/ })).toBeVisible();
+  await expect(lastBot(page).getByRole("button", { name: "Перейти к счетам" })).toBeVisible();
+  await expect(lastBot(page)).toContainText("Всего");
+  await expect(lastBot(page).locator(".tz-win")).toHaveCount(0); // мини-окна больше нет (запись 11:45, п. 5)
   await legible(page, "деньги");
   await shot(page, "after-03-money.png");
 
   await say(page, "Найди платежи Бете");
-  await expect(lastBot(page).locator(".tz-win--docs")).toBeVisible();
-  await expect(lastBot(page).locator(".tz-win__inner .tz-found")).toContainText("Нашёл помощник");
+  await expect(lastBot(page).getByRole("button", { name: /Перейти в документы · \d+/ })).toBeVisible();
+  await expect(lastBot(page)).toContainText("№ "); // номера документов — текстом
   await legible(page, "найденные");
   await shot(page, "after-04-found.png");
-  // нажатие — экран «Документы» с тем же отбором и полосой «← К разговору»
-  await lastBot(page).getByRole("button", { name: /Документы.*Открыть/ }).click();
-  await expect(page.locator(".tz-docs:not(.tz-win__docs) > .tz-found")).toContainText("Нашёл помощник");
+  // нажатие — экран «Документы» с тем же отбором и «← К разговору» в шапке
+  await lastBot(page).getByRole("button", { name: /Перейти в документы/ }).click();
+  await expect(page.locator(".tz-docs > .tz-found")).toContainText("Нашёл помощник");
   await expect(page.getByRole("button", { name: "К разговору" })).toBeVisible();
   await shot(page, "after-05-opened.png");
   await page.getByRole("button", { name: "К разговору" }).click();
-  await expect(lastBot(page).locator(".tz-win--docs")).toBeVisible();
+  await expect(lastBot(page).getByRole("button", { name: /Перейти в документы/ })).toBeInViewport();
 
   await say(page, "Повтори последний платёж Бете");
-  await expect(lastBot(page).locator(".tz-win--draft")).toBeVisible();
+  await expect(lastBot(page).getByRole("button", { name: /Открыть платёж № \d+/ })).toBeVisible();
   await expect(lastBot(page).getByRole("button", { name: "Подписать и отправить" })).toBeVisible();
   await legible(page, "черновик");
   await shot(page, "after-06-draft.png");
 
   await say(page, "Сколько я потратил с августа");
-  await expect(lastBot(page).locator(".tz-win--statement")).toBeVisible();
+  await expect(lastBot(page).getByRole("button", { name: "Перейти к выписке" })).toBeVisible();
   await shot(page, "after-07-statement.png");
 
-  // управление банком (запись 07:40, Б): раздел — окном по адресу, внутри — настоящий экран
+  // управление банком (запись 07:40, Б): переход в раздел по адресу
   await say(page, "Скинь реквизиты счёта");
-  await expect(lastBot(page).locator(".tz-win--screen")).toBeVisible();
-  await expect(lastBot(page).getByRole("button", { name: /Реквизиты счёта.*Открыть/ })).toBeVisible();
+  await expect(lastBot(page).getByRole("button", { name: "Перейти к реквизитам счёта" })).toBeVisible();
   await shot(page, "after-09-requisites.png");
   await say(page, "Что ты сегодня сделал?");
-  await expect(lastBot(page).getByRole("button", { name: /Журнал действий.*Открыть/ })).toBeVisible();
+  await expect(lastBot(page).getByRole("button", { name: "Перейти в журнал действий" })).toBeVisible();
   await shot(page, "after-10-actions.png");
-  await lastBot(page).getByRole("button", { name: /Журнал действий.*Открыть/ }).click();
+  await lastBot(page).getByRole("button", { name: "Перейти в журнал действий" }).click();
   await expect(page.getByRole("heading", { name: "Журнал действий" })).toBeVisible();
   await page.getByRole("button", { name: "К разговору" }).click();
 
   await say(page, "как готовить пельмени");
-  await expect(lastBot(page).locator(".tz-win")).toHaveCount(0);
+  await expect(lastBot(page).locator(".tz-go")).toHaveCount(0);
   await expect(lastBot(page)).toContainText("Пельмени варить не научу");
   await shot(page, "after-08-offtopic.png");
   // нижнее меню симметрично (запись 09:40): два — помощник — два; «Ещё» — продукты и инфо; на 320 подписи целиком

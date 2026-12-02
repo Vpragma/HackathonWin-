@@ -42,7 +42,7 @@ async function fits(page: Page, where: string) {
     if (frame && box) {
       for (const el of frame.querySelectorAll<HTMLElement>("*")) {
         const r = el.getBoundingClientRect();
-        if (!r.width || el.closest(".tz-ribbon, .tz-chips--scroll, .tz-win__inner, .tz-track, [hidden]")) continue;
+        if (!r.width || el.closest(".tz-ribbon, .tz-chips--scroll, .tz-track, [hidden]")) continue;
         if (r.right > box.right + 1 || r.left < box.left - 1) out.push(`за краем: ${el.tagName}.${String(el.className).slice(0, 40)}`);
       }
       const nav = frame.querySelector<HTMLElement>(".tz-nav");
@@ -77,7 +77,7 @@ test("ширины 360–430: без горизонтальной прокрут
   }
 });
 
-test("окно → экран → «← К разговору» в шапке → обратно к окну; при вводе меню прячется", async ({ page }) => {
+test("ответ текстом → «Перейти в …» → «← К разговору» в шапке → обратно к кнопке; при вводе меню прячется", async ({ page }) => {
   await page.setViewportSize({ width: 402, height: 874 });
   await login(page);
   await shot(page, "after-01-home.png");
@@ -86,12 +86,12 @@ test("окно → экран → «← К разговору» в шапке �
   await input.fill("Найди платежи Бете");
   await page.getByRole("button", { name: "Отправить", exact: true }).click();
   await expect(page.locator(".tz-msg--wait")).toHaveCount(0, { timeout: 30_000 });
-  const win = page.locator(".tz-msg--bot").last().locator(".tz-win");
+  const win = page.locator(".tz-msg--bot").last().getByRole("button", { name: /Перейти в документы/ });
   await expect(win).toBeVisible();
-  await expect(win.locator(".tz-skeleton")).toHaveCount(0); // в готовом ответе — без заглушек
-  await fits(page, "ответ с окном");
+  await expect(page.locator(".tz-msg--bot").last().locator(".tz-win")).toHaveCount(0); // мини-окна нет (запись 11:45, п. 5)
+  await fits(page, "ответ с переходом");
   await shot(page, "after-02-window.png");
-  await win.getByRole("button", { name: /Открыть/ }).click();
+  await win.click();
   const back = page.getByRole("button", { name: "К разговору" });
   await expect(back).toBeVisible();
   // в шапке раздела, а не плавающей кнопкой поверх экрана

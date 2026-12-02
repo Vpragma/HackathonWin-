@@ -47,7 +47,7 @@ test("запасное видео: семь сценариев ТЗ и окно 
 
   await say(page, "Сколько у меня денег?");
   await say(page, "Найди платежи Бете");
-  await lastBot(page).getByRole("button", { name: /Документы.*Открыть/ }).click();
+  await lastBot(page).getByRole("button", { name: /Перейти в документы/ }).click();
   await page.waitForTimeout(600);
   await frame(page, "Окно раскрылось: «Документы» с отбором «Нашёл помощник» и «← К разговору»");
   await page.getByRole("button", { name: "К разговору" }).click();

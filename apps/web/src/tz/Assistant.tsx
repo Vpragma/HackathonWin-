@@ -11,7 +11,7 @@ import { attachProblem, fileSize } from "../chat/Attachment";
 import { t } from "../texts";
 import { useVoice } from "../voice/useVoice";
 import { A, attr, bank, type Doc, statusKind } from "./api";
-import { AppWindow, type Win } from "./AppWindow";
+import { GoButton, type Win } from "./AppWindow";
 import { mark, seen } from "./fresh";
 import { isReturning, reducedMotion } from "./motion";
 import { FaultStrip } from "./Check";
@@ -755,19 +755,23 @@ export function windowOf(m: Bot, hasDraft: boolean, found: Doc[], account?: stri
   return null;
 }
 
-/** Ответ с окном: одна-две строки словами, окно в приложение, действия под ним; остальное — свёрнуто. */
+/** Ответ с переходом (запись 02.12 11:45, п. 5): ответ полностью текстом — суммы, номера, статусы, даты; под ним
+ *  действия и одна кнопка «Перейти в …» в нужный раздел с тем же отбором. Строка источника — тихой строкой ниже. */
 function BotWithWindow({ m, win, last, busy, onOption, onWhy, onSign, leave }: BotProps & { win: Win }) {
   const lines = m.text.split("\n").filter(Boolean);
-  const head = win.kind === "money" ? (lines.find((l) => l.startsWith("Всего")) ?? lines[0]) : lines[0];
-  // то, что видно в окне, словами не повторяется: номера документов, реквизиты черновика, источник
-  const shown = /^(№|Источник|Платёж №|Назначение:|Счёт списания —|Счёт …|Всего:)/;
-  const more = lines.filter((l) => l !== head && !shown.test(l));
+  const source = lines.filter((l) => l.startsWith("Источник"));
+  const body = lines.filter((l) => !l.startsWith("Источник"));
   const warn = m.checks.filter((c) => c.result !== "passed");
   const passed = m.checks.filter((c) => c.result === "passed");
   return (
     <div className="tz-msg tz-msg--bot tz-msg--win">
-      <p className="tz-msg__text tz-msg__lead">{head}</p>
-      <AppWindow win={win} />
+      <p className="tz-msg__text tz-msg__lead">{body.join("\n")}</p>
+      {m.more.map((x) => (
+        <p key={x} className="tz-msg__more">
+          {x}
+        </p>
+      ))}
+      {source.length ? <p className="tz-msg__src">{source.join(" ")}</p> : null}
       {warn.map((c) => (
         <p key={c.code} className="tz-warn" data-result={c.result}>
           {c.text}
@@ -779,6 +783,7 @@ function BotWithWindow({ m, win, last, busy, onOption, onWhy, onSign, leave }: B
           {m.alarm.signals.map((s) => (
             <p key={s}>{s}</p>
           ))}
+          {m.alarm.advice ? <p>{m.alarm.advice}</p> : null}
           <p>Банк приостановил документ: пока идёт пауза, код не выдаётся и подпись не принимается.</p>
         </div>
       ) : null}
@@ -792,6 +797,7 @@ function BotWithWindow({ m, win, last, busy, onOption, onWhy, onSign, leave }: B
           </button>
         </div>
       ) : null}
+      <GoButton win={win} />
       {passed.length > 0 ? (
         <details className="tz-fold">
           <summary>Проверено: {passed.length}</summary>
@@ -800,12 +806,6 @@ function BotWithWindow({ m, win, last, busy, onOption, onWhy, onSign, leave }: B
               <li key={c.code}>{c.text}</li>
             ))}
           </ul>
-        </details>
-      ) : null}
-      {more.length > 0 ? (
-        <details className="tz-fold tz-fold--more">
-          <summary>Подробнее</summary>
-          <p className="tz-msg__more">{more.join("\n")}</p>
         </details>
       ) : null}
       {m.options.length > 0 ? (

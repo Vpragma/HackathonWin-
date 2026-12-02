@@ -64,12 +64,12 @@ async function shot(page: Page, name: string) {
 test("остаток: шаги видны сразу, строка о модели, «Почему ты так решил?», журнал знает помощника", async ({ page }) => {
   await login(page);
   await openChat(page);
-  await page.getByRole("button", { name: /^Модель:/ }).click();
-  await expect(page.getByTestId("tz-model-line")).toContainText(/Отвеча(ет|ют)/); // без названия модели (запись 07:30, блок 1)
+  await expect(page.getByRole("button", { name: /^Модель:/ })).toHaveCount(0); // чипа модели нет (запись 11:15)
   await page.getByRole("button", { name: "Сколько у меня денег?" }).click();
   await expect(lastBot(page)).toContainText("44 780,00");
   await expect(lastBot(page).locator(".tz-did summary")).toContainText("Что я сделал");
-  await expect(lastBot(page).locator(".tz-win--money")).toBeVisible(); // окно в приложение: главная со счетами
+  await expect(lastBot(page).getByRole("button", { name: "Перейти к счетам" })).toBeVisible(); // ответ текстом и переход (запись 11:45, п. 5)
+  await expect(lastBot(page)).toContainText("Счёт …0010"); // остаток по каждому счёту — текстом
   await expect(lastBot(page)).not.toContainText("Просьбу разобрал"); // кто разобрал — в «Почему», а не под каждым ответом
   await noOverflow(page, "ответ про остаток");
   await shot(page, "12-assistant-money.png");
@@ -105,11 +105,11 @@ test("поиск: уточнение кнопками → платёж найд�
   await noOverflow(page, "найденный платёж");
   // новая просьба целиком вместо ответа на вопрос — не «последний вариант из списка»
   await say(page, "Покажи платежи Альфе");
-  const many = lastBot(page).getByRole("button", { name: /Документы · нашёл \d+\. Открыть/ });
+  const many = lastBot(page).getByRole("button", { name: /Перейти в документы · \d+/ });
   await expect(many).toBeVisible();
   await many.click();
   await expect(page.getByRole("heading", { name: "Статусы документов" })).toBeVisible();
-  const screen = page.locator(".tz-docs:not(.tz-win__docs)");
+  const screen = page.locator(".tz-docs");
   await expect(screen.locator(".tz-found")).toContainText("Нашёл помощник");
   await expect(screen.locator(".tz-doc").first()).toBeVisible();
   const shown = await screen.locator(".tz-doc").count();
@@ -119,7 +119,7 @@ test("поиск: уточнение кнопками → платёж найд�
   // один найденный документ открывается сразу карточкой
   await page.getByRole("button", { name: "К разговору" }).click();
   await say(page, "Найди последний платёж Альфе");
-  await lastBot(page).getByRole("button", { name: /Документы · № 20095193\. Открыть/ }).click();
+  await lastBot(page).getByRole("button", { name: "Открыть платёж № 20095193" }).click();
   await expect(page.getByRole("heading", { name: "Документ № 20095193" })).toBeVisible();
 });
 
@@ -131,15 +131,15 @@ test("платёж: черновик помощника → в документ�
   await expect(card).toContainText("Черновик платежа подготовлен. Подтвердите отправку.");
   await expect(card).toContainText("1 950,00");
   await expect(card.locator(".tz-did li")).not.toHaveCount(0);
-  await expect(card.locator(".tz-win--draft")).toBeVisible(); // окно: последний шаг формы, поля заполнены
+  await expect(card.getByRole("button", { name: /Открыть платёж № \d+/ })).toBeVisible(); // переход в форму на последнем шаге
   await expect(card.locator(".tz-fold summary").filter({ hasText: "Проверено:" })).toBeVisible();
   await noOverflow(page, "черновик в чате");
   await shot(page, "16-assistant-draft.png");
-  const number = /Платёж № (\d+)/.exec((await card.locator(".tz-win__cap").getAttribute("aria-label")) ?? "")?.[1] ?? "";
+  const number = /Открыть платёж № (\d+)/.exec((await card.locator(".tz-go").innerText()) ?? "")?.[1] ?? "";
   expect(number).not.toBe("");
 
-  // окно раскрывается в форму на последнем шаге; документ помощника — в «Документах», на подписи
-  await card.getByRole("button", { name: /Платёж № \d+ .*Открыть/ }).click();
+  // кнопка раскрывает форму на последнем шаге; документ помощника — в «Документах», на подписи
+  await card.getByRole("button", { name: /Открыть платёж № \d+/ }).click();
   await expect(page.getByRole("heading", { name: "Проверьте документ" })).toBeVisible();
   // переход внутри приложения: разговор остаётся
   await page.evaluate((to) => {
@@ -173,7 +173,7 @@ test("платёж: черновик помощника → в документ�
   await expect(lastBot(page)).toContainText(`Документ № ${number} принят банком. Это ещё не исполнение`);
   await noOverflow(page, "после подписи");
   await shot(page, "18-assistant-signed.png");
-  await lastBot(page).getByRole("button", { name: new RegExp(`Документы · № ${number}\\. Открыть`) }).click();
+  await lastBot(page).getByRole("button", { name: `Открыть платёж № ${number}` }).click();
   await expect(page.locator(".tz-doccard .tz-status--accepted, .tz-doccard .tz-status--executed")).toBeVisible();
 });
 
@@ -208,7 +208,7 @@ test("счёт файлом: получателя нет в справочник
   await expect(page.locator(".tz-chat__file")).toContainText("01-schet-lakkraska.pdf");
   await page.getByRole("button", { name: "Отправить", exact: true }).click();
   await expect(page.locator(".tz-msg--wait")).toHaveCount(0, { timeout: 30_000 });
-  await expect(lastBot(page).locator(".tz-win--draft")).toContainText("365,00");
+  await expect(lastBot(page)).toContainText("365,00");
   await expect(lastBot(page)).toContainText("реквизиты — из приложенного счёта");
   // новый получатель — повод свериться, а не «обман»: красной плашки нет, подпись доступна
   await expect(lastBot(page).locator(".tz-alarm")).toHaveCount(0);

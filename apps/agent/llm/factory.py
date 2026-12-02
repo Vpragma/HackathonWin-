@@ -86,17 +86,27 @@ def _make_live(
         try:
             from apps.agent.llm.claude import ClaudeProvider
 
-            inner = ClaudeProvider(
+            inner: LLMProvider = ClaudeProvider(
                 settings.claude_api_key,
                 model=settings.llm_model,
                 effort=DEFAULT_EFFORT,
                 timeout_s=settings.llm_timeout_s,
             )
+            backup = (settings.llm_fallback_model or "").strip()
+            if backup and backup != settings.llm_model and backup in ALLOWED_CLAUDE_MODELS:
+                from apps.agent.llm.failover import Failover
+
+                spare = ClaudeProvider(
+                    settings.claude_api_key, model=backup, effort=DEFAULT_EFFORT, timeout_s=settings.llm_timeout_s
+                )
+                inner = Failover(inner, spare, on_switch=on_event)
         except ImportError:
             note("LLM_SDK_MISSING", "Библиотека anthropic не установлена, отвечает заглушка")
             return fallback
         ledger = SpendLedger(spend_file(settings))
-        return BudgetGuard(inner, fallback, ledger, settings.llm_budget_usd, on_event=on_event)
+        return BudgetGuard(
+            inner, fallback, ledger, settings.llm_budget_usd, on_event=on_event, total_usd=settings.llm_total_usd
+        )
     if kind == "openai_compat":
         url = (settings.openai_compat_url or "").strip()
         model = (settings.openai_compat_model or "").strip()
@@ -126,6 +136,8 @@ def _make_live(
             timeout_s=settings.llm_timeout_s,
         )
         ledger = SpendLedger(spend_file(settings))
-        return BudgetGuard(giga, fallback, ledger, settings.llm_budget_usd, on_event=on_event)
+        return BudgetGuard(
+            giga, fallback, ledger, settings.llm_budget_usd, on_event=on_event, total_usd=settings.llm_total_usd
+        )
     note("LLM_PROVIDER_NOT_READY", f"Провайдер {kind} ещё не подключён, отвечает заглушка")
     return fallback

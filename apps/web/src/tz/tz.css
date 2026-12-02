@@ -2484,6 +2484,46 @@
 
 /* «Окно в приложение» (запись 02.12 07:40, А; work/DESIGN-RESEARCH.md, решение 1): уменьшенный настоящий экран в рамке
    телефона, подпись одной строкой и «Открыть». Весь блок — одна кнопка: область подписи растянута на окно. */
+/* «Перейти в …» под ответом (запись 02.12 11:45, п. 5): одна кнопка в раздел; раздел вырастает из неё (motion.ts) */
+.tz-go {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  margin: 10px 0 4px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--tz-card);
+  border: 1px solid var(--tz-line) !important;
+  color: var(--tz-ink);
+  font-size: 15px !important;
+  font-weight: 600;
+  text-align: left;
+  transition: transform 120ms var(--tz-ease, ease-out), background-color 120ms;
+}
+.tz-go span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tz-go .tz-icon {
+  flex: none;
+  color: var(--tz-teal-d);
+}
+.tz-go:active {
+  transform: scale(0.98);
+}
+.tz-go:focus-visible {
+  outline: 2px solid var(--tz-teal-d);
+  outline-offset: 2px;
+}
+.tz-msg__src {
+  margin: 4px 0 0;
+  color: var(--tz-muted, var(--tz-ink));
+  font-size: 13px;
+  opacity: 0.75;
+}
 .tz-win {
   position: relative;
   display: block;
