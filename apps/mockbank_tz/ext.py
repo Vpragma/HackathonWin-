@@ -97,6 +97,12 @@ def _directory_of(bank: TzBank, cid: int) -> list[dict[str, Any]]:
     return list(seen.values())
 
 
+def _card_blocked(done: list[dict[str, Any]], card_id: str) -> bool:
+    """Последнее подписанное действие с картой: блокировка — заблокирована, разблокировка — снова действует."""
+    acts = [d["details"].get("action") for d in done if d["type"] == "card_action" and d["details"].get("card_id") == card_id]
+    return bool(acts) and acts[-1] == "block"
+
+
 def build(bank: TzBank, cid: int, what: str) -> Any:
     """Данные одной точки для клиента. Карточки и кредита у клиента без счетов нет; каталоги банка — у всех."""
     client = bank.client(cid)
@@ -107,8 +113,10 @@ def build(bank: TzBank, cid: int, what: str) -> Any:
     tail = f"{_seed(cid) % 9000 + 1000}"
     if what == "card-products":
         return CARD_PRODUCTS
+    done = [d for d in state(bank)["docs"].values() if d["client_id"] == cid and d["status"] == "ACCEPTED"]
     if what == "tariff-plans":
-        return {"current": "plan_start", "plans": TARIFF_PLANS}
+        changed = [d["details"].get("plan_id") for d in done if d["type"] == "request" and d["details"].get("kind") == "tariff_change"]
+        return {"current": changed[-1] if changed else "plan_start", "plans": TARIFF_PLANS}
     if what == "deposit-offers":
         return DEPOSIT_OFFERS
     if what == "credit-offers":
@@ -119,12 +127,24 @@ def build(bank: TzBank, cid: int, what: str) -> Any:
     if what == "tariffs":
         return [{"currency": "BYN", "percent": None, "min_fee": None, "max_fee": None, "fixed": None, **t} for t in TARIFFS]
     if what == "deposits":
-        return []
+        # подписанное заявление на депозит — открытый депозит (сумма и счёт — из заявления)
+        out = []
+        for d in done:
+            if d["type"] != "deposit_order":
+                continue
+            offer = next((o for o in DEPOSIT_OFFERS if o["id"] == d["details"].get("offer_id")), DEPOSIT_OFFERS[0])
+            opened = date.fromisoformat(d["updated_at"][:10])
+            out.append({"id": f"dep_{d['id']}", "account_iban": d.get("from_iban") or "", "offer_id": offer["id"], "title": offer["title"],
+                        "amount": d.get("amount") or "0.00", "currency": offer["currency"], "rate_percent": offer["rate_percent"],
+                        "opened_at": opened.isoformat(), "matures_at": (opened + timedelta(days=offer["term_days"])).isoformat(),
+                        "status": "active"})  # fmt: skip
+        return out
     if not main:
         return []
     if what == "cards":
         return [{"id": f"card_{cid}_1", "account_iban": main, "title": "Бизнес-карта Visa Business", "masked_number": f"**** {tail}",
-                 "holder": holder, "status": "active", "expires": f"{today.year + 2}-09", "daily_limit": "3000.00",
+                 "holder": holder, "status": "blocked" if _card_blocked(done, f"card_{cid}_1") else "active",
+                 "expires": f"{today.year + 2}-09", "daily_limit": "3000.00",
                  "daily_used": "0.00", "currency": "BYN"}]  # fmt: skip
     if what == "card-operations":
         rows: list[dict[str, Any]] = []
