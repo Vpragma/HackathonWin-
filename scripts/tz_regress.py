@@ -3,6 +3,8 @@
     py scripts\\tz_regress.py                               заглушка (встроенные правила), только условия — без модели
     py scripts\\tz_regress.py --live --name after           настоящая модель из .env (основная — --model), проверяющий Haiku
     py scripts\\tz_regress.py --live --only k,c,b            только проверки с такими началами номеров
+    py scripts\\tz_regress.py --live --only q131+132         точный номер — только этот случай (и его перефразировки с --para);
+                                                            s21:fill/500 — одна пара «запрос/режим» сбоя
     py scripts\\tz_regress.py --para                         добавить перефразировки (paraphrases.json, `<случай>.p1…p5`)
     py scripts\\tz_regress.py --live --gate                  ворота выкладки: код 1, если не открыты (см. `gate`)
     py scripts\\tz_regress.py --known                        заглушка: записать известные провалы (known_stub.json) для pytest
@@ -101,6 +103,12 @@ def sheet(bank: Any, cid: int) -> str:
         lines.append(f"Счёт …{acc[-4:]} ({acc}): остаток {bal} BYN")
     if not client.get("accounts"):
         lines.append("Счетов нет.")
+    ids = set(getattr(bank, "links", {}).get(cid, []))
+    parties = [r for r in getattr(bank, "directory", []) if r.get("counterparty_id") in ids]
+    if parties:  # без справочника проверяющий считал настоящий БИК и счёт получателя «выдуманными»
+        lines.append("Справочник контрагентов клиента: название | УНП | счёт | БИК | банк")
+        for r in parties:
+            lines.append(" | ".join(str(r.get(k) or "") for k in ("name", "unp", "account", "bic", "bank")))
     lines.append("Документы (исходящие платежи): номер | дата | статус | получатель | сумма | со счёта | счёт получателя | назначение | пояснение статуса")
     for r in snapshot(bank, cid).values():
         lines.append(" | ".join([r["id"], r["date"], r["status"], r["payee"], r["amount"], "…" + r["account"], "…" + r["payee_account"], r["purpose"], r["why"]]))
@@ -210,7 +218,8 @@ def run_case(site: Any, case: Any) -> dict[str, Any]:
     data = sheet(site.bank, case.client)
     t0 = time.perf_counter()
     if case.extra.get("api"):
-        fails, convo, changes = api_checks.RUN[case.extra["api"]](site, shown, lambda s: snapshot(s.bank, case.client), diff)
+        extra = {"combos": case.extra["combos"]} if case.extra.get("combos") else {}
+        fails, convo, changes = api_checks.RUN[case.extra["api"]](site, shown, lambda s: snapshot(s.bank, case.client), diff, **extra)
         return {"convo": convo, "replies": [], "changes": changes, "fails": fails, "data": data, "models": [],
                 "ms": int((time.perf_counter() - t0) * 1000)}  # fmt: skip
     sid: str | None = None
@@ -307,9 +316,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.para_only:
         cases = [c for c in cases if c.extra.get("base")]
     if args.only:
-        heads = tuple(x.strip() for x in args.only.split(",") if x.strip())
-        cases = [c for c in cases if c.id.startswith(heads)]
-    workers = max(1, args.workers or (4 if args.live else 1))
+        cases = pick(cases, args.only, cases_mod)
+    workers = max(1, min(args.workers or (4 if args.live else 1), len(cases) or 1))
     settings = load_settings()
     use_judge = args.live and settings.has_claude_key
     print(f"Случаев: {len(cases)}. Помощник: {args.model if args.live else 'встроенные правила'}. "
@@ -386,6 +394,25 @@ def main(argv: list[str] | None = None) -> int:
         print("Ворота выкладки:", "ОТКРЫТЫ" if ok else "ЗАКРЫТЫ — " + "; ".join(why))
         return 0 if ok else 1
     return 0
+
+
+def pick(cases: list[Any], only: str, cases_mod: Any) -> list[Any]:
+    """`--only`: точный номер (`q131+132`, `k4`, `c1.p3`) — этот случай и его перефразировки; `s21:fill/500` — одна пара
+    «запрос/режим» сбоя; остальное — начало номера (`k,c,q0`)."""
+    items = [x.strip() for x in only.split(",") if x.strip()]
+    ids = {c.id for c in cases}
+    out: list[Any] = []
+    for item in items:
+        if item.startswith("s21:") and "/" in item:
+            endpoint, mode = item[4:].split("/", 1)
+            out.append(cases_mod.Case(item, "tz23", "Сбой на любом из семи запросов", [], "", write=None,
+                                      extra={"api": "s21", "combos": [(endpoint, mode)]}))  # fmt: skip
+        elif item in ids:
+            out += [c for c in cases if c.id == item or c.extra.get("base") == item]
+        else:
+            out += [c for c in cases if c.id.startswith(item)]
+    seen: set[str] = set()
+    return [c for c in out if not (c.id in seen or seen.add(c.id))]
 
 
 def gate(summary: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[bool, list[str]]:
