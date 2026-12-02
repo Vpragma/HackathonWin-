@@ -117,7 +117,7 @@ def test_17_what_for(site):
 
 def test_18_greeting_while_a_question_waits(site):
     first, hello = talk(site, "заплати Альфе", "привет здоровяк йоу ауф")
-    assert text(hello).startswith("Здравствуйте!") and text(hello).endswith("Сколько и за что перевести получателю ООО Альфа?")
+    assert text(hello).startswith("Здравствуйте.") and text(hello).endswith("Сколько и за что перевести получателю ООО Альфа?")
     assert labels(hello) == labels(first) and "Не понял" not in text(hello)
 
 

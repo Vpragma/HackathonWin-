@@ -126,7 +126,8 @@ test("мёртвых кнопок нет: каждый переключател�
   // «долго» здесь не включаем: с ним сам экран приложения ждёт банк по восемь секунд — это показано в check «Банк отвечает долго»
   for (let i = 0; i < 7; i += 1) {
     const list = groups.nth(i).getByRole("tablist");
-    for (const mode of ["500", "Пусто"]) {
+    // у трёх запросов записи (создание, заполнение, подпись) «пусто» не бывает
+    for (const mode of i < 4 ? ["500", "Пусто"] : ["500"]) {
       await list.getByRole("tab", { name: mode }).click();
       await expect(list.getByRole("tab", { name: mode })).toHaveAttribute("aria-selected", "true");
     }

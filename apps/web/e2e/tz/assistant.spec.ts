@@ -105,10 +105,11 @@ test("поиск: уточнение кнопками → платёж найд�
   await many.click();
   await expect(page.getByRole("heading", { name: "Статусы документов" })).toBeVisible();
   await expect(page.locator(".tz-found")).toContainText("Нашёл помощник");
+  await expect(page.locator(".tz-doc").first()).toBeVisible();
   const shown = await page.locator(".tz-doc").count();
   expect(shown).toBeGreaterThan(1);
   await page.getByRole("button", { name: "Показать все" }).click();
-  expect(await page.locator(".tz-doc").count()).toBeGreaterThan(shown);
+  await expect.poll(() => page.locator(".tz-doc").count()).toBeGreaterThan(shown);
   // один найденный документ открывается сразу карточкой
   await page.getByRole("link", { name: "Главная" }).click();
   await openChat(page);

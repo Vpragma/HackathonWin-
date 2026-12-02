@@ -309,6 +309,7 @@ export function Home() {
               <button
                 type="button"
                 className="tz-iconbtn"
+                hidden={tz.accounts.length === 0}
                 aria-label="Выписка с фильтрами"
                 onClick={() => (account ? navigate(`/tz/statement/${account.number}`) : tz.toast("Выберите счёт: выписка строится по одному счёту"))}
               >
@@ -410,11 +411,17 @@ export function Statement() {
   const [filters, setFilters] = useState(false);
   const todayIso = new Date().toISOString().slice(0, 10);
   const all = operationsOf(tz.docs, account, tz.incomes);
+  const backwards = Boolean(from && to && from > to);
   const rows = all.filter((d) => {
     const day = isoDay(attr(d, A.executed) || attr(d, A.date));
-    if (onlyToday && day !== todayIso) return false;
+    if (onlyToday) return day === todayIso;
+    if (backwards) return false;
     return (!from || day >= from) && (!to || day <= to);
   });
+  const setPeriod = (which: "from" | "to", value: string) => {
+    setOnlyToday(false); // выбран период — «Сегодня» больше не действует
+    (which === "from" ? setFrom : setTo)(value);
+  };
   const groups = new Map<string, Doc[]>();
   for (const d of rows) groups.set(byDay ? attr(d, A.date) : "", [...(groups.get(byDay ? attr(d, A.date) : "") ?? []), d]);
   const paid = rows.filter((d) => !tz.incomes.includes(d));
@@ -443,13 +450,26 @@ export function Statement() {
       }
     >
       <div className="tz-chips">
-        <button type="button" className={onlyToday ? "is-on" : ""} onClick={() => setOnlyToday((v) => !v)}>
+        <button
+          type="button"
+          className={onlyToday ? "is-on" : ""}
+          onClick={() => {
+            setOnlyToday((v) => !v);
+            setFrom("");
+            setTo("");
+          }}
+        >
           Сегодня
         </button>
         <button type="button" className={byDay ? "is-on" : ""} onClick={() => setByDay((v) => !v)}>
           Выписка за каждый день
         </button>
       </div>
+      {backwards ? (
+        <p className="tz-field__error" role="alert">
+          Дата «с» позже даты «по»: поменяйте их местами в фильтрах.
+        </p>
+      ) : null}
       {tz.state === "loading" ? (
         <Skeleton rows={3} />
       ) : rows.length === 0 ? (
@@ -497,13 +517,18 @@ export function Statement() {
           </label>
           <label className="tz-date">
             <span>С даты</span>
-            <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+            <input type="date" value={from} onChange={(e) => setPeriod("from", e.target.value)} aria-invalid={backwards || undefined} />
           </label>
           <label className="tz-date">
             <span>По дату</span>
-            <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+            <input type="date" value={to} onChange={(e) => setPeriod("to", e.target.value)} aria-invalid={backwards || undefined} />
           </label>
-          <button type="button" className="tz-primary" onClick={() => setFilters(false)}>
+          {backwards ? (
+            <p className="tz-field__error" role="alert">
+              Дата «с» позже даты «по»: поменяйте их местами.
+            </p>
+          ) : null}
+          <button type="button" className="tz-primary" disabled={backwards} onClick={() => setFilters(false)}>
             Применить
           </button>
         </Sheet>

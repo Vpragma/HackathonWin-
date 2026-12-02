@@ -7,7 +7,7 @@ import { A, attr, bank, BankError, definite, type Doc, statusKind, uuid } from "
 import { SignSheet } from "./Documents";
 import { accountTitle, cents, fromCents } from "./Home";
 import { useTz } from "./TzApp";
-import { Dialog, Field, iban, Icon, money, Page, Row, Segmented, Sheet, today } from "./ui";
+import { Dialog, Field, iban, Icon, money, Page, Row, Segmented, Sheet, shortIban, today } from "./ui";
 
 type Item = { title: string; note?: string; icon: string; live?: boolean };
 const RUB: Item[][] = [
@@ -50,18 +50,27 @@ export function CreateList() {
           ["fx", "Валютные"],
         ]}
       />
+      {tz.state === "ready" && tz.accounts.length === 0 ? (
+        <div className="tz-card tz-note" role="note">
+          <p>
+            <strong>Платить не с чего:</strong> у организации нет счетов. Откройте счёт в банке — платежи появятся здесь.
+          </p>
+        </div>
+      ) : null}
       {(tab === "rub" ? RUB : FX).map((group, i) => (
         <div key={i} className="tz-card tz-menu">
           {group.map((item) => (
             <button
               key={item.title}
               type="button"
-              onClick={() => (item.live ? navigate("/tz/create/payment") : tz.stub(`«${item.title}» в прототипе не подключено: в API банка есть только платёжное поручение в белорусских рублях.`))}
+              className={item.live ? "" : "is-stub"}
+              onClick={() => (item.live && tz.accounts.length === 0 && tz.state === "ready" ? tz.stub("У организации нет счетов: платёж создать не с чего.") : item.live ? navigate("/tz/create/payment") : tz.stub(`«${item.title}» в прототипе не подключено: в API банка есть только платёжное поручение в белорусских рублях.`))}
             >
               <Icon name={item.icon} />
               <span>
                 {item.title}
                 {item.note ? <small>{item.note}</small> : null}
+                {item.live ? null : <em className="tz-stubmark">нет в прототипе</em>}
               </span>
             </button>
           ))}
@@ -166,12 +175,14 @@ export function PaymentForm() {
     if (at === 1) {
       const amount = normAmount(form.amount);
       if (!form.account) bad.account = "Выберите счёт списания";
-      if (!amount || cents(amount) <= 0) bad.amount = "Сумма должна быть больше нуля";
+      if (/^\s*\d[\d\s]*[.,]\d{3,}\s*$/.test(form.amount)) bad.amount = "Не больше двух знаков после запятой: например, 12,35";
+      else if (!amount || cents(amount) <= 0) bad.amount = "Сумма должна быть больше нуля";
       else if (available && cents(available) < cents(amount)) bad.amount = `На счёте не хватает ${money(fromCents(cents(amount) - cents(available)))} BYN`;
     }
     if (at === 2) {
       if (!form.purpose.trim()) bad.purpose = "Укажите назначение платежа";
       else if (form.purpose.length > 210) bad.purpose = "Не длиннее 210 знаков";
+      else if ((form.purpose.match(/[A-Za-zА-Яа-яЁё]/g) ?? []).length < 5) bad.purpose = "Слишком коротко: напишите, за что платёж, — например, «за бумагу по счёту № 12»";
     }
     setErrors(bad);
     return Object.keys(bad).length === 0;
@@ -302,7 +313,7 @@ export function PaymentForm() {
           />
           {form.mode === "directory" ? (
             <>
-              <Field name="payeeAccount" label="Счет получателя" value={form.payeeAccount ? iban(form.payeeAccount) : ""} onPick={() => setPick("payee")} error={errors.payee || errors.payeeAccount || errors.payeeUnp || errors.payeeBic} />
+              <Field name="payeeAccount" label="Счет получателя" value={form.payeeAccount ? shortIban(form.payeeAccount) : ""} onPick={() => setPick("payee")} error={errors.payee || errors.payeeAccount || errors.payeeUnp || errors.payeeBic} />
               {form.payee ? (
                 <div className="tz-card tz-rows tz-rows--tight">
                   <Row label="Получатель" value={form.payee} />
@@ -330,7 +341,7 @@ export function PaymentForm() {
       {step === 1 ? (
         <>
           <h2 className="tz-h">Плательщик</h2>
-          <Field name="account" label="Со счета" value={form.account ? iban(form.account) : ""} onPick={() => setPick("account")} error={errors.account} hint={available ? `Доступно: ${money(available)} BYN` : form.account ? "Остатка по счёту в данных банка нет" : undefined} />
+          <Field name="account" label="Со счета" value={form.account ? shortIban(form.account) : ""} onPick={() => setPick("account")} error={errors.account} hint={available ? `Доступно: ${money(available)} BYN` : form.account ? "Остатка по счёту в данных банка нет" : undefined} />
           <p className="tz-payer">{tz.client?.name}</p>
           <Field name="amount" label="Сумма платежа" value={form.amount} onChange={(amount) => set({ amount })} error={errors.amount} suffix="BYN" inputMode="decimal" maxLength={16} />
           <button type="button" className="tz-link tz-left" onClick={() => tz.stub("Расчёт НДС в прототипе не подключён: сумму НДС можно указать в назначении платежа.")}>

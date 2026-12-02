@@ -33,6 +33,7 @@ export function Products() {
           {FINANCE.map((title, i) => (
             <button key={title} type="button" className={`tz-prod tz-prod--${i % 4}`} onClick={() => off(title)}>
               {title}
+              <em className="tz-stubmark">нет в прототипе</em>
             </button>
           ))}
         </div>
@@ -43,6 +44,7 @@ export function Products() {
           {SERVICE.map((title, i) => (
             <button key={title} type="button" className={`tz-prod tz-prod--${(i + 1) % 4}`} onClick={() => off(title)}>
               {title}
+              <em className="tz-stubmark">нет в прототипе</em>
             </button>
           ))}
         </div>
@@ -56,6 +58,7 @@ export function Products() {
           <span>
             <strong>{title}</strong>
             <small>{note}</small>
+            <em className="tz-stubmark">нет в прототипе</em>
           </span>
         </button>
       ))}

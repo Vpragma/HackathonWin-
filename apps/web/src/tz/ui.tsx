@@ -76,6 +76,11 @@ export function iban(value: string): string {
   return value.replace(/(.{4})/g, "$1 ").trim();
 }
 
+/** Счёт в узком поле: начало и конец целиком, середина — многоточием. На 320 px полный номер обрезал бы конец. */
+export function shortIban(value: string): string {
+  return value.length > 16 ? `${value.slice(0, 4)} ${value.slice(4, 8)} … ${iban(value.slice(-8))}` : iban(value);
+}
+
 /** «11.11.2026 10:17:45» или «11.11.2026» → «2026-11-11» для сравнения и сортировки. */
 export function isoDay(value: string): string {
   const m = /^(\d{2})\.(\d{2})\.(\d{4})/.exec(value);

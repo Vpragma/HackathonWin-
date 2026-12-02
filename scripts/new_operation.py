@@ -1686,6 +1686,21 @@ def drop_texts(text: str, name: str, no: int) -> str:
 
 
 CATALOG_LAST_RE = re.compile(r"^CATALOG_LAST = (\d+)$", re.MULTILINE)
+NEW_OPS_RE = re.compile(r"^NEW_OPS: set\[str\] = (set\(\)|\{[^}\n]*\})", re.MULTILINE)
+
+
+def mark_number(text: str, no: int, *, add: bool) -> str | None:
+    """Номер операции в проверке текстов: подряд за каталогом — CATALOG_LAST, иначе — NEW_OPS. None — места нет."""
+    last = CATALOG_LAST_RE.search(text)
+    if last is not None and int(last.group(1)) == (no - 1 if add else no):
+        return CATALOG_LAST_RE.sub(f"CATALOG_LAST = {no if add else no - 1}", text, count=1)
+    found = NEW_OPS_RE.search(text)
+    if found is None:
+        return None
+    numbers = set(re.findall(r"\d+", found.group(1)))
+    numbers = numbers | {str(no)} if add else numbers - {str(no)}
+    shown = "{" + ", ".join(f'"{n}"' for n in sorted(numbers, key=int)) + "}" if numbers else "set()"
+    return text[: found.start(1)] + shown + text[found.end(1) :]
 
 
 def plan_create(spec: Spec, root: Path) -> tuple[Tree, list[str]]:
@@ -1700,9 +1715,9 @@ def plan_create(spec: Spec, root: Path) -> tuple[Tree, list[str]]:
     tree.write(OPS_INIT, edit_init(tree.read(OPS_INIT), spec.name, add=True))
     tree.write(STUB, edit_stub(tree.read(STUB), spec.name, spec.words, add=True))
     tree.write(TEXTS, edit_texts(tree.read(TEXTS), spec))
-    text = tree.read(TEXTS_TEST)
-    if CATALOG_LAST_RE.search(text):
-        tree.write(TEXTS_TEST, CATALOG_LAST_RE.sub(f"CATALOG_LAST = {spec.no}", text, count=1))
+    text = mark_number(tree.read(TEXTS_TEST), spec.no, add=True)
+    if text is not None:
+        tree.write(TEXTS_TEST, text)
     else:
         notes.append(f"{TEXTS_TEST}: не нашёл CATALOG_LAST — исправьте число операций каталога на {spec.no} руками")
     notes += web_counts(tree, spec.risk, 1)
@@ -1762,7 +1777,8 @@ def plan_remove(name: str, root: Path) -> tuple[Tree, list[str]]:
     tree.write(OPS_INIT, edit_init(tree.read(OPS_INIT), name, add=False))
     tree.write(STUB, edit_stub(tree.read(STUB), name, "", add=False))
     tree.write(TEXTS, drop_texts(tree.read(TEXTS), name, op.no))
-    tree.write(TEXTS_TEST, CATALOG_LAST_RE.sub(f"CATALOG_LAST = {op.no - 1}", tree.read(TEXTS_TEST), count=1))
+    if (text := mark_number(tree.read(TEXTS_TEST), op.no, add=False)) is not None:
+        tree.write(TEXTS_TEST, text)
     notes += web_counts(tree, op.risk, -1)
     return tree, notes
 

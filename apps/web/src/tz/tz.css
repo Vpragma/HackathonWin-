@@ -1574,8 +1574,7 @@
 .tz-msg__more,
 .tz-msg__note {
   margin-top: 6px !important;
-  font-size: 12px;
-  opacity: 0.85;
+  font-size: 14px;
 }
 .tz-msg__by {
   margin-top: 8px !important;
@@ -1585,7 +1584,7 @@
 .tz-msg__note {
   padding-left: 8px;
   border-left: 2px solid var(--tz-c44);
-  color: var(--tz-muted);
+  color: var(--tz-ink);
 }
 .tz-msg--bad {
   background: var(--tz-c61);
@@ -1834,6 +1833,15 @@
 }
 
 @media print {
+  .tz-top {
+    display: block !important;
+  }
+  .tz-top__title {
+    text-align: left;
+  }
+  .tz-stubmark {
+    display: none;
+  }
   .tz-nav,
   .tz-fab,
   .tz-footer,
@@ -1956,4 +1964,16 @@
 .tz-sheet:focus,
 .tz-dialog:focus {
   outline: none;
+}
+
+/* пометка «нет в прототипе»: видно до нажатия, что раздела нет */
+.tz-stubmark {
+  display: block;
+  margin-top: 2px;
+  color: var(--tz-muted);
+  font-size: 11px;
+  font-style: normal;
+}
+.tz-menu button.is-stub {
+  color: var(--tz-c4);
 }

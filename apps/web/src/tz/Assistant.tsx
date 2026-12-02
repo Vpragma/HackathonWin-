@@ -217,7 +217,7 @@ export function Assistant({ hidden, onClose, say }: Props) {
         by: modelTitle(r.model) ? `Просьбу разобрала модель ${modelTitle(r.model)}` : (r.steps ?? []).length > 0 ? "Просьбу разобрал код помощника, модель не вызывалась" : undefined,
       });
       // помощник мог создать, изменить или удалить документ: списки приложения — по свежим данным банка
-      if (doc || (r.steps ?? []).length > 0) void tz.reload();
+      if (doc || (r.steps ?? []).length > 0) void tz.refresh();
     } catch {
       push(plain(NOT_CONNECTED));
     } finally {
@@ -499,7 +499,7 @@ export function Assistant({ hidden, onClose, say }: Props) {
             setSigning(null);
             const note = plain(`Документ № ${signed.id} ${ACCEPTED_NOTE}`);
             push({ ...note, found: [signed.id] });
-            void tz.reload();
+            void tz.refresh();
           }}
         />
       ) : null}
