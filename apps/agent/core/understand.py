@@ -363,6 +363,8 @@ def from_json(data: str | dict[str, Any], *, tails: list[str] | None = None, unm
                 accounts.append(m.group(1))
         direction = DIRECTIONS.get((rp.direction or "").strip().lower())
         statuses = tuple(dict.fromkeys(s for s in (STATUS_WORDS.get(x.strip().lower()) for x in rp.statuses) if s))
+        if statuses == ("executed",):
+            statuses = ()  # «исполненные», «проведённые», «отклонённые не считай» — это и есть платежи по умолчанию
         label = (rp.payee or "").strip()
         payee = back(label).strip() if label else None
         payee_id = ids.get(label) if label else None

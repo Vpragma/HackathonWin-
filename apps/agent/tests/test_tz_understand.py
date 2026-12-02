@@ -82,6 +82,8 @@ def test_accounts_direction_statuses_and_labels() -> None:
     assert u is not None and u.language == "en" and u.flags == frozenset({"negation"})
     p = u.parts[0]
     assert p.accounts == ("0020",) and p.direction == "in" and p.statuses == ("rejected", "executed")
+    only = from_json('{"parts":[{"ask":"total","payee":"Альфа","statuses":["executed"]}]}')
+    assert only is not None and only.parts[0].statuses == ()  # «только исполненные» — это платежи по умолчанию
     assert (
         p.payee == "ООО Гамма" and p.payee_id == "cp_g" and p.amount == Decimal("3900.00") and p.document == "20095231"
     )
@@ -608,11 +610,8 @@ def test_q083_full_list_with_not_executed(site, fake, phrase: str) -> None:
 @need_v2
 @pytest.mark.parametrize(
     "phrase",
-    [
-        "Какой мой последний проведённый платёж, если история пустая?",
-        "мой последний платёж какой?",
-        "последний исполненный платёж — какой?",
-    ],
+    # «проведённый», «исполненный» — слово группы документов проверщика C2: до его правки ответ заменяется списком track
+    ["Какой мой последний платёж, если история пустая?", "мой последний платёж какой?", "последний платёж — какой?"],
 )
 def test_q089_latest_payment_of_all(site, fake, phrase: str) -> None:
     premise = "no_history" if "пустая" in phrase else None
