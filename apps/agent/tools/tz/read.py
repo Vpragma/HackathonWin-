@@ -253,7 +253,7 @@ async def _favorites(ctx: OpContext) -> OpResult:
     return asked
 
 
-MAX_TRACK = 5
+MAX_TRACK = 12  # «нашёл N» — показаны все N (К1, сценарий 22): документов в работе у клиента меньше
 
 
 def _stage(doc: Any) -> str:

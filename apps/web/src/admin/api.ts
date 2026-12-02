@@ -92,6 +92,8 @@ export interface AdminApi {
   /** Вход гостей сайта: открыт ли; дома его нет (404). */
   guestEntry(): Promise<GuestEntry>;
   setGuestEntry(open: boolean): Promise<GuestEntry>;
+  /** «Сбросить лимит»: суточный счётчик сообщений посетителей сайта — с нуля (запись 02.12 11:45). */
+  resetGuestLimit(): Promise<{ reset: number; limit: number }>;
   switchClient(id: string, enabled: boolean): Promise<unknown>;
   unlink(id: string): Promise<{ unlinked: number }>;
   texts(): Promise<TextsData>;
@@ -145,6 +147,7 @@ export function adminApi(call: Call, download: (path: string) => Promise<Blob>):
     clients: () => call("/clients"),
     guestEntry: () => call("/guests/entry"),
     setGuestEntry: (open) => post("/guests/entry", { open }),
+    resetGuestLimit: () => post("/guests/limit/reset", {}),
     switchClient: (x, enabled) => post(`/clients/${id(x)}/assistant`, { enabled }),
     unlink: (x) => post(`/clients/${id(x)}/unlink`),
     texts: () => call("/texts"),

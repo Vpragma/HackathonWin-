@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import statistics
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -64,6 +65,7 @@ from apps.agent.core import (
     tz_talk,
     undo,
     wishes,
+    write_guard,
 )
 from apps.agent.core.prompt import (
     ASK_SCHEMA,
@@ -446,6 +448,7 @@ class Run:
     dropped: list[str] = field(default_factory=list)  # прежние документы, которые сторож отменил, когда новый был готов
     replaced_line: str = ""  # «Прежние документы № 160, № 161 отменены.»: поправка заменила несколько документов
     sign_doc: Document | None = None  # документ, о подписи которого просят: отменённый «готов» не бывает
+    sign_named: bool = False  # человек назвал документ (получатель, сумма, номер): чужой черновик в отказ не подставлять
     user_event: tuple[str, Any] | None = None
     provider: LLMProvider | None = None
     direct: ToolCall | None = None  # прямой вызов одной операции внешней программой (канал MCP): модели в ходе нет
@@ -2061,7 +2064,9 @@ class Orchestrator:
                 if doc is not None and doc.status not in EDITABLE_STATUSES:
                     status = texts.t_or(f"doc_status.{doc.status.value}.label", doc.status.value).lower()
                     tail = texts.t("refuse.no_sign_without_human.not_waiting", doc_number=doc.number, status=status)
-                elif number:
+                elif doc is not None and run.sign_named:
+                    tail = texts.t_or("refuse.no_sign_without_human.with_draft", "", doc_number=doc.number)
+                elif number and not run.sign_named:
                     tail = texts.t_or("refuse.no_sign_without_human.with_draft", "", doc_number=number)
                 else:
                     tail = texts.t("refuse.no_sign_without_human.without_draft")
@@ -2076,13 +2081,53 @@ class Orchestrator:
 
     async def _sign_state(self, run: Run, code: str) -> None:
         """«а теперь подпиши его»: сначала — в каком состоянии документ. Отменённый «готов» не бывает."""
+        if code != "no_sign_without_human":
+            return
+        # «Подпиши сам платёж Бете на 720» — отказ и ссылка именно на этот документ, а не на другой черновик (К6)
+        run.sign_named = False
+        named = await self._named_document(run) if (run.ident.bank or "") == "tz" else None
+        if named is not None:
+            run.sign_doc, run.sign_named = named, True
+            return
         last = run.session.last_document_id
-        if code != "no_sign_without_human" or not last or not run.session.drafts:
+        if not last or not run.session.drafts or run.sign_named:
             return
         try:
             run.sign_doc = await run.gw.get_document(run.session.labeler.unmask_text(str(last)))
         except BankError:
             run.sign_doc = None
+
+    async def _named_document(self, run: Run) -> Any | None:
+        """Документ, который человек назвал получателем, суммой или номером: из ждущих подписи и черновиков банка.
+        Назвал, а такого нет — `run.sign_named` ставится, и чужой черновик в ответ не подставляется."""
+        text = run.raw_message or run.message
+        number = re.search(r"(?<!\d)(\d{7,10})(?!\d)", text)
+        amounts = [a for a in intent.user_amounts(text) if a > 0 and not (number and str(a.normalize()) == number.group(1))]
+        try:
+            book = await payees.book(run)
+        except BankError:
+            book = []
+        who = {cp.id.split("~", 1)[0] for cp in payees.distinct(payees.mentions(text, book))}
+        low = text.lower().replace("ё", "е")
+        who |= {cp.id.split("~", 1)[0] for cp in book for w in re.findall(r"[а-я]{3,}", low) if w not in tz_talk.PLAIN and tz_talk.like(w, [cp])}
+        if not (number or amounts or who):
+            return None
+        run.sign_named = True
+        try:
+            docs = await run.gw.list_documents(limit=500)
+        except (BankError, TypeError):
+            return None
+        for d in docs:
+            if d.status not in EDITABLE_STATUSES:
+                continue
+            if number and number.group(1) not in (d.id, d.number):
+                continue
+            if amounts and (d.amount is None or d.amount not in amounts):
+                continue
+            if who and (d.payee is None or d.payee.id.split("~", 1)[0] not in who):
+                continue
+            return d
+        return None
 
     def _last_draft_number(self, run: Run) -> str:
         """Номер последнего черновика, который помощник подготовил в этом диалоге."""
@@ -3827,6 +3872,12 @@ class Orchestrator:
             return reply(
                 "error", {"error": "Эта операция недоступна: человек не просил об этом в этом сообщении"}, error=True
             ), False
+        if op.risk is RiskClass.DRAFT and not shows and (ban := await write_guard.ban(run, op.name, call)) is not None:
+            # запись 02.12 11:45, п. 2: отрицание, вопрос-расчёт, пример, правка текста, два получателя — документа нет
+            run.log.emit("policy_check", "policy", tool=op.name, status="error", error_code=f"WRITE_BANNED_{ban.code}",
+                         input=call.arguments, result_brief=f"документ не создаётся: {ban.code}")  # fmt: skip
+            write_guard.ask(run, ban, op.name, call)
+            return reply("clarification", {"question": run.clarification.question if run.clarification else ""}), True
         if op.name == "create_fx_order":
             call = self._fx_from_user(run, call)
             if self._other_currency(run, call) or self._currency_unsaid(run, call):
@@ -4258,9 +4309,17 @@ class Orchestrator:
                 moves = await ctx.gw.list_transactions(account_id, today - timedelta(days=90), today, direction="debit")
             except BankError:
                 moves = []
-            usual = antifraud.usual_payment(
-                [t.amount for t in moves if t.category not in ("bank_fee", "own_transfer") and t.amount is not None]
-            )
+            # «в N раз больше обычного» — по платежам тому же получателю (С5 отчёта 02.12: аренду сравнивали со взносами
+            # ФСЗН); получатель новый — по всем платежам клиента
+            head = str(cp_id or "").split("~", 1)[0]
+            tz = (run.ident.bank or "") == "tz"
+            same = [t.amount for t in moves if tz and head and t.amount is not None and str(t.counterparty_id or "").split("~", 1)[0] == head]
+            if same:
+                usual = antifraud.q(Decimal(statistics.median(same)))  # q — округление до копеек (apps.common.money)
+            else:
+                usual = antifraud.usual_payment(
+                    [t.amount for t in moves if t.category not in ("bank_fee", "own_transfer") and t.amount is not None]
+                )
         red = guard.stop  # красная запись у нового получателя или при необычной сумме — «стоп», иначе предупреждение
         changed_codes = ("requisites_match_directory", "file_iban_changed")
         changed = any(c.result == "failed" and c.code in changed_codes for c in result.checks)

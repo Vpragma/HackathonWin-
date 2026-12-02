@@ -376,6 +376,11 @@ def test_open_door_bank_on_site_lives_under_guest_limits(tmp_path):
     assert guests.message(one, "раз") is None and guests.message(one, "два") is None
     assert guests.message(one, "три") == ("GUEST_DAY", {"limit": "2"})
     assert guests.message(two, "раз") is None  # другой вход того же клиента — свой счётчик
+    # «Сбросить лимит» в пульте (запись 02.12 11:45): счётчики сообщений — с нуля, у одного клиента или у всех
+    assert guests.used() == {"2000000020-tz": 3}
+    assert guests.reset("2000000020-tz") == 2
+    assert guests.message(one, "снова") is None and guests.used() == {"2000000020-tz": 1}
+    guests.reset()
     assert guests.message(two, "я" * 51) == ("GUEST_LENGTH", {"limit": "50"})
     assert guests.max_message(one) == 50 and guests.sheet(one, "pay.csv", "text/csv")
     # расход — на счёт гостей; потолок выбран — отвечают правила

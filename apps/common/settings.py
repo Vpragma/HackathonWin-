@@ -97,6 +97,12 @@ class Settings(BaseSettings):
     gigachat_ca_bundle: str | None = Field(default=None, validation_alias="AGENT_GIGACHAT_CA_BUNDLE")
     llm_model: str = Field(default="claude-haiku-5-5", validation_alias="AGENT_LLM_MODEL")
     llm_budget_usd: Decimal = Field(default=Decimal("15"), validation_alias="AGENT_LLM_BUDGET_USD")
+    # Запасная модель: основная не ответила (перегружена, сбой связи, не уложилась) — та же реплика уходит ей.
+    # Пусто — запасной нет (запись человека 02.12 11:45: основная — Sonnet, Haiku — запасной).
+    llm_fallback_model: str = Field(default="claude-haiku-5-5", validation_alias="AGENT_LLM_FALLBACK_MODEL")
+    # Потолок расхода на модель за всё время (счёт с первой записи на томе), поверх суточного. Выбран — отвечают
+    # правила. Пусто — без потолка (дома и в тестах).
+    llm_total_usd: Decimal | None = Field(default=None, validation_alias="AGENT_LLM_TOTAL_USD")
     # Отбор операций чтения под реплику (пункт 8.6): короче подсказка модели. Включается по итогам прогона «до и после».
     tool_selection: bool = Field(default=False, validation_alias="AGENT_TOOL_SELECTION")
     llm_timeout_s: float = Field(default=30.0, validation_alias="AGENT_LLM_TIMEOUT_S")

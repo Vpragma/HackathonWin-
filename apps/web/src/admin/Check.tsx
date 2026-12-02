@@ -317,6 +317,11 @@ function GuestEntryPanel({ allowed }: { allowed: boolean }) {
         return at(r.open ? "clients.entry_opened" : "clients.entry_closed", { n: num(r.out ?? 0) });
       },
     );
+  const resetLimit = () =>
+    void action.run(
+      () => desk.api.resetGuestLimit(),
+      (result) => at("clients.limit_done", { n: num((result as { reset: number }).reset) }),
+    );
   return (
     <>
       <Notes error={action.error} note={action.note} />
@@ -329,6 +334,17 @@ function GuestEntryPanel({ allowed }: { allowed: boolean }) {
           {allowed ? (
             <Button kind={now.open ? "danger" : "main"} onClick={flip} disabled={action.busy}>
               {at(now.open ? "clients.entry_close" : "clients.entry_open")}
+            </Button>
+          ) : null}
+        </div>
+        <div className="adm-entry">
+          <div>
+            <p className="adm-ops__title">{at("clients.limit_title")}</p>
+            <p className="adm-muted">{at("clients.limit_hint")}</p>
+          </div>
+          {allowed ? (
+            <Button kind="main" onClick={resetLimit} disabled={action.busy}>
+              {at("clients.limit_reset")}
             </Button>
           ) : null}
         </div>

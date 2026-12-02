@@ -696,6 +696,33 @@ async def guest_entry_switch(body: GuestEntryBody, request: Request, authorizati
     return {"open": body.open, "count": sum(g["count"] for g in got), "limit": got[0]["limit"], "out": out}
 
 
+@router.get("/guests/limit")
+async def guest_limit(request: Request, authorization: str | None = Header(default=None)):
+    """Суточный лимит сообщений посетителей сайта: предел и сколько уже написали сегодня."""
+    _sees(request, authorization, "clients")
+    agent = request.app.state.admin.agent
+    used = agent.guests.used()
+    return {"limit": agent.settings.guest_messages, "used": [{"client_id": k, "messages": v} for k, v in sorted(used.items())]}
+
+
+class LimitResetBody(Body):
+    client_id: str | None = None
+
+
+@router.post("/guests/limit/reset")
+async def guest_limit_reset(body: LimitResetBody, request: Request, authorization: str | None = Header(default=None)):
+    """«Сбросить лимит»: счётчики сообщений за сутки — с нуля (у одного клиента или у всех)."""
+    staff = _sees(request, authorization, "clients")
+    admin = request.app.state.admin
+    admin.service.need(staff, "clients")
+    who = (body.client_id or "").strip() or None
+    if who is not None and (len(who) > 64 or not who.replace("_", "").replace("-", "").isalnum()):
+        return _fail("NOT_FOUND", 404)
+    n = admin.agent.guests.reset(who)
+    admin.service.log(staff, "guest_limit_reset", data={"client_id": who or "все", "rows": n})
+    return {"reset": n, "limit": admin.agent.settings.guest_messages}
+
+
 @router.post("/clients/{client_id}/assistant")
 async def client_assistant(client_id: str, body: ClientBody, request: Request, authorization: str | None = Header(default=None)):
     staff = _sees(request, authorization, "clients")

@@ -45,7 +45,7 @@ test("стало: телефон", async ({ page }) => {
   await say(page, "Найди платежи Бете");
   await shot(page, "after-04-found.png");
   await say(page, "Повтори последний платёж Бете");
-  await expect(page.locator(".tz-win--draft").last()).toBeVisible();
+  await expect(page.locator(".tz-go--draft").last()).toBeVisible();
   await shot(page, "after-05-draft.png");
   await page.getByRole("button", { name: "Почему ты так решил?" }).click();
   await expect(page.getByRole("dialog", { name: "Почему я так решил" })).toBeVisible();

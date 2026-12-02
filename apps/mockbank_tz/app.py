@@ -293,6 +293,11 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         return JSONResponse(bank_of(claims).sign(cid, int(claims.get("uid") or 0), did, body, key))
 
     # --- внутреннее: вход, код подписи, «телефон» -------------------------------------------------------------------
+    # своё дополнение: продукты «Вежи» в банке из ТЗ (запись 02.12 12:10) — отдельные точки, точки ТЗ не меняются
+    from apps.mockbank_tz import ext
+
+    ext.install(app, API, who, same_client, bank_of, _int)
+
     @app.get(INTERNAL + "/clients")
     async def clients() -> Response:
         return JSONResponse(bank.client_list())

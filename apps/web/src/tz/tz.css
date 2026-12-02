@@ -1980,7 +1980,7 @@
 
 /* --- помощник — вкладка нижнего меню (запись 02.12 01:45) --- */
 .tz-nav {
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr)); /* пять равных долей: два — помощник — два (записи 09:40, 11:15) */
 }
 .tz-nav a span {
   font-size: 10.5px;
@@ -2484,6 +2484,46 @@
 
 /* «Окно в приложение» (запись 02.12 07:40, А; work/DESIGN-RESEARCH.md, решение 1): уменьшенный настоящий экран в рамке
    телефона, подпись одной строкой и «Открыть». Весь блок — одна кнопка: область подписи растянута на окно. */
+/* «Перейти в …» под ответом (запись 02.12 11:45, п. 5): одна кнопка в раздел; раздел вырастает из неё (motion.ts) */
+.tz-go {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  margin: 10px 0 4px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--tz-card);
+  border: 1px solid var(--tz-line) !important;
+  color: var(--tz-ink);
+  font-size: 15px !important;
+  font-weight: 600;
+  text-align: left;
+  transition: transform 120ms var(--tz-ease, ease-out), background-color 120ms;
+}
+.tz-go span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tz-go .tz-icon {
+  flex: none;
+  color: var(--tz-teal-d);
+}
+.tz-go:active {
+  transform: scale(0.98);
+}
+.tz-go:focus-visible {
+  outline: 2px solid var(--tz-teal-d);
+  outline-offset: 2px;
+}
+.tz-msg__src {
+  margin: 4px 0 0;
+  color: var(--tz-muted, var(--tz-ink));
+  font-size: 13px;
+  opacity: 0.75;
+}
 .tz-win {
   position: relative;
   display: block;
@@ -2562,9 +2602,6 @@
 .tz-win__open::after {
   content: " ›";
 }
-.tz-win:hover .tz-win__cap {
-  background: var(--tz-mint);
-}
 .tz-win__glow {
   box-shadow: 0 0 0 3px var(--tz-glow), 0 0 24px var(--tz-glow-soft) !important;
   border-radius: 18px;
@@ -2602,36 +2639,11 @@
   margin-bottom: 8px;
 }
 
-/* полоса «← К разговору» на экране, открытом из окна помощника */
-.tz-backchat {
-  position: absolute;
-  z-index: 30;
-  top: 8px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 8px 16px;
-  border-radius: 999px;
-  background: var(--tz-ink) !important;
-  color: var(--tz-c15) !important;
-  font-size: 15px !important;
-  font-weight: 500;
-  box-shadow: 0 6px 20px var(--tz-shadow-pill);
-}
 @media (prefers-reduced-motion: no-preference) {
   ::view-transition-old(root),
   ::view-transition-new(root) {
     animation-duration: 240ms;
   }
-}
-.tz-app[data-back="chat"] .tz-frame {
-  padding-top: 52px;
-}
-.tz-app[data-back="chat"] .tz-backchat {
-  top: 6px;
 }
 
 /* Чат — часть приложения (запись 02.12 07:30, блок 3, п. 2): основной текст 16, второстепенное 14, мельче 13 нет */
@@ -2953,4 +2965,148 @@ details.tz-pill[open] > ol {
 }
 .tz-docs > .tz-ask-here .tz-icon {
   color: var(--tz-teal-d);
+}
+
+/* ===== Вид на настоящем телефоне (запись 02.12 11:15) ===== */
+/* окно: нажатие — лёгкое сжатие, без заливки и без серой вспышки касания */
+.tz-win {
+  transition: transform var(--tz-press, 120ms) cubic-bezier(0.2, 0, 0, 1);
+  -webkit-tap-highlight-color: transparent;
+}
+.tz-win__cap {
+  -webkit-tap-highlight-color: transparent;
+}
+.tz-win:active {
+  transform: scale(0.98);
+}
+@media (hover: hover) {
+  .tz-win:hover .tz-win__open {
+    text-decoration: underline;
+  }
+}
+/* окно ⇄ экран: общий элемент, кривая и длительность — как у переходов «Вежи» */
+::view-transition-group(tz-morph) {
+  animation-duration: 320ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+::view-transition-old(tz-morph),
+::view-transition-new(tz-morph) {
+  height: 100%;
+  overflow: clip;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 200ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tz-win {
+    transition: none;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+/* «← К разговору» — в шапке раздела, с учётом безопасной зоны; не плавающая кнопка */
+.tz-tochat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 4px;
+  color: var(--tz-teal-d);
+  font-size: 16px;
+  font-weight: 600;
+}
+.tz-top--chat {
+  grid-template-rows: auto auto;
+  padding-top: calc(4px + env(safe-area-inset-top));
+}
+.tz-top--chat .tz-tochat {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.tz-top--chat > .tz-top__title {
+  grid-column: 1 / 3;
+  grid-row: 2;
+  text-align: left;
+  padding-left: 4px;
+}
+.tz-top--chat > .tz-top__right {
+  grid-column: 3;
+  grid-row: 2;
+}
+.tz-backbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: calc(4px + env(safe-area-inset-top)) 12px 0;
+  background: var(--tz-c13);
+}
+/* лента разговора: верхний край мягко тает под шапкой — срезанное сообщение не выглядит полосой */
+.tz-chat__list {
+  position: relative;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--tz-ink) 18px);
+  mask-image: linear-gradient(to bottom, transparent 0, var(--tz-ink) 18px);
+}
+/* клавиатура: приложение — ровно в видимой области, меню спрятано, строка ввода — у клавиатуры */
+.tz-app[data-typing] {
+  bottom: auto;
+  top: var(--tz-vvt, 0);
+  height: var(--tz-vvh, 100%);
+}
+.tz-app[data-typing] .tz-nav {
+  display: none;
+}
+.tz-app[data-typing] .tz-chat {
+  inset: 0;
+}
+html:has(.tz-app),
+html:has(.tz-app) body {
+  overscroll-behavior: none;
+}
+/* единый отступ от края — 16 px на всех экранах оболочки (запись 02.12 11:15) */
+.tz-app {
+  --tz-side: 16px;
+}
+.tz-gap,
+.tz-ops,
+.tz-ask-here {
+  margin-left: var(--tz-side);
+  margin-right: var(--tz-side);
+  width: auto;
+}
+.tz-home__head {
+  padding-left: var(--tz-side);
+  padding-right: var(--tz-side);
+}
+.tz-tiles {
+  padding-left: var(--tz-side);
+  padding-right: var(--tz-side);
+}
+.tz-ribbon,
+.tz-chips--scroll {
+  padding-left: var(--tz-side);
+  padding-right: var(--tz-side);
+  scroll-padding-left: var(--tz-side);
+}
+.tz-ask {
+  margin-left: var(--tz-side);
+  margin-right: var(--tz-side);
+}
+.tz-docs > .tz-daygroup,
+.tz-docs > .tz-found,
+.tz-docs > .tz-card {
+  margin-left: var(--tz-side);
+  margin-right: var(--tz-side);
+}
+.tz-docs .tz-doc {
+  margin-left: var(--tz-side);
+  margin-right: var(--tz-side);
+  width: calc(100% - 2 * var(--tz-side));
+}
+.tz-docs > .tz-daygroup {
+  margin-left: 0;
+  margin-right: 0;
 }

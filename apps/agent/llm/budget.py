@@ -93,17 +93,25 @@ class SpendLedger:
         except (FileNotFoundError, ValueError, OSError):
             data = {}
         if data.get("day") != self.today().isoformat():
-            data = {"day": self.today().isoformat(), "usd": "0", "calls": 0, "tokens_in": 0, "tokens_out": 0}
+            # новые сутки: суточный счёт с нуля, счёт за всё время переходит дальше
+            data = {"day": self.today().isoformat(), "usd": "0", "calls": 0, "tokens_in": 0, "tokens_out": 0,
+                    "total_usd": str(data.get("total_usd") or data.get("usd") or "0")}  # fmt: skip
+        data.setdefault("total_usd", str(data.get("usd") or "0"))
         return data
 
     def spent(self) -> Decimal:
         return Decimal(str(self._read()["usd"]))
+
+    def spent_total(self) -> Decimal:
+        """Расход за всё время, что ведётся этот файл: для потолка проекта."""
+        return Decimal(str(self._read()["total_usd"]))
 
     def add(self, usage: LLMUsage) -> Decimal:
         data = self._read()
         total = Decimal(str(data["usd"])) + usage.cost_usd
         data.update(
             usd=str(total),
+            total_usd=str(Decimal(str(data["total_usd"])) + usage.cost_usd),
             calls=int(data.get("calls", 0)) + 1,
             tokens_in=int(data.get("tokens_in", 0)) + usage.input_tokens,
             tokens_out=int(data.get("tokens_out", 0)) + usage.output_tokens,
@@ -151,16 +159,20 @@ class BudgetGuard:
         ledger: SpendLedger,
         budget_usd: Decimal,
         on_event: EventSink | None = None,
+        total_usd: Decimal | None = None,
     ) -> None:
         self.inner = inner
         self.fallback = fallback
         self.ledger = ledger
         self.budget_usd = Decimal(budget_usd)
+        self.total_usd = None if total_usd is None else Decimal(total_usd)
         self.on_event = on_event
         self._lock = asyncio.Lock()
         self.name = inner.name
 
     def exhausted(self) -> bool:
+        if self.total_usd is not None and self.ledger.spent_total() >= self.total_usd:
+            return True
         return self.ledger.spent() >= self.budget_usd
 
     def _emit(self, payload: dict[str, Any]) -> None:
@@ -178,7 +190,8 @@ class BudgetGuard:
                     "event": "error",
                     "actor": "system",
                     "error_code": "LLM_BUDGET_EXCEEDED",
-                    "result_brief": f"Расход за сутки {self.ledger.spent()} USD ≥ {self.budget_usd} USD, "
+                    "result_brief": f"Расход за сутки {self.ledger.spent()} USD (предел {self.budget_usd}), "
+                    f"за всё время {self.ledger.spent_total()} USD (предел {self.total_usd or '—'}); "
                     f"ответ даёт {self.fallback.name}",
                 }
             )
