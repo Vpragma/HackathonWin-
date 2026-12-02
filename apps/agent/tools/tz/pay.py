@@ -472,7 +472,12 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
                 ctx.facts.money(T("label.balance", acc=p.name), p.balance, step=step, event=p.event)
             lines.append(texts.t("tz.write.short_everywhere", accounts="; ".join(f"{p.name} — {format_money(p.balance or 0)}" for p in rest)))
         lines.append(T("pay.short_next"))
+        from apps.agent.tools.tz.read import credit_hint
+
         short = OpResult(summary_lines=lines, summary_key="answer", keep_template=True, brief=lines[0], keep_lines=len(lines))
+        # не хватает на платёж — сразу под итогом подходящий кредит банка (заявку не готовим, только говорим, что можно)
+        short.summary_lines[1:1] = await credit_hint(ctx, short, lack)
+        short.keep_lines = len(short.summary_lines)
         short.assumptions = result.assumptions
         return short
     if purse.balance is None:
