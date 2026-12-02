@@ -556,13 +556,19 @@ function BotMessage({ m, last, busy, onOption, onWhy, onSign, leave }: BotProps)
   const lines = m.text.split("\n").filter(Boolean);
   const draft = m.doc ? tz.docs.find((d) => String(d.id) === m.doc?.id) : undefined;
   // фраза — первая строка; остальное либо показано карточкой, либо уходит в «подробнее»
+  const found = m.found.map((id) => tz.docs.find((d) => d.id === id)).filter((d): d is Doc => Boolean(d));
   const native = Boolean(m.money || (m.doc && draft) || m.why);
   const head = m.why ? "Объяснение открыто отдельным листом." : m.money ? (lines.find((l) => l.startsWith("Всего")) ?? lines[0]) : native ? lines[0] : null;
   // у черновика карточка уже показывает сумму, получателя, назначение и счёт; важные пояснения остаются строками
-  const rest = m.doc && draft ? lines.slice(1).filter((l) => !/^(Платёж №|Назначение:|Счёт списания —)/.test(l)) : native ? [] : lines;
+  const rest = m.doc && draft
+    ? lines.slice(1).filter((l) => !/^(Платёж №|Назначение:|Счёт списания —)/.test(l))
+    : native
+      ? []
+      : found.length > 0
+        ? lines.filter((l, n) => n === 0 || !/^(№|Источник)/.test(l)) // найденное показано строками документов
+        : lines;
   const warn = m.checks.filter((c) => c.result !== "passed");
   const passed = m.checks.filter((c) => c.result === "passed");
-  const found = m.found.map((id) => tz.docs.find((d) => d.id === id)).filter((d): d is Doc => Boolean(d));
   return (
     <div className={`tz-msg tz-msg--bot${m.kind === "error" ? " tz-msg--bad" : ""}`}>
       {head ? <p className="tz-msg__text">{head}</p> : null}

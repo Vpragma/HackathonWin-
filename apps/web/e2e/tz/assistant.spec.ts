@@ -33,7 +33,7 @@ async function openChat(page: Page) {
 
 async function say(page: Page, text: string) {
   await page.getByLabel("Сообщение помощнику").fill(text);
-  await page.getByRole("button", { name: "Отправить" }).click();
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
   await expect(page.locator(".tz-msg--wait")).toHaveCount(0, { timeout: 30_000 });
 }
 
@@ -200,7 +200,7 @@ test("счёт файлом: получателя нет в справочник
   await openChat(page);
   await page.locator('.tz-chat input[type="file"]').setInputFiles(INVOICE);
   await expect(page.locator(".tz-chat__file")).toContainText("01-schet-lakkraska.pdf");
-  await page.getByRole("button", { name: "Отправить" }).click();
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
   await expect(page.locator(".tz-msg--wait")).toHaveCount(0, { timeout: 30_000 });
   await expect(lastBot(page).locator(".tz-draft")).toContainText("365,00");
   await expect(lastBot(page)).toContainText("реквизиты — из приложенного счёта");

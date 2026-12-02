@@ -2317,3 +2317,68 @@
   color: var(--tz-teal-d);
   font-size: 13px;
 }
+
+/* --- ближе к образцу (запись 02.12 01:15, «оболочка ближе к образцу») --- */
+.tz-org strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.tz-acc__kind {
+  font-size: 15px;
+}
+.tz-acc__iban {
+  font-size: 13px;
+}
+.tz-acc__sum {
+  font-size: 32px;
+  font-weight: 700;
+}
+.tz-acc__sum small {
+  font-size: 15px;
+}
+.tz-acc__actions {
+  gap: 10px;
+  padding: 8px 0 10px;
+}
+.tz-acc__actions button {
+  width: 112px;
+  min-height: 74px;
+  border-radius: 16px;
+  font-size: 14px;
+}
+.tz-ask__hints {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+/* На компьютере — приложение в рамке телефона по центру: показывать будем на проекторе */
+@media (min-width: 720px) and (min-height: 640px) {
+  .tz-app {
+    display: grid;
+    place-items: center;
+    background:
+      radial-gradient(60% 50% at 20% 20%, var(--tz-c22), transparent 70%),
+      radial-gradient(50% 50% at 85% 80%, var(--tz-c57), transparent 70%),
+      var(--tz-c42);
+  }
+  .tz-frame {
+    width: 400px;
+    height: min(860px, calc(100vh - 48px));
+    border-radius: 44px;
+    border: 10px solid var(--tz-c49);
+    box-shadow:
+      0 30px 80px var(--tz-c48),
+      0 0 0 2px var(--tz-c50);
+  }
+}
+@media print {
+  .tz-app {
+    display: block;
+  }
+  .tz-frame {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    width: 100%;
+    height: auto;
+  }
+}

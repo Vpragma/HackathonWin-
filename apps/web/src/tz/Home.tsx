@@ -130,8 +130,9 @@ function AskLine({ toSign }: { toSign: number }) {
   const navigate = useNavigate();
   const hints = [
     ...(toSign > 0 ? [[`Подписать: ${toSign}`, ""] as const] : []),
-    ["Хватит ли до конца месяца?", "Хватит ли денег до конца месяца?"] as const,
-    ["Сколько потратил в месяце?", "Сколько я потратил в этом месяце?"] as const,
+    ["Хватит до конца месяца?", "Хватит ли денег до конца месяца?"] as const,
+    ["Траты за месяц", "Сколько я потратил в этом месяце?"] as const,
+    ["Где мой платёж?", "Где мой платёж?"] as const,
   ].slice(0, 3);
   return (
     <section className="tz-ask" aria-label="Помощник">

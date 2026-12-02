@@ -41,7 +41,7 @@ async function noOverflow(page: Page, where: string) {
     const frame = document.querySelector(".tz-frame");
     if (!frame) return ["нет .tz-frame"];
     const box = frame.getBoundingClientRect();
-    const scrollers = [".tz-track", ".tz-ribbon", ".tz-chips--scroll"];
+    const scrollers = [".tz-track", ".tz-ribbon", ".tz-chips--scroll", ".tz-ask__hints"];
     return [...frame.querySelectorAll<HTMLElement>("*")]
       .filter((el) => !scrollers.some((s) => el.closest(s)))
       .filter((el) => {
@@ -277,7 +277,7 @@ test("продукты и инфо: заглушка честная, профи�
   await page.getByRole("button", { name: "Написать в чат" }).click();
   await expect(page.getByRole("region", { name: "Помощник" })).toBeVisible();
   await page.getByLabel("Сообщение помощнику").fill("Сколько у меня денег?");
-  await page.getByRole("button", { name: "Отправить" }).click();
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
   await expect(page.locator(".tz-msg--bot").last()).not.toHaveText("Думаю…");
   await page.getByRole("link", { name: "Инфо" }).click();
   // выход возвращает к выбору клиента

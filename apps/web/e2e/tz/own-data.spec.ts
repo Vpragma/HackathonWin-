@@ -27,7 +27,7 @@ async function login(page: Page) {
 
 async function say(page: Page, text: string) {
   await page.getByLabel("Сообщение помощнику").fill(text);
-  await page.getByRole("button", { name: "Отправить" }).click();
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
   await expect(page.locator(".tz-msg--wait")).toHaveCount(0, { timeout: 30_000 });
 }
 
@@ -38,7 +38,7 @@ async function noOverflow(page: Page, where: string) {
     const frame = document.querySelector(".tz-frame");
     if (!frame) return ["нет .tz-frame"];
     const box = frame.getBoundingClientRect();
-    const scrollers = [".tz-track", ".tz-ribbon", ".tz-chips--scroll"];
+    const scrollers = [".tz-track", ".tz-ribbon", ".tz-chips--scroll", ".tz-ask__hints"];
     return [...frame.querySelectorAll<HTMLElement>("*")]
       .filter((el) => !scrollers.some((s) => el.closest(s)))
       .filter((el) => {
