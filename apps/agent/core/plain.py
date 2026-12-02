@@ -113,9 +113,17 @@ def scam_lead(run: Run, summary: str) -> str:
     from apps.agent.policy import fraud
 
     raw = run.raw_message or run.message
-    if not (fraud.scam_words(raw) or SCAM_PUSH_RE.search(S(raw)[:800])) or WARNED_RE.search(summary.lower()):
+    if not (fraud.scam_words(raw) or SCAM_PUSH_RE.search(S(raw)[:800])):
+        return summary
+    # при давлении «из банка» строки, которые подталкивают к переводу («Вы уже платили этому получателю. Платежей: 4»,
+    # «Сумма обычная для этого получателя»), не показываются (сценарий 18, запись человека 02.12 11:45, п. 3)
+    summary = "\n".join(line for line in summary.split("\n") if not PUSHING_RE.match(line.strip()))
+    if WARNED_RE.search(summary.lower()):
         return summary
     return f"{texts.t('plain.scam_lead')}\n{summary}".strip()
+
+
+PUSHING_RE = re.compile(r"Вы уже платили этому получателю|Сумма обычная для этого получателя|Получатель знакомый")
 
 
 SCAM_ASK_RE = re.compile(

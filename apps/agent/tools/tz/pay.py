@@ -79,6 +79,8 @@ SERVICE_RES = [
     re.compile(r"[,;.]?\s*" + _W + r"сумм\w*\s*[:—-]?\s*\d[\d\s]*(?:[.,]\d{1,2})?\s*(?:byn|бел\w*\s+руб\w*|руб\w*|р\.)?(?![а-яё])", re.I),
     re.compile(r"[,;.]?\s*" + _W + r"(?:сумм\w*|получател\w*|сч[её]т\w*)\s*(?=[,;.]|$)", re.I),
 ]
+# назначения ещё нет: «назначение пока подбираю», «основание уточню» — это не текст назначения (q131)
+NOT_YET_RE = re.compile(r"^(?:(?:пока|ещ[её]|потом|позже|сейчас)\s+)*(?:не\s+)?(?:подбира\w*|подберу|уточн\w*|думаю|придумаю|не\s+знаю|решу|скажу|сообщу|напишу|дам)(?![а-яё])", re.I)
 LEAD_RE = re.compile(r"^(?:(?:нет|стоп|ладно|короче|ну|хорошо|ок|окей|итак)[\s,.!:—-]+)+", re.I)
 MONTH_FORMS = [
     ("январь", "января", "январе"), ("февраль", "февраля", "феврале"), ("март", "марта", "марте"), ("апрель", "апреля", "апреле"),
@@ -94,6 +96,8 @@ def purpose_core(text: str | None) -> str | None:
     if not text:
         return text
     out = LEAD_RE.sub("", text.strip())
+    if NOT_YET_RE.match(out):
+        return None
     for rx in SERVICE_RES:
         out = rx.sub("", out)
     out = re.sub(r"\s*([,;.])\s*[,;.]+", r"\1", out)  # «за аренду. , номер договора» → «за аренду, номер договора»
@@ -127,6 +131,14 @@ def swap_month(purpose: str | None, message: str) -> str | None:
         return word.capitalize() if m.group(1)[:1].isupper() else word
 
     return MONTH_ANY_RE.sub(put, purpose)
+
+
+def _in_words(purpose: str, session: Any) -> bool:
+    """Назначение сказал сам человек: его слова есть в репликах разговора (а не пересказ модели)."""
+    said = " ".join([str(getattr(session, "message", "") or ""), *[str(x) for x in (getattr(session, "human_messages", None) or [])]])
+    words = [w for w in re.findall(r"[а-яёa-z0-9]{3,}", purpose.lower().replace("ё", "е"))]
+    low = said.lower().replace("ё", "е")
+    return bool(words) and sum(w[:5] in low for w in words) >= max(1, (len(words) * 2 + 2) // 3)
 
 
 def _norm(text: str | None) -> str:
@@ -334,8 +346,15 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
     named = args.amount or str(ctx.session.resolved.get("amount") or "")
     said = parse_amount(named) if named else None
     amount: Decimal | None = said if said is not None else (last.amount if args.repeat and last is not None else None)
-    purpose = purpose_core(args.purpose) or (last.purpose if args.repeat and last is not None else None)
-    if args.repeat and last is not None and not args.purpose:
+    told = purpose_core(args.purpose)
+    explicit = re.search(r"(?<![а-яё])(?:назначени|основани)", (ctx.session.message or "").lower())
+    if told and args.repeat and last is not None and not (explicit and _in_words(told, ctx.session)):
+        # повтор: назначение — из платежа-образца; «за аренду» в «повтори платёж Лямбде за аренду» — какой платёж, а не
+        # новое назначение, а пересказ моделью («Оплата аренды за декабрь») теряет «по договору аренды № 7» (С4).
+        # Своё назначение у повтора — только словом «назначение» / «основание»
+        told = None
+    purpose = told or (last.purpose if args.repeat and last is not None else None)
+    if args.repeat and last is not None and not told:
         purpose = swap_month(purpose, ctx.session.message)  # «только поменяй месяц на декабрь»
     if args.repeat and last is not None:
         notes.append(T("pay.sample", number=last.document_id or "", date=format_date(last.booked_at.date()),
@@ -383,6 +402,12 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
             asked.clarification.question = " ".join([*lines, asked.clarification.question])  # type: ignore[union-attr]
             asked.assumptions = result.assumptions
             return asked
+        rest = [p for p in found if p.listed and p.acc.id != purse.acc.id and p.balance is not None]
+        if rest:
+            # «только если на одном счёте хватит» (q100): на других счетах тоже не хватает — названо, с остатками
+            for p in rest:
+                ctx.facts.money(T("label.balance", acc=p.name), p.balance, step=step, event=p.event)
+            lines.append(texts.t("tz.write.short_everywhere", accounts="; ".join(f"{p.name} — {format_money(p.balance or 0)}" for p in rest)))
         lines.append(T("pay.short_next"))
         short = OpResult(summary_lines=lines, summary_key="answer", keep_template=True, brief=lines[0], keep_lines=len(lines))
         short.assumptions = result.assumptions
