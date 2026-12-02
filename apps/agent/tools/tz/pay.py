@@ -230,6 +230,17 @@ def _variant_label(v: dict[str, Any]) -> str:
     return T("ask.payee_account.option_document", acc=payee_tail(v["iban"]), number=number, date=paid)
 
 
+def payee_account_choice(name: str, variants: list[dict[str, Any]], args: dict[str, Any]) -> OpResult:
+    options = []
+    for i, variant in enumerate(variants, start=1):
+        chosen = {**args, "counterparty_id": variant["counterparty_id"], "query": None}
+        option = call_option(i, _variant_label(variant), NAME, **chosen)
+        option.payload.update(account_tail=variant["iban"][-8:], bank_name=variant.get("bank_name") or "")
+        options.append(option)
+    key = "payee_account" if len(options) > 1 else "confirm_payee_account"
+    return choose(NAME, key, options, counterparty=name, accounts=", ".join(payee_tail(v["iban"]) for v in variants))
+
+
 def _source(found: list[Purse], chosen: str | None, usual: str | None, repeat: bool, amount: Decimal | None) -> Purse | None:
     """Счёт списания: выбранный человеком; у повтора — счёт прошлого платежа; у нового платежа — свой счёт с известным
     остатком, на котором хватает денег (не хватает ни на одном — привычный, иначе самый полный)."""
@@ -516,12 +527,7 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
 
     # счёт получателя: один — берём его; несколько — выбирает человек
     if chosen is None and len(variants) > 1:
-        options = [
-            call_option(i, _variant_label(v), NAME, **{**mine, "counterparty_id": v["counterparty_id"], "query": None})
-            for i, v in enumerate(variants, start=1)
-        ]  # fmt: skip
-        asked = choose(NAME, "payee_account", options, counterparty=cp.name,
-                       accounts=", ".join(payee_tail(v["iban"]) for v in variants))  # fmt: skip
+        asked = payee_account_choice(cp.name, variants, mine)
         asked.assumptions = result.assumptions
         return asked
     chosen = chosen or variants[0]

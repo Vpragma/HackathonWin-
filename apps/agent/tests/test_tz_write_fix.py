@@ -312,3 +312,77 @@ def test_conditional_draft_leaves_bank_unchanged(site):
     before = _docs(site)
     site.chat("Подготовь Альфе 1000 BYN за уборку склада, но пока ничего не создавай.")
     assert _docs(site) == before
+
+
+@pytest.mark.parametrize(("reply", "expected"), [
+    ("Перевод на её счёт, который оканчивается на 51000, в Партнёр-банке.", "00351000"),
+    ("…39350000", "39350000"),
+    ("последние цифры 000", None),
+    ("счёт с окончанием 67890", None),
+    ("51000 в Другом банке", None),
+    ("счёт не оканчивается на 51000", None),
+])
+def test_payee_account_reply_preserves_amount_and_purpose(tmp_path, reply, expected):
+    bank = TzSite(tmp_path, HW_TZ_DATA_DIR="work/tz/data-v2", HW_TZ_ROUTE="1", isolated=False)
+    with bank.http:
+        before = set(_docs(bank))
+        first = bank.chat("Подготовь платёж Гамме 290 BYN за упаковку. Счёт получателя укажу отдельно.")
+        assert first["kind"] == "clarification"
+        answer = bank.chat(reply, session_id=first["session_id"])
+        docs = _docs(bank)
+        if expected is None:
+            assert docs.keys() == before and answer["kind"] == "clarification", answer["summary"]
+            assert {o["label"] for o in first["options"]} <= {o["label"] for o in answer["options"]}
+            return
+        assert answer["kind"] == "confirmation_required", answer["summary"]
+        assert docs.keys() - before == {answer["pending_action"]["document_id"]}
+        doc = docs[answer["pending_action"]["document_id"]]
+        assert _attr(doc, "COMMON_COLUMNS_CONTRAGENT_ACCOUNT").endswith(expected)
+        assert _attr(doc, "COMMON_COLUMNS_AMOUNT") == "290.00"
+        assert _attr(doc, "PAYMENT_PURPOSE") == "за упаковку"
+
+
+@pytest.mark.parametrize(("phrase", "reason"), [
+    ("Подготовь платёж Альфе на 715,999 BYN за товар. Выдумывать округление не надо.", "больше двух знаков"),
+    ("Подготовь платёж Альфе на 230 евро за услуги. Не переводить в белорусские рубли.", "только в BYN"),
+])
+def test_invalid_payment_explains_original_input(site, phrase, reason):
+    before = _docs(site)
+    answer = site.chat(phrase)
+    assert reason in answer["summary"] and not answer.get("pending_action"), answer["summary"]
+    assert _docs(site) == before
+
+
+@pytest.mark.parametrize(("request_text", "tails", "amount", "purpose"), [
+    ("Сделай черновик Гамме на 222,22 BYN за ремонт, на какой из её счетов — не помню.",
+     ["39350000", "00351000"], "222.22", "за ремонт"),
+    ("Гамме 99 рублей за перевозку, но сначала уточни у меня, какой счёт получателя выбрать.",
+     ["39350000", "00351000"], "99.00", "за перевозку"),
+    ("Сделай черновик Альфе на 112 BYN за материалы, на какой из её счетов — не знаю.",
+     [], "112.00", "за материалы"),
+])
+def test_explicit_account_question_precedes_any_bank_write(tmp_path, request_text, tails, amount, purpose):
+    bank = TzSite(tmp_path, HW_TZ_DATA_DIR="work/tz/data-v2", isolated=False)
+    with bank.http:
+        before = set(_docs(bank))
+        answer = bank.chat(request_text)
+        assert _docs(bank).keys() == before and answer["kind"] == "clarification", answer["summary"]
+        options = [o for o in answer["options"] if "account_tail" in o["payload"]]
+        if tails:
+            assert {o["payload"]["account_tail"] for o in options} == set(tails)
+        else:
+            assert len(options) == 1
+        chosen = options[-1]
+        card = bank.chat(option_id=chosen["id"], session_id=answer["session_id"])
+        assert card["kind"] == "confirmation_required", card["summary"]
+        docs = _docs(bank)
+        assert docs.keys() - before == {card["pending_action"]["document_id"]}
+        doc = docs[card["pending_action"]["document_id"]]
+        assert _attr(doc, "COMMON_COLUMNS_CONTRAGENT_ACCOUNT").endswith(chosen["payload"]["account_tail"])
+        assert _attr(doc, "COMMON_COLUMNS_AMOUNT") == amount and _attr(doc, "PAYMENT_PURPOSE") == purpose
+
+
+def test_invoice_reference_with_dot_is_not_a_fractional_amount():
+    from apps.agent.core.tz_route import _invalid_payment
+
+    assert _invalid_payment("Подготовь платёж по счёту № 10.2026 на 110 BYN.") is None

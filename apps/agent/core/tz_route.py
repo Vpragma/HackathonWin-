@@ -19,10 +19,11 @@ from apps.agent import texts
 from apps.agent.core import dialog, intent, offtopic, payees, tz_more, tz_open, tz_talk
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification
-from apps.agent.tools.tz.pay import repeat_delta
+from apps.agent.tools.tz.common import said_differs
+from apps.agent.tools.tz.pay import payee_account_choice, repeat_delta
 from apps.common.agent_response import AgentResponse, Option
 from apps.common.bank import EDITABLE_STATUSES, BankError
-from apps.common.money import format_money
+from apps.common.money import format_money, parse_amount
 
 if TYPE_CHECKING:
     from apps.agent.core.orchestrator import Orchestrator, Run
@@ -284,12 +285,63 @@ async def _requested_history(run: Run, raw: str) -> ToolCall | None:
     return call(run, "tz_payments", **who, period=period_words(raw), mode="latest" if LAST_RE.search(raw) else "list")
 
 
+# Человек назвал реквизиты платежа и явно попросил сначала выбрать счёт.
+# Две части разбираются целиком. Вопросом можно подготовить варианты, запись возможна только после выбора.
+ACCOUNT_QUERY_RE = re.compile(
+    r"(?:(?:сделай|подготовь|создай)\s+(?:черновик|платеж)\s+)?(?P<who>(?:ооо\s+)?[а-я-]+)\s+"
+    r"(?:на\s+)?(?P<amount>\d+(?:[.,]\d{1,2})?)\s*(?:byn|руб(?:лей|ля|ль)?)\s+"
+    r"(?P<purpose>за\s+[а-я][а-я -]{1,70}),\s*(?:"
+    r"на\s+какой\s+из\s+(?:ее|его|их)\s+счетов\s*[—–-]?\s*(?:не\s+(?:помню|знаю))|"
+    r"(?:но\s+)?(?:сначала\s+)?(?:уточни|спроси)(?:\s+у\s+меня)?,?\s+(?:на\s+)?какой\s+счет\s+получателя(?:\s+выбрать)?)"
+    r"[.?!]?", re.IGNORECASE
+)
+
+
+async def _asked_payee_account(run: Run, raw: str) -> bool:
+    phrase = ACCOUNT_QUERY_RE.fullmatch(low_of(raw))
+    if not phrase or re.search(r"\b(?:и|или|если|не|но|вместо|потом)\b", phrase["purpose"]):
+        return False
+    try:
+        matches, _ = await run.gw.tracked("search_counterparties", phrase["who"], 5)
+        if len(matches) != 1 or said_differs(phrase["who"], matches[0].counterparty.name):
+            return False
+        payee = matches[0].counterparty
+        variants, _ = await run.gw.tracked("payee_variants", payee.id)
+    except BankError:
+        return False
+    amount = parse_amount(phrase["amount"])
+    if not variants or amount is None or amount <= 0:
+        return False
+    purpose = raw[phrase.start("purpose"):phrase.end("purpose")].strip()
+    args = {"counterparty_id": payee.id, "amount": f"{amount:.2f}", "purpose": purpose, "repeat": False}
+    run.clarification = payee_account_choice(payee.name, variants, args).clarification
+    run.clarify_call = call(run, "tz_payment", **args)
+    run.allowed_drafts = {"tz_payment"}
+    return True
+
+
+def _invalid_payment(raw: str) -> str | None:
+    low = low_of(raw)
+    if FOREIGN_RE.search(low) and NOT_BYN_RE.search(low):
+        return texts.t("tz.write.currency")
+    for odd in THREE_DECIMALS_RE.finditer(raw):
+        if re.search(r"№\s*$|\b(?:от|договор|счет)\s*$", low[:odd.start()]):
+            continue
+        return texts.t("tz.write.bad_amount", amount=odd.group(0).strip())
+    return None
+
+
 async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] | bool | None:
     """Операция для реплики (вызовет код), список — несколько частей по разбору модели (вызовет код по порядку),
     True — ответ уже дан, None — реплику разбирает общий путь."""
     if (run.ident.bank or "") != BANK or run.view.attachment is not None:
         return None
-    raw = low_of(run.raw_message or run.message)
+    original = run.raw_message or run.message
+    raw = low_of(original)
+    if orch.settings.tz_route and (CREATE_RE.match(raw) or PAY_RE.match(raw)) and (error := _invalid_payment(original)):
+        return tz_talk.simple(run, error, offer=False)
+    if orch.settings.tz_route and await _asked_payee_account(run, original.strip()):
+        return True
     if orch.settings.tz_route and intent.TAX_HISTORY_RE.search(raw) and re.search(r"\bимнс\b", raw):
         span = tz_talk.since(raw, run.clock_today)
         dates = {"date_from": span[0].isoformat(), "date_to": span[1].isoformat()} if span else {"period": period_words(raw)}
@@ -529,14 +581,8 @@ async def _pick(run: Run, low: str) -> ToolCall | bool | None:
             # «-500», «на 0,00 BYN»: сумма не годится — спросить, прошлую сумму не подсовывать (s12, q092)
             ask(run, "amount", "create_payment_draft", [], dict(who) if "counterparty_id" in who else {}, topic="amount")
             return True
-        if FOREIGN_RE.search(low) and NOT_BYN_RE.search(low):
-            # «170 долларов, не в BYN»: валютного платежа контрагенту этим путём нет, пересчитывать не просили (q094, q095)
-            run.summary_lines, run.summary_key, run.keep_template = [texts.t("tz.write.currency")], "answer", True
-            return True
-        if (odd := THREE_DECIMALS_RE.search(raw)) is not None:
-            # «715,999 BYN, округлять не надо»: копеек в BYN две — сумму называет человек, сам не округляю (q093)
-            run.summary_lines, run.summary_key, run.keep_template = [texts.t("tz.write.bad_amount", amount=odd.group(0).strip())], "answer", True
-            return True
+        if error := _invalid_payment(raw):
+            return tz_talk.simple(run, error, offer=False)
         if who and len(set(amounts)) >= 2 and OR_AMOUNT_RE.search(low) and not REPEAT_RE.search(low):
             # «то ли 800, то ли 880»: сумму выбирает человек — кнопками, прошлую сумму не предлагаем (q054)
             told = PURPOSE_RE.search(run.message.strip().rstrip(".!"))

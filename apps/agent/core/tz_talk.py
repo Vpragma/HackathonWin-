@@ -464,8 +464,35 @@ def _hold(run: Run, pending: PendingClarification, text: str, *, question: str |
         run.clarify_call = ToolCall(id=f"hold_{run.turn}", name=pending.operation, arguments=dict(pending.call_args))
 
 
+# В ответе на выбор счёта цифры относятся к реквизитам, даже если похожи на сумму.
+ACCOUNT_END_RE = re.compile(r"(?:оканчивается|заканчивается|с\s+окончанием|последние\s+цифры|на\s+конце)\s*(?:на\s+)?")
+ACCOUNT_REPLY_RE = re.compile(
+    r"(?:(?:перевод|перевести|платить|платим)\s+)?(?:на\s+)?(?:(?:ее|его|их|тот)\s+)?"
+    r"(?:счет(?:\s+получателя)?[ ,]*(?:который\s+)?)?"
+    r"(?:(?:оканчивается|заканчивается|с\s+окончанием|последние\s+цифры|на\s+конце)\s*(?:на\s+)?)?"
+    r"(?:…|\.{3})?(?P<tail>\d{2,8})(?:,?\s+в\s+(?P<bank>[а-яa-z «»\-]+))?[.!]?"
+)
+
+
+def _bank_name(words: str) -> str:
+    return re.sub(r"\bбанке\b", "банк", low_of(words)).strip(" «»")
+
+
+def _choose_account(asked: PendingClarification, low: str) -> str | None:
+    options = [option for option in asked.options if option.payload.get("account_tail")]
+    if not options:
+        return None
+    reply = ACCOUNT_REPLY_RE.fullmatch(low)
+    if not reply:
+        return "" if ACCOUNT_END_RE.search(low) else None
+    bank = _bank_name(reply["bank"] or "")
+    matches = [option.id for option in options if option.payload["account_tail"].endswith(reply["tail"])
+               and (not bank or bank in _bank_name(option.payload["bank_name"]))]
+    return matches[0] if len(matches) == 1 else ""
+
+
 async def pending(orch: Orchestrator, run: Run) -> bool | None:
-    """Реплика, пока вопрос помощника ждёт. False — ответ готов (вопрос остался); None — дальше обычный разбор."""
+    """Реплика, пока вопрос помощника ждёт. False — вопрос остался, True — выбран вариант, None — дальше обычный разбор."""
     from apps.agent.core import tz_route
 
     asked = run.session.pending
@@ -473,6 +500,12 @@ async def pending(orch: Orchestrator, run: Run) -> bool | None:
         return None
     raw = (run.raw_message or run.message).strip()
     low = low_of(raw)
+    if (choice := _choose_account(asked, low)) is not None:
+        if not choice:
+            _hold(run, asked, "")
+            return False
+        run.request = run.request.model_copy(update={"option_id": choice})
+        return await orch._resume(run)
     money = asked.topic in ("amount", "purpose") or (asked.call_args or {}).get("amount") is None and asked.operation in ("tz_payment", "create_payment_draft")
     if asked.operation in ("tz_payment", "create_payment_draft") and money and (NEGATIVE_RE.fullmatch(raw) or ZERO_RE.fullmatch(raw)):
         _hold(run, asked, T("positive"))

@@ -1086,9 +1086,11 @@ class Orchestrator:
             run.request = run.request.model_copy(update={"option_id": "cancel"})
             await self._resume(run)
             return
-        elif session.pending is not None and run.message and await tz_talk.pending(self, run) is False:
-            self._log_user_message(run)
-            return  # ответили по существу, вопрос остался ждать
+        elif session.pending is not None and run.message and (reply := await tz_talk.pending(self, run)) is not None:
+            if not reply:
+                self._log_user_message(run)
+                return
+            answered = True
         elif session.pending is not None and run.message and tz_route.fresh(run):
             session.pending = None  # банк из ТЗ: вместо ответа на вопрос — новая просьба целиком; её разберёт маршрут фраз
         elif session.pending is not None and run.message and (took := self._cancel_words(run, session.pending)) is not None:
