@@ -208,6 +208,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="только проверка снаружи")
     parser.add_argument("--force", action="store_true", help="выложить, даже если прошлая выкладка была только что")
     parser.add_argument("--message", default="", help="подпись выкладки")
+    parser.add_argument("--fast", action="store_true",
+                        help="быстро («выложи» — не дольше 3 минут, слово человека 02.12): без проверки выгрузки "
+                             "здесь и снаружи; сборка экрана и поиск секретов остаются")  # fmt: skip
     args = parser.parse_args(argv)
     import site_check
 
@@ -241,10 +244,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print("  секретов в выгрузке нет")
 
-    print("3. Проверка той же выгрузки здесь: один процесс, один порт…", flush=True)
-    if site_check.run_local(STAGE) != 0:
-        print("Сайт из выгрузки не прошёл проверку — сломанное не выкладываю.")
-        return 1
+    if args.fast:
+        print("3. Проверка выгрузки здесь — пропущена (--fast)", flush=True)
+    else:
+        print("3. Проверка той же выгрузки здесь: один процесс, один порт…", flush=True)
+        if site_check.run_local(STAGE) != 0:
+            print("Сайт из выгрузки не прошёл проверку — сломанное не выкладываю.")
+            return 1
     if args.dry_run:
         print("DEPLOY=DRY")
         return 0
@@ -262,6 +268,9 @@ def main(argv: list[str] | None = None) -> int:
         print("DEPLOY=FAIL")
         return 1
     state.write_text(time.strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")
+    if args.fast:
+        print("DEPLOY=LIVE (проверка снаружи пропущена: py scripts/deploy.py --check)")
+        return 0
 
     print("5. Проверка снаружи…", flush=True)
     code = site_check.main([address])
