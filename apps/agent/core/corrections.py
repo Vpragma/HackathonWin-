@@ -219,8 +219,12 @@ def _purpose_fix(text: str) -> str:
     return purposes.guard(found) if found else ""
 
 
+# «назначение этого черновика на …»: ссылка на документ — не часть нового назначения (q139+140: «этого черновика на»)
+_THIS_DOC = re.compile(r"(?<![а-яё])(?:у\s+|в\s+)?(?:этого|этот|эту|этой|этом|этому)\s+(?:черновик\w*|документ\w*|плат[её]ж\w*|платежк\w*|поручени\w*)\s*", re.I)
+
+
 def _purpose_said(text: str) -> str:
-    text = re.sub(r"\s+", " ", _POLITE.sub(" ", text)).replace(" :", ":")
+    text = re.sub(r"\s+", " ", _POLITE.sub(" ", _THIS_DOC.sub(" ", text))).replace(" :", ":")
     low = spoken(text)
     for rx in PURPOSE_RES:
         m = rx.search(low)
