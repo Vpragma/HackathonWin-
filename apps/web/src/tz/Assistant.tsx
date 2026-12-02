@@ -16,6 +16,7 @@ import { mark, seen } from "./fresh";
 import { isReturning, reducedMotion } from "./motion";
 import { FaultStrip } from "./Check";
 import { DOC_TITLE, SignSheet, StatusLine } from "./Documents";
+import { RequestSignSheet, type RequestDoc } from "./RequestSign";
 import { accountTitle } from "./Home";
 import { useTz } from "./TzApp";
 import { iban, Icon, money, Sheet, useModal } from "./ui";
@@ -33,7 +34,7 @@ type Reply = {
   steps?: Step[];
   checks?: Check[];
   assumptions?: { text: string }[];
-  pending_action?: { document_id: string; document_number: string } | null;
+  pending_action?: { document_id: string; document_number: string; fingerprint?: string } | null;
   error?: ErrorInfo | null;
   refusal?: { text?: string | null } | null;
   fraud?: { level: number; advice?: string | null; signals?: { title: string; text: string }[] } | null;
@@ -52,7 +53,7 @@ type Bot = {
   checks: Check[];
   notes: string[];
   options: Option[];
-  doc?: { id: string; number: string };
+  doc?: { id: string; number: string; fingerprint?: string };
   found: number[];
   ops?: string[];
   link?: string;
@@ -165,6 +166,7 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
   const [file, setFile] = useState<File | null>(null);
   const [fileNote, setFileNote] = useState("");
   const [signing, setSigning] = useState<Doc | null>(null);
+  const [asking, setAsking] = useState<RequestDoc | null>(null); // заявка банка «З-…»: подпись через модуль подтверждения
   const [why, setWhy] = useState<Why | null>(null);
   const sessionId = useRef<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -278,7 +280,9 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
         return;
       }
       sessionId.current = r.session_id;
-      const doc = r.pending_action ? { id: r.pending_action.document_id, number: r.pending_action.document_number } : undefined;
+      const doc = r.pending_action
+    ? { id: r.pending_action.document_id, number: r.pending_action.document_number, fingerprint: r.pending_action.fingerprint }
+    : undefined;
       const body = r.kind === "error" && r.error ? r.error.what : r.summary || r.refusal?.text || r.error?.what || "Ответа нет.";
       // «стоп» антимошенника: банк поставил документ на паузу. Уровень «обратить внимание» виден строкой проверки
       const stop = Boolean(r.fraud && r.fraud.level >= 2);
@@ -341,6 +345,11 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
   };
 
   const openSign = async (id: string) => {
+    if (isRequest(id)) {
+      const m = items.find((x): x is Bot => x.who === "bot" && x.doc?.id === id);
+      if (m?.doc?.fingerprint) setAsking({ id, number: m.doc.number, fingerprint: m.doc.fingerprint, what: m.text.split("\n")[0] ?? "" });
+      return;
+    }
     let doc = tz.docs.find((d) => String(d.id) === id);
     if (!doc) {
       try {
@@ -546,6 +555,16 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
           }}
         />
       ) : null}
+      {asking ? (
+        <RequestSignSheet
+          doc={asking}
+          onClose={() => setAsking(null)}
+          onDone={() => {
+            push(plain(`Заявка № ${asking.number} принята банком. Ответ банка придёт в «Документы» и на учебный телефон.`));
+            setAsking(null);
+          }}
+        />
+      ) : null}
       {why ? <WhySheet why={why} onClose={() => setWhy(null)} /> : null}
       {!hidden && intro ? (
         <Intro
@@ -633,12 +652,16 @@ function BotMessage({ m, last, busy, onOption, onWhy, onSign, leave }: BotProps)
           <button type="button" className={m.alarm ? "tz-second" : "tz-primary"} disabled={busy} onClick={() => onSign(m.doc?.id ?? "")}>
             {m.alarm ? "Подписать после паузы" : "Подписать и отправить"}
           </button>
-          <button type="button" className="tz-second" onClick={() => leave(`/tz/create/payment?doc=${m.doc?.id}`)}>
-            Изменить
-          </button>
-          <button type="button" className="tz-link tz-center" onClick={() => leave(`/tz/documents/${m.doc?.id}`)}>
-            Показать в документах
-          </button>
+          {isRequest(m.doc.id) ? null : (
+            <>
+              <button type="button" className="tz-second" onClick={() => leave(`/tz/create/payment?doc=${m.doc?.id}`)}>
+                Изменить
+              </button>
+              <button type="button" className="tz-link tz-center" onClick={() => leave(`/tz/documents/${m.doc?.id}`)}>
+                Показать в документах
+              </button>
+            </>
+          )}
         </div>
       ) : null}
       {found.length > 0 ? (
@@ -702,6 +725,11 @@ function BotMessage({ m, last, busy, onOption, onWhy, onSign, leave }: BotProps)
       ) : null}
     </div>
   );
+}
+
+/** Заявка банка («З-…»): не платёжное поручение организаторов — подпись через модуль подтверждения, правки в форме нет. */
+export function isRequest(id: string): boolean {
+  return /^Z\d+$/.test(id);
 }
 
 /** Имя для приветствия (запись 02.12 09:30, п. 4). У ИП — из названия: «ИП ВАСИН АЛЕКСАНДР СЕРГЕЕВИЧ» → «Александр»
