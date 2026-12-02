@@ -592,6 +592,31 @@
 .tz-promo--2 {
   background: linear-gradient(140deg, var(--tz-c31), var(--tz-c59));
 }
+/* плитки и карточки продуктов чуть поднимаются при наведении (на телефоне — при касании) */
+.tz-tile,
+.tz-promo {
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+.tz-tile:focus-visible,
+.tz-promo:focus-visible,
+.tz-tile:active,
+.tz-promo:active {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 18px var(--tz-c19);
+}
+@media (hover: hover) {
+  .tz-tile:hover,
+  .tz-promo:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 8px 18px var(--tz-c19);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tz-tile,
+  .tz-promo {
+    transition: none;
+  }
+}
 .tz-ops {
   margin: 0 12px 10px;
   width: auto;
