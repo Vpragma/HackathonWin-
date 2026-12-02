@@ -13,6 +13,7 @@ from decimal import Decimal, DivisionByZero, InvalidOperation
 from typing import TYPE_CHECKING
 
 from apps.agent import texts
+from apps.agent.explain import answer_rules
 from apps.common.agent_response import Option
 
 if TYPE_CHECKING:
@@ -61,6 +62,13 @@ PRICE_RE = re.compile(A + r"(?:сколько\s+сто(?:ит|ят|ило|или
 # дело рядом с «не по теме» главнее: «заплати Альфе 100 за билеты на футбол»
 DEED_RE = re.compile(
     A + r"(?:заплат\w*|оплат\w*|перечисл\w*|скин(?:ь|и|уть)\w*|закин\w*|повтор\w*\s+плат\w*|созда\w+\s+плат\w*|подготов\w+\s+плат\w*|покажи\s+(?:\S+\s+){0,2}?(?:плат\w*|остат\w*|выписк\w*|операци\w*)|сколько\s+(?:у\s+меня\s+|осталось\s+|я\s+)?(?:денег|потрат\w*|заплат\w*)|трач\w*|трат\w*|расход\w*|остат\w*|выписк\w*|хватит)" + Z
+)
+# о самом помощнике и о делах клиента: «чем ты можешь помочь моему бизнесу?», «что умеешь для ИП», «помоги разобраться с
+# моими делами» — не «не по теме»; ответ модели на такое остаётся (03.12 00:25: GigaChat отвечал словами, а экран показывал
+# отказ «На общие вопросы не отвечаю» — со стороны «GigaChat не отвечает»). «Помоги написать сочинение» сюда не входит.
+ABOUT_HELP_RE = re.compile(
+    A + r"(?:чем\s+(?:\S+\s+){0,2}?(?:можешь|сможешь|можете|сможете|будешь|полез\w*)(?:\s+\S+){0,2}?(?:\s+помо\w*)?"
+    r"|что\s+(?:\S+\s+)?умее\w*|бизнес\w*|предпринимат\w*|мо(?:ему|ей|им|ими|ё|е|и)\s+(?:\S+\s+)?дел\w*|(?:мо[йяеи]м?|наш\w*)\s+ип)" + Z
 )
 MATH_RE = re.compile(r"(?:сколько\s+будет|посчитай|вычисли|реши|чему\s+равно)?[\s:]*(-?\d{1,9}(?:[.,]\d{1,4})?)\s*(\+|-|−|–|\*|×|x|х|/|:|÷|умножить\s+на|разделить\s+на|поделить\s+на|плюс|минус)\s*(-?\d{1,9}(?:[.,]\d{1,4})?)\s*[=?.!]*")
 ADD, SUB, MUL = {"+", "плюс"}, {"-", "−", "–", "минус"}, {"*", "×", "x", "х", "умножить на"}
@@ -229,6 +237,21 @@ def soften(run: Run) -> None:
 SENTENCE_RE = re.compile(r"(?<=[.!?…])\s+")
 
 
+def fitted(model: str) -> str:
+    """Ответ модели словами в предел ответа без операций (две строки по 120 знаков): первая фраза, вторая — если влезает
+    в ту же строку, «Вот с чем помогу:» — если влезает. Раньше две фразы и эта строка почти всегда выходили за предел, и
+    вместо ответа модели вставал шаблон «Не понял» (03.12 00:30). Кнопки под ответом — в любом случае."""
+    sentences = SENTENCE_RE.split(" ".join(model.split()))
+    first = sentences[0]
+    if len(sentences) > 1 and len(first) + 1 + len(sentences[1]) <= answer_rules.LINE_WIDTH:
+        first = f"{first} {sentences[1]}"
+    offer = texts.t("offtopic.offer")
+    if offer in first:
+        return first
+    with_offer = f"{first}\n{offer}"
+    return with_offer if answer_rules.visual_lines(with_offer) <= answer_rules.LINE_LIMITS["fact"] else first
+
+
 def finish(orch: Orchestrator, run: Run) -> None:
     """Банк из ТЗ: ни одной операции, ни документа, ни вопроса — модель ответила словами или правила ничего не узнали.
     Ответ — не длиннее двух фраз, под ним «Вот с чем помогу:» и кнопки."""
@@ -240,7 +263,9 @@ def finish(orch: Orchestrator, run: Run) -> None:
         run.session.says = {}
     model = (run.model_text or "").strip()
     message = run.raw_message or run.message
-    if not BANK_RE.search(low_of(message)) and not DEED_RE.search(low_of(message)) and not re.search(r"\d", message):
+    real = bool(model) and not (run.model_name or "stub").startswith(("stub", "replay"))
+    about = real and ABOUT_HELP_RE.search(low_of(message)) is not None and kind(message) is None
+    if not BANK_RE.search(low_of(message)) and not DEED_RE.search(low_of(message)) and not re.search(r"\d", message) and not about:
         # не по теме — чёткий отказ всегда, а не «не понял» (запись 02.12 11:45, п. 2; «сколько стоят блины»)
         run.model_text = None
         say(run, subject(message), "просьба не о банке: чёткий отказ вместо «не понял»")
@@ -251,6 +276,5 @@ def finish(orch: Orchestrator, run: Run) -> None:
         run.summary_key, run.keep_template, run.keep_lines = "answer", True, 1
     else:
         run.summary_lines, run.summary_key = [texts.t("offtopic.lost")], "answer"  # текст модели не пройдёт сверку — эта строка
-        first = " ".join(SENTENCE_RE.split(" ".join(model.split()))[:2])
-        run.model_text = f"{first}\n{texts.t('offtopic.offer')}" if texts.t("offtopic.offer") not in first else first
+        run.model_text = fitted(model)
     run.extra_options = buttons(run)
