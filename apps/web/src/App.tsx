@@ -17,6 +17,7 @@ import { PassportScreen } from "./screens/PassportScreen";
 import { PanelProvider } from "./service/ServicePanel";
 import { Shell } from "./shell/Shell";
 import { StandBoard } from "./screens/StandBoard";
+import { QrPage } from "./site/QrPage";
 import { SiteHome } from "./site/SiteHome";
 import { useSite } from "./site/useSite";
 
@@ -66,6 +67,7 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginRoute />} />
+      <Route path="/qr" element={<QrPage />} />
       <Route
         element={
           <RequireSession>

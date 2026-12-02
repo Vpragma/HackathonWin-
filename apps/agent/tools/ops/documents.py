@@ -563,6 +563,11 @@ async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult
     except BankError as err:
         if err.code is BankErrorCode.ALREADY_PROCESSED:
             return OpResult(status="error", error=explain_bank_error(err, stage=_stage(doc), values=_named(doc)))
+        if (err.details or {}).get("reason") == "not_this_talk":
+            # документ создан не в этом разговоре: помощник его не трогает — так и сказано
+            line = texts.t("summary.not_this_talk", doc_number=doc.number)
+            ctx.facts.text(texts.label("doc_number"), doc.number, step=ctx.step_id, event=ev)
+            return OpResult(summary_key="answer", summary_lines=[line], keep_template=True, brief=line)
         raise
     result = OpResult(summary_key="answer")
     ev2 = ctx.gw.last_event_id
@@ -580,11 +585,16 @@ async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult
         ctx.facts.money(texts.label("doc_amount"), cancelled.amount, cancelled.currency, step=ctx.step_id, event=ev2)
     result.brief = texts.t("operations.cancel_document.brief", doc_number=cancelled.number)
     refused = target is not None and target.refused
-    result.summary_lines = [texts.t("summary.refused" if refused else "summary.cancelled", doc_number=cancelled.number)]
+    # банк без отмены (банк из ТЗ) документ только очищает: пустая запись остаётся — так и сказано, без «отменён»
+    cleared = cancelled.status is not DocStatus.CANCELLED or bool(cancelled.details.get("cleared"))
+    key = "summary.refused" if refused else "summary.cancelled"
+    if cleared:
+        key = "summary.refused_cleared" if refused else "summary.cleared"
+    result.summary_lines = [texts.t(key, doc_number=cancelled.number)]
     result.data_for_model = {"document": doc_row(cancelled)}
     if cancelled.id in ctx.session.replacing:
         # прежний документ поправки: новый уже готов, речь дальше о нём
-        result.summary_lines = [texts.t("again.replaced_plain", number=cancelled.number)]
+        result.summary_lines = [texts.t("again.cleared_plain" if cleared else "again.replaced_plain", number=cancelled.number)]
         ctx.session.gone.append(cancelled.number)
         return result
     ctx.session.last_document_id = cancelled.id
@@ -626,6 +636,8 @@ async def _cancel_many(ctx: OpContext, target: cancel_target.Target) -> OpResult
                 late = err.code is BankErrorCode.ALREADY_PROCESSED
                 status = status_label(DocStatus.SIGNED).lower() if late else ""
                 why = texts.t("summary.cancel_many.done" if late else "summary.cancel_many.bank", status=status)
+                if (err.details or {}).get("reason") == "not_this_talk":
+                    why = texts.t("summary.cancel_many.not_this_talk")
         ev = ctx.gw.last_event_id
         result.fact_ids.append(ctx.facts.text(texts.label("doc_number"), doc.number, step=ctx.step_id, event=ev).id)
         if doc.amount is not None:
@@ -639,7 +651,9 @@ async def _cancel_many(ctx: OpContext, target: cancel_target.Target) -> OpResult
     if done:
         ctx.facts.text(texts.label("cancelled_count"), str(len(done)), step=ctx.step_id, event=ctx.gw.last_event_id)
         rows = "; ".join(cancel_target.row(d) for d in done)
-        lines.append(texts.t("summary.cancel_many.ok", count=str(len(done)), documents=rows))
+        cleared = any(d.status is not DocStatus.CANCELLED or d.details.get("cleared") for d in done)
+        key = "summary.cancel_many.ok_cleared" if cleared else "summary.cancel_many.ok"
+        lines.append(texts.t(key, count=str(len(done)), documents=rows))
         ctx.session.last_document_id = done[-1].id
     result.summary_lines = lines + ([" ".join(failed)] if failed else [])
     result.brief = result.summary_lines[0] if result.summary_lines else ""

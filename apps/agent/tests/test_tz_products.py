@@ -53,6 +53,21 @@ def test_ext_points_are_own_and_private(tmp_path) -> None:
     assert any(r["path"].endswith("/ext/cards") and r["status"] == 200 for r in s.bank_requests())
 
 
+def test_categories_cover_every_document(tmp_path) -> None:
+    """Статистика (запись 02.12 13:55): категория у каждого документа клиента; поступление — «income»; ключи — как у «Вежи»."""
+    s = site(tmp_path)
+    head = {"Authorization": f"Bearer {s.login()['accessToken']}", "X-Request-ID": str(uuid.uuid4())}
+    rows = s.bank_http.get("/api/v1/clients/2000000020/ext/categories", headers=head).json()
+    docs = {str(d["id"]) for d in s.bank.documents[2000000020]}
+    assert {r["document_id"] for r in rows} == docs
+    keys = {r["category"] for r in rows}
+    assert keys <= {"suppliers", "rent", "taxes", "telecom", "transport", "salary", "ads", "fees", "other", "income"}
+    assert {"rent", "taxes", "income"} <= keys
+    by_id = {r["document_id"]: r for r in rows}
+    rent = next(d for d in s.bank.documents[2000000020] if "аренд" in str(d).lower())
+    assert by_id[str(rent["id"])]["category"] == "rent" and by_id[str(rent["id"])]["reason"] == "rule:rent"
+
+
 def test_loan_numbers_are_from_common_code(tmp_path) -> None:
     s = site(tmp_path)
     gw = gateway(s)
@@ -102,6 +117,76 @@ def test_vezha_reads_answer_in_tz_bank(tmp_path, phrase: str, op: str, must: str
     assert op in ops(r), (phrase, ops(r), r["summary"])
     assert r["kind"] != "error" and must in said(r), said(r)
     assert "в прототипе не подключ" not in said(r)
+
+
+def _sign(s: TzSite, r: dict) -> dict:
+    pa = r["pending_action"]
+    code = s.request_code(pa["document_id"], pa["fingerprint"])
+    assert code.status_code == 200, code.text
+    signed = s.sign(pa["document_id"], pa["fingerprint"], code.json()["challenge_id"], s.last_code())
+    assert signed.status_code == 200, signed.text
+    return signed.json()
+
+
+def test_tariff_change_request_signed_by_code(tmp_path) -> None:
+    """Заявка — свой документ банка («З-…»): не в списке платёжек организаторов, подпись — кодом на «учебный телефон»."""
+    s = site(tmp_path)
+    with s.http:
+        r = s.chat("Смени пакет услуг на Бизнес")
+        assert r["kind"] == "confirmation_required", said(r)
+        assert "Бизнес" in said(r) and r["pending_action"]["document_number"].startswith("З-")
+        docs_before = {d["id"] for d in s.bank.documents[2000000020]}
+        assert _sign(s, r)["status"] == "ACCEPTED"
+        assert {d["id"] for d in s.bank.documents[2000000020]} == docs_before  # платёжки организаторов не тронуты
+
+
+def test_early_loan_repayment_numbers_and_signature(tmp_path) -> None:
+    s = site(tmp_path)
+    with s.http:
+        asked = s.chat("Хочу погасить кредит досрочно на 2000")
+        assert asked["kind"] == "clarification" and len(asked["options"]) >= 2, said(asked)
+        less = next(o["id"] for o in asked["options"] if "Уменьшить" in o["label"])
+        r = s.chat("", session_id=asked["session_id"], option_id=less)
+        assert r["kind"] == "confirmation_required", said(r)
+        assert "2 000,00" in said(r) and "сэкономите" in said(r)
+        signed = _sign(s, r)
+        assert signed["status"] == "ACCEPTED" and signed["details"]["saved"]
+
+
+def test_signed_block_changes_card_and_plan(tmp_path) -> None:
+    """Подписанное меняет данные банка: карта заблокирована, пакет услуг — новый."""
+    s = site(tmp_path)
+    gw = gateway(s)
+    with s.http:
+        _sign(s, s.chat("Заблокируй карту"))
+        _sign(s, s.chat("Смени пакет услуг на Бизнес"))
+
+    async def check() -> None:
+        assert [c.status for c in await gw.list_cards()] == ["blocked"]
+        assert next(p.title for p in await gw.list_tariff_plans() if p.current) == "Бизнес"
+
+    asyncio.run(check())
+
+
+def test_reset_clears_requests(tmp_path) -> None:
+    s = site(tmp_path)
+    with s.http:
+        _sign(s, s.chat("Заблокируй карту"))
+        s.bank.load()
+        head = {"Authorization": f"Bearer {s.login()['accessToken']}", "X-Request-ID": str(uuid.uuid4())}
+        cards = s.bank_http.get("/api/v1/clients/2000000020/ext/cards", headers=head).json()
+    assert cards[0]["status"] == "active"
+
+
+def test_wrong_code_does_not_sign_request(tmp_path) -> None:
+    s = site(tmp_path)
+    with s.http:
+        r = s.chat("Смени пакет услуг на Бизнес")
+        pa = r["pending_action"]
+        code = s.request_code(pa["document_id"], pa["fingerprint"])
+        wrong = "000000" if s.last_code() != "000000" else "111111"
+        bad = s.sign(pa["document_id"], pa["fingerprint"], code.json()["challenge_id"], wrong)
+        assert bad.status_code != 200
 
 
 def test_seven_tz_operations_untouched(tmp_path) -> None:

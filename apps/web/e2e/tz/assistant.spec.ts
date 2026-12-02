@@ -135,7 +135,7 @@ test("платёж: черновик помощника → в документ�
   await expect(card.locator(".tz-fold summary").filter({ hasText: "Проверено:" })).toBeVisible();
   await noOverflow(page, "черновик в чате");
   await shot(page, "16-assistant-draft.png");
-  const number = /Открыть платёж № (\d+)/.exec((await card.locator(".tz-go").innerText()) ?? "")?.[1] ?? "";
+  const number = /Платёж №\s?(\d+)/.exec(await card.innerText())?.[1] ?? ""; // номер — в полном тексте ответа (запись 11:45, п. 5)
   expect(number).not.toBe("");
 
   // кнопка раскрывает форму на последнем шаге; документ помощника — в «Документах», на подписи
@@ -148,7 +148,8 @@ test("платёж: черновик помощника → в документ�
   }, `/tz/documents/${number}`);
   await expect(page.getByRole("heading", { name: `Документ № ${number}` })).toBeVisible();
   await expect(page.locator(".tz-doccard .tz-status--ready")).toBeVisible();
-  await page.getByRole("button", { name: "Назад" }).click();
+  // раздел открыт из разговора: в шапке «← К разговору» вместо «Назад» (запись 11:15)
+  await page.getByRole("button", { name: /^(Назад|К разговору)$/ }).first().click();
   await page.getByRole("link", { name: "Главная" }).click();
 
   // тот же документ — в форме по шагам, уже заполненный
@@ -215,4 +216,20 @@ test("счёт файлом: получателя нет в справочник
   await expect(lastBot(page).getByRole("button", { name: "Подписать и отправить" })).toBeVisible();
   await shot(page, "21-assistant-invoice.png");
   await noOverflow(page, "счёт файлом");
+});
+
+test("заявка банка «З-…» (запись 12:10): смена пакета → лист с кодом через модуль подтверждения → принята", async ({ page }) => {
+  await login(page);
+  await openChat(page);
+  await say(page, "Смени пакет услуг на Бизнес");
+  const card = lastBot(page);
+  await expect(card).toContainText("Бизнес");
+  await expect(card.getByRole("button", { name: "Изменить" })).toHaveCount(0); // у заявки формы платежа нет
+  await card.getByRole("button", { name: "Подписать и отправить" }).click();
+  const sms = page.getByLabel("Сообщение банка на учебный телефон");
+  await expect(sms).toContainText("Код");
+  const code = /Код (\d{6})/.exec(await sms.innerText())?.[1] ?? "";
+  await page.getByLabel("Код из сообщения банка").fill(code);
+  await page.getByRole("dialog", { name: "Подтверждение кодом" }).getByRole("button", { name: "Подписать и отправить" }).click();
+  await expect(lastBot(page)).toContainText("принята банком");
 });

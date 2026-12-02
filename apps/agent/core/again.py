@@ -27,7 +27,7 @@ from apps.agent.core.references import spoken
 from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.ops import cancel_target
 from apps.common.agent_response import Option
-from apps.common.bank import EDITABLE_STATUSES, BankError, Document
+from apps.common.bank import EDITABLE_STATUSES, BankError, DocStatus, Document
 from apps.common.money import format_money
 
 if TYPE_CHECKING:
@@ -209,8 +209,10 @@ async def drop_replaced(run: Run, ctx: OpContext, result: OpResult) -> None:
     if doc is None or result.document is None or doc.id == result.document.id:
         return
     try:
-        await ctx.gw.cancel_draft(doc.id, idempotency_key=ctx.idempotency_key("cancel_document", {"document_id": doc.id}))
-        key = "again.replaced"
+        gone = await ctx.gw.cancel_draft(doc.id, idempotency_key=ctx.idempotency_key("cancel_document", {"document_id": doc.id}))
+        # банк без отмены (банк из ТЗ) документ только очищает: пустая запись остаётся — так и сказано
+        kept = getattr(gone, "status", None) is not DocStatus.CANCELLED or bool((getattr(gone, "details", None) or {}).get("cleared"))
+        key = "again.cleared" if kept else "again.replaced"
         run.dropped.append(doc.id)
     except BankError:
         key = "again.not_replaced"

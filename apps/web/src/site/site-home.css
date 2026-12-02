@@ -134,3 +134,25 @@
 .sh__staff {
   color: var(--sh-brand);
 }
+
+/* страница /qr: крупный QR на белой подложке (её требует камера), адрес под ним */
+.sh--qr .sh__qr {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  margin: 8px 0 28px;
+}
+.sh--qr .sh__qr img {
+  width: min(360px, 80vw);
+  height: auto;
+  border-radius: 20px;
+  box-shadow: 0 10px 30px var(--sh-shadow, transparent);
+}
+.sh__url {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--sh-ink);
+  overflow-wrap: anywhere;
+}

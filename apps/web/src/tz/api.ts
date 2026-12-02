@@ -147,6 +147,9 @@ export const bank = {
       fetch("/agent/api/v1/logout", { method: "POST", headers: { Authorization: `Bearer ${s.accessToken}`, "X-Bank": "tz" }, credentials: "same-origin" }),
     ]),
   client: (s: Session, signal?: AbortSignal) => call<Client>("GET", `${API}/clients/${s.clientId}`, { token: s.accessToken, signal }),
+  /** Категории документов — своё дополнение к API организаторов (apps/mockbank_tz/ext.py), для статистики. */
+  categories: (s: Session, signal?: AbortSignal) =>
+    call<{ document_id: string; category: string; reason: string }[]>("GET", `${API}/clients/${s.clientId}/ext/categories`, { token: s.accessToken, signal }),
   balance: (s: Session, account: string, signal?: AbortSignal) =>
     call<{ accountNumber: string; balance: string; currency: { alphaCode: string } }>("GET", `${API}/accounts/${encodeURIComponent(account)}/balance`, {
       token: s.accessToken,

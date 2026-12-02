@@ -110,22 +110,27 @@ export function Documents() {
   return (
     <div className="tz-docs">
       <header className="tz-top tz-top--flat">
-        <button
-          type="button"
-          className={`tz-top__btn${picking ? " is-on" : ""}`}
-          aria-pressed={picking}
-          aria-label="Выбрать несколько документов"
-          onClick={() => {
-            setPicking((v) => !v);
-            setPicked([]);
-          }}
-        >
-          <Icon name="select" />
+        {/* сверху слева — статистика (запись человека 02.12 13:55, п. 1); выделение — в меню справа */}
+        <button type="button" className="tz-top__btn tz-top__btn--text" onClick={() => navigate("/tz/stats")} aria-label="Статистика">
+          <Icon name="statement" />
+          <span>Статистика</span>
         </button>
         <div className="tz-top__title">
           <h1>Статусы документов</h1>
         </div>
         <div className="tz-top__right">
+          <button
+            type="button"
+            className={`tz-top__btn${picking ? " is-on" : ""}`}
+            aria-pressed={picking}
+            aria-label="Выбрать несколько документов"
+            onClick={() => {
+              setPicking((v) => !v);
+              setPicked([]);
+            }}
+          >
+            <Icon name="select" />
+          </button>
           <button type="button" className={`tz-top__btn${filtered ? " is-on" : ""}`} onClick={() => setFilters(true)} aria-label="Фильтры">
             <Icon name="filter" />
           </button>
