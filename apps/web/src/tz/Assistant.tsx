@@ -19,6 +19,7 @@ import { GoButton, type Win } from "./AppWindow";
 import { mark, seen } from "./fresh";
 import { isReturning, reducedMotion } from "./motion";
 import { FaultStrip } from "./Check";
+import { withRest } from "./rest";
 import { DOC_TITLE, SignSheet, StatusLine } from "./Documents";
 import { RequestSignSheet, type RequestDoc } from "./RequestSign";
 import { accountTitle } from "./Home";
@@ -303,7 +304,7 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
       const doc = r.pending_action
     ? { id: r.pending_action.document_id, number: r.pending_action.document_number, fingerprint: r.pending_action.fingerprint }
     : undefined;
-      const body = r.kind === "error" && r.error ? r.error.what : r.summary || r.refusal?.text || r.error?.what || "Ответа нет.";
+      const body = withRest(r.kind === "error" && r.error ? r.error.what : r.summary || r.refusal?.text || r.error?.what || "Ответа нет.", r.view?.more_text);
       // «стоп» антимошенника: банк поставил документ на паузу. Уровень «обратить внимание» виден строкой проверки
       const stop = Boolean(r.fraud && r.fraud.level >= 2);
       const checks = (r.checks ?? []).filter((c) => c.text && !(stop && c.code === "fraud_risk"));

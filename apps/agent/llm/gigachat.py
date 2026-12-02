@@ -18,10 +18,14 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import ssl
 import time
 import uuid
+import weakref
+from collections.abc import AsyncIterator
 from typing import Any
 
 import certifi
@@ -29,7 +33,7 @@ import httpx
 from pydantic import SecretStr
 
 from apps.agent.llm.base import LLMError, LLMMessage, LLMRequest, LLMResponse
-from apps.agent.llm.openai_compat import OpenAICompatProvider
+from apps.agent.llm.openai_compat import OpenAICompatProvider, with_reason
 
 # официальный адрес API (02.12 15:20: прежний api.giga.chat отвечал 404 на chat/completions, токен при этом выдавался)
 DEFAULT_API_URL = "https://gigachat.devices.sberbank.ru/api/v1"
@@ -74,6 +78,42 @@ DEFAULT_MODEL = "GigaChat"
 DEFAULT_SCOPE = "GIGACHAT_API_PERS"
 USER_AGENT = "hackathonwin-assistant/1.0"
 TOKEN_RESERVE_S = 60.0  # токен обновляем за минуту до конца срока
+# Ключу физлица GigaChat даёт один одновременный запрос, второй получает 429 (документация, «Описание ошибок», 429).
+# Поэтому в одном процессе запросы с таким ключом идут по очереди: два посетителя с «Запасным ИИ» не выбьют друг друга.
+ONE_STREAM_SCOPES = frozenset({"GIGACHAT_API_PERS"})
+# Дольше очереди не ждём: при наплыве (QR на показе) ход сразу уходит на правила, а не упирается в предел времени хода.
+STREAM_WAIT_S = 8.0
+_STREAMS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
+
+
+def stream_lock() -> asyncio.Lock:
+    """Очередь запросов к GigaChat на этом цикле событий — общая для всех провайдеров процесса (общий и выбранный
+    посетителем — разные объекты, а ключ один)."""
+    loop = asyncio.get_running_loop()
+    lock = _STREAMS.get(loop)
+    if lock is None:
+        lock = _STREAMS[loop] = asyncio.Lock()
+    return lock
+
+
+@contextlib.asynccontextmanager
+async def one_stream() -> AsyncIterator[None]:
+    """Черёд на единственный поток ключа физлица; не дождался за `STREAM_WAIT_S` — «модель занята», ход — правилам."""
+    lock = stream_lock()
+    try:
+        await asyncio.wait_for(lock.acquire(), timeout=STREAM_WAIT_S)
+    except TimeoutError as exc:
+        raise LLMError("LLM_RATE_LIMIT", "GigaChat занят другим запросом: у ключа физлица один поток") from exc
+    try:
+        yield
+    finally:
+        lock.release()
+
+
+def report(err: LLMError) -> None:
+    """Отказ GigaChat — одной строкой в журнал сервера: на сайте журнал хода закрыт паролем, а причина нужна сразу.
+    В строке только код и ответ сервера (номер ошибки и его слова), без запроса и без ключа."""
+    print(f"GigaChat: {err.code} — {err.message}", flush=True)
 
 
 def to_gigachat_messages(system: str, messages: list[LLMMessage]) -> list[dict[str, Any]]:
@@ -154,9 +194,10 @@ class GigaChatProvider(OpenAICompatProvider):
         except httpx.HTTPError as exc:
             raise LLMError("LLM_UNAVAILABLE", "Нет связи с сервисом входа GigaChat") from exc
         if resp.status_code in (400, 401, 403):
-            raise LLMError("LLM_NO_KEY", "GigaChat не принял ключ авторизации")
+            raise LLMError("LLM_NO_KEY", with_reason("GigaChat не принял ключ авторизации", resp))
         if resp.status_code >= 400:
-            raise LLMError("LLM_UNAVAILABLE", f"Сервис входа GigaChat ответил ошибкой {resp.status_code}")
+            message = f"Сервис входа GigaChat ответил ошибкой {resp.status_code}"
+            raise LLMError("LLM_UNAVAILABLE", with_reason(message, resp))
         try:
             data = resp.json()
             token = str(data["access_token"])
@@ -199,6 +240,16 @@ class GigaChatProvider(OpenAICompatProvider):
         return response
 
     async def complete(self, req: LLMRequest) -> LLMResponse:
+        try:
+            if self._scope in ONE_STREAM_SCOPES:
+                async with one_stream():
+                    return await self._complete(req)
+            return await self._complete(req)
+        except LLMError as err:
+            report(err)
+            raise
+
+    async def _complete(self, req: LLMRequest) -> LLMResponse:
         await self._access_token()
         try:
             return await super().complete(req)

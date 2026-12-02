@@ -132,10 +132,35 @@ def test_small_talk_goes_the_usual_way(site, phrase):
     assert r["kind"] == "answer" and not r.get("steps"), r["summary"]
 
 
-@pytest.mark.parametrize("phrase", ["Покажи мои платежи", "кому я платил в ноябре?", "какой платёж был самым крупным?"])
+@pytest.mark.parametrize("phrase", ["Покажи мои платежи", "кому я платил в ноябре?"])
 def test_all_payments_of_the_client(site, phrase):
     r = site.chat(phrase)
     assert last_op(r) == "tz_payments" and r["summary"].startswith("Ваши платежи: 6 на 18"), r["summary"]
+
+
+BIGGEST = ["найди самый крупный платеж и покажи", "какой платёж был самым крупным?", "покажи самый большой платёж",
+           "самый крупный платёж"]  # fmt: skip
+
+
+@pytest.mark.parametrize("phrase", BIGGEST)
+def test_biggest_payment_is_one_payment_not_the_list(site, phrase):
+    """Снимок пульта 02.12 23:10: «найди самый крупный платеж и покажи» — список «Ваши платежи: 25…» по дате, крупнейшего
+    в нём не было. Ответ — один платёж, крупнейший из платежей клиента (6 750,80 Гамме из шести)."""
+    r = site.chat(phrase)
+    text = r["summary"].replace(" ", " ")
+    assert last_op(r) == "search_transactions" and text.startswith("Самая крупная трата"), text
+    assert "6 750,80 BYN, ООО Гамма" in text and "Ваши платежи" not in text
+
+
+def test_biggest_smallest_and_top_payments_keep_payee_and_period(site):
+    alfa = site.chat("найди самый крупный платёж Альфе")["summary"].replace(" ", " ")
+    assert "1 250,00 BYN, ООО Альфа" in alfa, alfa  # только платежи Альфе: общий крупнейший — Гамме
+    small = site.chat("найди самый маленький платеж за ноябрь")["summary"].replace(" ", " ")
+    assert small.startswith("Самая маленькая трата с 01.11.2026 по 30.11.2026: 840,50 BYN"), small
+    top = site.chat("покажи три самых крупных платежа")
+    rows = [line.replace(" ", " ") for line in top["view"]["more_text"]]
+    assert top["summary"].startswith("Самые крупные траты") and top["summary"].endswith("— 3:"), top["summary"]
+    assert [row.split(" BYN")[0] for row in rows] == ["6 750,80", "4 200,00", "3 400,00"], rows
 
 
 FRESH = [

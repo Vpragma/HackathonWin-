@@ -242,6 +242,81 @@ async def test_gigachat_text_result_of_operation_is_wrapped_into_json_and_bad_ke
     assert await gigachat(Recorder([]), key=" ").health() == "ключа нет"
 
 
+async def test_gigachat_refusal_keeps_server_words_in_error_and_server_log(capsys: pytest.CaptureFixture[str]) -> None:
+    # 02.12 22:50: на сайте GigaChat отвечал ошибкой, а в журнале был только номер — причину не узнать
+    refusal = {"status": 422, "message": "Invalid params: system message must be the first message"}
+    rec = Recorder([httpx.Response(200, json=TOKEN), httpx.Response(422, json=refusal)])
+    with pytest.raises(LLMError) as err:
+        await gigachat(rec).complete(LLMRequest(system="Ты помощник банка.", messages=history(), tools=TOOLS))
+    assert err.value.code == "LLM_UNAVAILABLE"
+    assert err.value.message == "Сервер модели ответил ошибкой 422: " + refusal["message"]
+    line = capsys.readouterr().out.strip()
+    assert line == f"GigaChat: LLM_UNAVAILABLE — {err.value.message}"
+    assert "auth-key" not in line and "tok-1" not in line and "Сколько у меня денег" not in line
+
+    # текст без JSON — начало текста одной строкой; длинный отказ обрезан
+    with pytest.raises(LLMError) as err:
+        await openai(Recorder([httpx.Response(402, text="Payment\nRequired " + "x" * 400)])).complete(
+            LLMRequest(messages=history())
+        )
+    assert err.value.message.startswith("Сервер модели ответил ошибкой 402: Payment Required x")
+    assert len(err.value.message) < 220
+
+
+async def test_gigachat_personal_key_sends_one_request_at_a_time() -> None:
+    # ключу физлица GigaChat даёт один одновременный запрос, второй получает 429: свои запросы идут по очереди
+    import asyncio
+
+    answer = {"role": "assistant", "content": "Да."}
+    text = {"model": "GigaChat", "choices": [{"finish_reason": "stop", "message": answer}]}
+    busy = {"now": 0, "most": 0}
+
+    async def server(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/oauth"):
+            return httpx.Response(200, json=TOKEN)
+        busy["now"] += 1
+        busy["most"] = max(busy["most"], busy["now"])
+        await asyncio.sleep(0.02)
+        busy["now"] -= 1
+        return httpx.Response(200, json=text)
+
+    def provider(scope: str) -> GigaChatProvider:
+        return GigaChatProvider(SecretStr("k"), scope=scope, api_url="https://giga.test/v1",
+                                transport=httpx.MockTransport(server))  # fmt: skip
+
+    personal, chosen = provider("GIGACHAT_API_PERS"), provider("GIGACHAT_API_PERS")  # общий и выбранный посетителем
+    replies = await asyncio.gather(*(p.complete(LLMRequest(messages=history())) for p in (personal, chosen, personal)))
+    assert [r.text for r in replies] == ["Да."] * 3 and busy["most"] == 1
+
+    busy["most"] = 0
+    company = provider("GIGACHAT_API_B2B")  # у ИП и компаний потоков десять — очередь не нужна
+    await asyncio.gather(*(company.complete(LLMRequest(messages=history())) for _ in range(3)))
+    assert busy["most"] > 1
+
+
+async def test_gigachat_queue_wait_is_short_then_turn_goes_to_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    # наплыв посетителей: очередь к единственному потоку не ждём до предела времени хода — «занято», ход уйдёт правилам
+    import asyncio
+
+    from apps.agent.llm import gigachat as giga
+
+    monkeypatch.setattr(giga, "STREAM_WAIT_S", 0.01)
+    answer = {"role": "assistant", "content": "Да."}
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/oauth"):
+            return httpx.Response(200, json=TOKEN)
+        await asyncio.sleep(0.1)
+        return httpx.Response(200, json={"model": "GigaChat", "choices": [{"message": answer}]})
+
+    p = GigaChatProvider(SecretStr("k"), api_url="https://giga.test/v1", transport=httpx.MockTransport(slow))
+    first, second = await asyncio.gather(*(p.complete(LLMRequest(messages=history())) for _ in range(2)),
+                                         return_exceptions=True)  # fmt: skip
+    assert first.text == "Да."
+    assert isinstance(second, LLMError) and second.code == "LLM_RATE_LIMIT"
+    assert (await p.complete(LLMRequest(messages=history()))).text == "Да."  # поток освободился — снова отвечает
+
+
 # --- выбор провайдера ---------------------------------------------------------------------------------------------
 def test_factory_builds_providers_only_when_configured() -> None:
     # профиль запуска человека: только ему разрешена настоящая модель; .env в тестах не читается, сети нет
