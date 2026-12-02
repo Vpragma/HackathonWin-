@@ -3214,6 +3214,10 @@ html:has(.tz-app) body {
   html:active-view-transition-type(tz-tab)::view-transition-new(tz-fab) { animation: none; }
   html:active-view-transition-type(tz-tab)::view-transition-old(tz-content) { animation: tz-tab-out 130ms cubic-bezier(.4,0,.2,1) both; }
   html:active-view-transition-type(tz-tab)::view-transition-new(tz-content) { animation: tz-tab-in 130ms cubic-bezier(.4,0,.2,1) both; }
+  /* снимки старой и новой вкладки — без растяжения под чужой размер: у вкладок разная ширина содержимого, и снимок
+     сжимался и разжимался — экран на миг уезжал на пару пикселей влево и обратно */
+  html:active-view-transition-type(tz-tab)::view-transition-old(tz-content),
+  html:active-view-transition-type(tz-tab)::view-transition-new(tz-content) { width: 100%; height: auto; object-fit: none; object-position: 50% 0; }
   html:active-view-transition-type(tz-tab)::view-transition-group(tz-fab),
   html:active-view-transition-type(tz-tab)::view-transition-group(tz-nav),
   html:active-view-transition-type(tz-tab)::view-transition-group(tz-content) { animation: none; }
