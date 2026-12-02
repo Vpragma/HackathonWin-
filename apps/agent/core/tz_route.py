@@ -245,6 +245,17 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] 
     picked, rest = await _route(orch, run, low)
     if run.understood is not None and (decided := await by_understanding(run, picked)) is not None:
         return decided
+    if run.understood is not None and run.understood.parts and isinstance(picked, ToolCall) and picked.name in tz_talk.DRAFTS:
+        from apps.agent.core.understand import WRITE_ASKS
+
+        if not set(run.understood.asks) & WRITE_ASKS:
+            # «повтори причину отказа проще»: маршрут услышал «повтори платёж», разбор — вопрос. Документ по такой
+            # реплике код не готовит: просьбу целиком разбирает модель (п. 4.1 — маршрут перехватывает только понятое целиком)
+            run.clarification, run.clarify_call, run.allowed_drafts = None, None, set()
+            run.tz_picked, run.tz_rest = None, []
+            run.log.emit("verification", "system", tool="tz_route", status="warning", error_code="ROUTE_NOT_A_WRITE",
+                         result_brief=f"маршрут понял поручение ({picked.name}), разбор — вопрос ({', '.join(run.understood.asks)}): решает модель")  # fmt: skip
+            return None
     if rest:
         # код понял не всё: просьбу целиком разбирает модель (без модели отвечает код — больше некому)
         run.clarification, run.clarify_call, run.allowed_drafts = None, None, set()

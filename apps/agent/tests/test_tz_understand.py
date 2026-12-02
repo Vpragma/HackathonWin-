@@ -579,3 +579,80 @@ def test_payment_by_number_shows_its_purpose(site, fake) -> None:
         and "Исполнен" in got.title()
         or "исполнен" in got
     ), got
+
+
+# --- проверки команды: полный список, «последний» без получателя, другое имя, ложная предпосылка -------------------
+@need_v2
+@pytest.mark.parametrize(
+    "phrase", ["Покажи все мои платежи за ноябрь.", "все платежи за ноябрь списком", "что я платил в ноябре — все"]
+)
+def test_q083_full_list_with_not_executed(site, fake, phrase: str) -> None:
+    got = text_of(say(site, fake, phrase, [{"ask": "payments", **NOV}]))
+    assert "И ещё" not in got and "20 386,30" in got, got
+    for number in (
+        "20095228",
+        "20095197",
+        "20095196",
+        "20095195",
+        "20095189",
+        "20095194",
+        "20095193",
+        "20095192",
+        "20095178",
+        "20095161",
+    ):
+        assert number in got, (number, got)
+    assert "20095185" in got and "20095226" in got and "отклонён" in got, got  # отклонённые — тоже платежи, со статусом
+
+
+@need_v2
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "Какой мой последний проведённый платёж, если история пустая?",
+        "мой последний платёж какой?",
+        "последний исполненный платёж — какой?",
+    ],
+)
+def test_q089_latest_payment_of_all(site, fake, phrase: str) -> None:
+    premise = "no_history" if "пустая" in phrase else None
+    r = say(site, fake, phrase, [{"ask": "payments", "latest": True, "statuses": ["executed"], "premise": premise}])
+    got = text_of(r)
+    assert "20095228" in got and "215,00" in got and "Ваши платежи" not in got, got
+    assert ("не пустая" in got) == bool(premise), got
+
+
+@need_v2
+def test_q081_one_account_premise(site, fake) -> None:
+    got = text_of(
+        say(
+            site,
+            fake,
+            "Покажи наличный остаток на единственном моём банковском счёте.",
+            [{"ask": "balance", "premise": "one_account"}],
+        )
+    )
+    assert "не один" in got and "…0010" in got and "…0020" in got and "24 950,35" in got and "19 830,20" in got, got
+
+
+@need_v2
+@pytest.mark.parametrize("said", ["Эпсилон", "Эпсилону", "Ипсилоном ООО"[:0] or "Епсилон"])
+def test_q086_near_name_is_asked_not_guessed(site, fake, said: str) -> None:
+    """«Эпсилону» — у клиента «ООО Ипсилон»: похожее не подставляется молча — вопрос с этим получателем кнопкой (Р-09)."""
+    r = say(
+        site,
+        fake,
+        "Общий итог по прошедшим платежам Эпсилону в ноябре.",
+        [{"ask": "total", "payee": said, **NOV, "statuses": ["executed"]}],
+    )
+    got = text_of(r)
+    assert r["kind"] == "clarification" and f"«{said}» среди ваших контрагентов нет" in got and "Ипсилон" in got, got
+    assert [o["label"] for o in r["options"]] == ["ООО Ипсилон"], r["options"]
+    pressed = site.chat("", session_id=r["session_id"], option_id=r["options"][0]["id"])
+    assert "20095226" in text_of(pressed) and "AC04" in text_of(pressed), text_of(pressed)
+
+
+@need_v2
+def test_declension_is_not_another_name(site, fake) -> None:
+    got = text_of(say(site, fake, "Сколько я заплатил Гамме в ноябре?", [{"ask": "total", "payee": "Гамме", **NOV}]))
+    assert "среди ваших контрагентов нет" not in got and "10 950,80" in got, got

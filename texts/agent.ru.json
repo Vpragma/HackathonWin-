@@ -5029,7 +5029,16 @@
       "span_all": "за всё время",
       "doc_head": "Платёж № {number} от {date}: {counterparty}, {amount}.",
       "doc_status": "Статус — {status}.",
-      "incoming_head": "Поступление № {number} от {date}: {amount} на счёт {acc}."
+      "incoming_head": "Поступление № {number} от {date}: {amount} на счёт {acc}.",
+      "everyone_span": "Ваши платежи: {count} на {amount} — исполненные {span}.",
+      "everyone_not_done": "Не исполнены — деньги не списаны: {items}.",
+      "payee_close": "«{said}» среди ваших контрагентов нет. Вы про {name}? Выберите получателя кнопкой.",
+      "everyone_incoming": "Поступления на ваши счета за этот период — не ваши платежи, в итог не входят: {items}.",
+      "latest_any": "Последний исполненный платёж: № {number} от {date} — {counterparty}, {amount}.",
+      "premise_history": "История платежей не пустая: в данных банка есть исполненные платежи.",
+      "premise_one_account": "Счёт у вас не один — их {count}: {names}. Показываю каждый.",
+      "label_accounts": "Счетов у клиента",
+      "payee_said_other": "«{said}» среди ваших контрагентов нет — ближе всего {name}, показываю по нему. Если вы о другом получателе — назовите его."
     },
     "spend": {
       "span": "с {date_from} по {date_to}",
