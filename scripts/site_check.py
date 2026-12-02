@@ -252,7 +252,7 @@ def check_tz(s: Site) -> None:
     s.ok(status in (400, 404), "закрыто: POST /bank-tz/api/_service/reset", f"ответ {status}")
     if not listed:
         return
-    # помощник в оболочке: вход клиентом, строка «Модель: …», ответ с числом из банка, запрос помощника — в журнале
+    # помощник в оболочке: вход клиентом, строка «Отвечает ИИ…», ответ с числом из банка, запрос помощника — в журнале
     status, entered, _ = s.call("POST", "/bank-tz/api/internal/v1/login", {"clientId": body[0]["id"]})
     token = entered.get("accessToken") if status == 200 and isinstance(entered, dict) else None
     if not s.ok(bool(token), "банк из ТЗ: вход клиентом", str(status)):
@@ -260,7 +260,8 @@ def check_tz(s: Site) -> None:
     tz = {"X-Bank": "tz"}
     status, mode, _ = s.call("GET", "/agent/api/v1/assistant/mode", token=token, head=tz)
     line = mode.get("model_line", "") if isinstance(mode, dict) else ""
-    s.ok(status == 200 and line.startswith("Модель: "), "помощник банка из ТЗ: строка о модели", f"{status} {line}")
+    # строка о том, кто отвечает, — без названия модели (запись 02.12 07:30, блок 1): «Отвечает ИИ…» или «Отвечают правила…»
+    s.ok(status == 200 and line.startswith(("Отвечает ", "Отвечают ")), "помощник банка из ТЗ: строка о модели", f"{status} {line}")
     print(f"       {line}", flush=True)
     status, reply, _ = s.call("POST", "/agent/api/v1/chat", {"message": "Сколько у меня денег?"}, token=token, head=tz)
     said = reply.get("summary", "") if isinstance(reply, dict) else ""
