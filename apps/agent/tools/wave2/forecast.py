@@ -376,7 +376,7 @@ async def forecast_balance(ctx: OpContext, args: ForecastBalanceInput) -> OpResu
         if value:
             f = ctx.facts.money(wlabel(label), value, step=step, event=ev, source=source)
             parts, formula = [*parts, f.id], f"{formula} − {f.id}"
-    # пополнение, которое назвал человек («если пополнение будет в 5000 бун»): приходит на счёт (запись 02.12 08:15, п. 4)
+    # пополнение, которое назвал человек («если пополнение будет в 5000 бун»): приходит на счёт (запись 08:15, п. 4)
     top = topup.said(ctx.session.message)
     if top:
         f_top = ctx.facts.money(wlabel("expected_topup"), top, step=step, event=None, source="user")
