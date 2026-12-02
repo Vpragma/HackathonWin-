@@ -21,6 +21,7 @@ from typing import Any
 from pydantic import Field
 
 from apps.agent import texts
+from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.ops.payment import CreatePaymentDraftInput, create_payment_draft
 from apps.agent.tools.registry import Operation, OpInput
@@ -277,6 +278,28 @@ async def _in_place(ctx: OpContext, target: Any, draft_args: CreatePaymentDraftI
     return made, state
 
 
+def _not_filled(doc: Any) -> Any | None:
+    """Банк создал документ, но не заполнил его (сбой на заполнении, s21 fill/500): ни суммы, ни получателя, статус не
+    «к подписи». Такой документ — не черновик платежа: подписывать нечего."""
+    if doc is None:
+        return None
+    if doc.status in EDITABLE_STATUSES and doc.amount is not None and doc.amount > 0 and doc.payee is not None:
+        return None
+    return doc
+
+
+def _empty_draft(ctx: OpContext, doc: Any, result: OpResult) -> OpResult:
+    """Честно: банк не заполнил документ — «черновик подготовлен» не говорим, карточку подписи не показываем."""
+    err = BankError(BankErrorCode.BANK_UNAVAILABLE, "Банк не заполнил документ", details={"document_id": doc.id})
+    info = explain_bank_error(err, stage="draft")
+    note = texts.t("tz.write.not_filled", number=doc.number)
+    info = info.model_copy(update={"why": f"{info.why} {note}".strip()})
+    ctx.facts.text(texts.label("doc_number"), doc.number, step=ctx.step_id, event=ctx.gw.last_event_id)
+    out = OpResult(status="error", error=info, brief=note)
+    out.assumptions = result.assumptions
+    return out
+
+
 def _account_line(found: list[Purse], purse: Purse, named: str | None, last: Any, payee: str, repeat: bool) -> str:
     """Счёт списания и почему он: выбран человеком, с него шёл образец или прошлый платёж этому получателю, на нём хватает
     денег. Счёт помощник не выбирает молча (отчёт команды: «счёт …0020 выбран без указания и не объяснён»)."""
@@ -489,6 +512,8 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
     )
     if target is None:
         made = await create_payment_draft(ctx, draft_args)
+        if (empty := _not_filled(made.document)) is not None:
+            return _empty_draft(ctx, empty, result)
     else:
         made, fixer = await _in_place(ctx, target, draft_args)
         if made.document is not None and made.document.id == target.id:
