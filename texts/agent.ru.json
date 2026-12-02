@@ -5069,14 +5069,17 @@
       "none_for": "Документов для {counterparty} в данных банка нет.",
       "no_document": "Документа № {number} среди ваших документов нет.",
       "source": "Источник — документы банка: статус и реквизиты документа.",
-      "found": "Документов: {count} — {groups}.",
+      "found": "Документов в работе: {count} — {groups}.",
+      "found_done": "Документов в работе: {count} — {groups}. Ниже для сравнения и последний исполненный.",
       "group": {
-        "sign": "ждут подписи {count}",
-        "work": "в обработке банка {count}",
-        "rejected": "отклонено {count}",
-        "executed": "последний исполненный {count}"
+        "draft": "черновик: {count}",
+        "ready": "ждут вашей подписи: {count}",
+        "work": "в обработке банка: {count}",
+        "rejected": "отклонено: {count}",
+        "executed": "последний исполненный: {count}"
       },
       "rejected_closed": "Этап: отклонён. {note} Отказ с кодом причины значит, что деньги не двигались. Что делать: узнать у получателя новый счёт и подготовить платёж на него — на прежний счёт банк не зачислит.",
+      "why_unknown": "— Чего не знаю: зачислены ли деньги у получателя (банк показывает исполнение у вас, не у него), комиссий и будущих списаний — в данных банка их нет.",
       "closed_account": "Внимание: № {number} идёт на тот же счёт получателя {acc}, который банк получателя отклонил как закрытый (код AC04, № {rejected} от {date}). Уточните у получателя новый счёт — иначе банк отклонит и этот платёж.",
       "forecast": {
         "doc": "№ {number}, {counterparty} — {amount} ({stage})",
@@ -5089,7 +5092,7 @@
           "executed": "исполнен"
         },
         "docs": "Документы на подписи и в обработке — учёл как предстоящие списания: {items}.",
-        "docs_out": "Не учёл — этого нет среди названного вами ({what}): {items}.",
+        "docs_other": "Этого нет среди названного вами ({what}), но документ уже ждёт подписи — учёл: {items}. Не подпишете — останется на эту сумму больше.",
         "docs_no_amount": "Без суммы, в расчёт не вошли: {items}.",
         "with_docs": "С документами на подписи и в обработке — ещё {docs} — останется {rest}.",
         "with_docs_short": "С документами на подписи и в обработке — ещё {docs} — не хватит {lack}.",
@@ -5116,7 +5119,10 @@
         "other_account": "Другой ваш счёт {acc}: {balance}, документы в работе с него — {docs}.",
         "known": "Регулярные платежи до конца месяца — {total}: {items}.",
         "plan_docs": "Ещё в работе документы на {docs}: {items}. Если они уйдут, денег будет на столько меньше.",
-        "per_account": "Одним переводом {per} не уйдёт ни с одного счёта — перевод идёт с одного счёта: {items}."
+        "per_account": "Одним переводом {per} не уйдёт ни с одного счёта — перевод идёт с одного счёта: {items}.",
+        "all_enough": "Хватит только всем вместе: на всех счетах {total}, нужно {amount}; останется {rest}.",
+        "all_short": "Не хватит {lack}: на всех счетах {total}, а нужно {amount}.",
+        "times": "Посчитал {times} перевода по {per} — всего {total}."
       }
     },
     "payee": {
@@ -5317,6 +5323,135 @@
       "asked": "Почему спросил: {reason}",
       "not_sent": "Документ только подготовлен. Банк получит его после вашего подтверждения кодом.",
       "refused": "Почему отказал: {text}"
+    },
+    "lang": {
+      "_about": "Главные строки ответа на языке вопроса (запись 11:45, п. 3): ключ повторяет путь русского шаблона в tz.*; проверщик ответа (core/answer_check.py) узнаёт строку по русскому шаблону и пишет её по-английски или по-белорусски. Значения — как в данных банка.",
+      "en": {
+        "money": {
+          "account": "Account {acc}: {amount}.",
+          "no_balance": "Account {acc}: the bank has no balance for it.",
+          "total": "Total: {amount}.",
+          "source": "Source: the bank's balance API, requests: {count}.",
+          "no_accounts": "You have no accounts: the bank's list of accounts is empty.",
+          "foreign": "Account {acc} appears in your payments but not in your list of accounts. Its balance is {amount}; it is not in the total."
+        },
+        "payments": {
+          "latest": "Last payment to {counterparty}: No. {number} of {date}, {amount}.",
+          "purpose": "Purpose: «{purpose}».",
+          "from_account": "Debited from account {acc}.",
+          "source": "Source: the bank's documents.",
+          "row": "No. {number} of {date} — {amount}",
+          "row_named": "No. {number} of {date} — {amount}, {counterparty}",
+          "total": "{counterparty}, {date_from}–{date_to}: {amount}, payments: {count}.",
+          "total_all": "{counterparty}, all time: {amount}, payments: {count}.",
+          "none": "The bank has no payments to {counterparty}.",
+          "everyone": "Your payments: {count} for {amount}.",
+          "history_empty": "The bank has no payments: the history is empty."
+        },
+        "track": {
+          "head": "No. {number} of {date}, payee {counterparty}: {amount}.",
+          "found": "Documents: {count} — {groups}.",
+          "draft": "Stage: draft — not sent to the bank, no money moved. Next: complete it and sign in the document card.",
+          "ready": "Stage: waiting for your signature — not sent to the bank yet, no money moved. Next: sign it with the code in the document card.",
+          "accepted": "Stage: accepted by the bank on {received}. Not executed yet: the bank is checking it, no money debited. The status will update by itself.",
+          "held": "Stage: accepted by the bank on {received}, but not executed. {note}",
+          "rejected": "Stage: rejected. {note} A rejection with a reason code means no money moved. Next: fix the details and send a new document.",
+          "rejected_closed": "Stage: rejected. {note} A rejection with a reason code means no money moved. Next: ask the payee for a new account and prepare a payment to it.",
+          "executed": "Stage: executed on {executed} — debited from account {acc}, reference {reference}. «Executed» on your side is not yet «credited» on the payee's side; if the payee does not see the money, give them the date and the reference.",
+          "closed_account": "Warning: No. {number} goes to the same payee account {acc} that the payee's bank rejected as closed (code AC04, No. {rejected} of {date}). Ask the payee for a new account, or this payment will be rejected too.",
+          "source": "Source: the bank's documents — status and details.",
+          "nothing": "No documents in progress: the bank has no drafts, documents to sign, in processing or rejected.",
+          "no_document": "Document No. {number} is not among your documents.",
+          "forecast": {
+            "with_docs": "With documents awaiting signature and in processing ({docs} more), {rest} will remain.",
+            "with_docs_short": "With documents awaiting signature and in processing ({docs} more), you will be short by {lack}."
+          }
+        },
+        "forecast": {
+          "enough": "Enough. Your accounts hold {balance}, {what}: {payments} (payments: {count}); {rest} will remain.",
+          "short": "Not enough: short by {lack}. Your accounts hold {balance}, {what}: {payments} (payments: {count}).",
+          "formula": "Calculation: {balance} − {payments} = {rest}.",
+          "one_enough": "Enough. Account {acc} holds {balance}, the payment is {amount}; {rest} will remain.",
+          "one_short": "Not enough: short by {lack}. Account {acc} holds {balance}, the payment is {amount}.",
+          "other_account": "Your other account {acc}: {balance}.",
+          "balance_unknown": "The bank has no balances for your accounts: I can't tell whether the money is enough.",
+          "balance_only": "Your accounts now hold {balance}."
+        }
+      },
+      "be": {
+        "money": {
+          "account": "Рахунак {acc}: {amount}.",
+          "no_balance": "Рахунак {acc}: рэшты па ім у даных банка няма.",
+          "total": "Усяго: {amount}.",
+          "source": "Крыніца — API рэшты банка, запытаў: {count}.",
+          "no_accounts": "Рахункаў у вас няма: у даных банка спіс рахункаў пусты.",
+          "foreign": "Рахунак {acc} ёсць у вашых плацяжах, але не ў спісе вашых рахункаў. Рэшта па ім — {amount}, у вынік я яе не ўключыў."
+        },
+        "payments": {
+          "latest": "Апошні плацёж {counterparty}: № {number} ад {date}, {amount}.",
+          "purpose": "Прызначэнне: «{purpose}».",
+          "from_account": "Рахунак спісання — {acc}.",
+          "source": "Крыніца — дакументы банка.",
+          "row": "№ {number} ад {date} — {amount}",
+          "row_named": "№ {number} ад {date} — {amount}, {counterparty}",
+          "total": "{counterparty}, {date_from}–{date_to}: {amount}, плацяжоў — {count}.",
+          "total_all": "{counterparty}, за ўвесь час: {amount}, плацяжоў — {count}.",
+          "none": "Плацяжоў {counterparty} у даных банка няма.",
+          "everyone": "Вашы плацяжы: {count} на {amount}.",
+          "history_empty": "Плацяжоў у даных банка няма: гісторыя пустая."
+        },
+        "track": {
+          "head": "№ {number} ад {date}, атрымальнік — {counterparty}: {amount}.",
+          "found": "Дакументаў: {count} — {groups}.",
+          "draft": "Этап: чарнавік — у банк не адпраўлены, грошы не рухаліся. Што рабіць: дазапоўніць і падпісаць у картцы дакумента.",
+          "ready": "Этап: чакае вашага подпісу — у банк яшчэ не адпраўлены, грошы не рухаліся. Што рабіць: падпісаць кодам у картцы дакумента.",
+          "accepted": "Этап: прыняты банкам {received}. Гэта яшчэ не выкананне: ідуць праверкі банка, грошы яшчэ не спісаныя. Статус абновіцца сам.",
+          "held": "Этап: прыняты банкам {received}, але не выкананы. {note}",
+          "rejected": "Этап: адхілены. {note} Адмова з кодам прычыны значыць, што грошы не рухаліся. Што рабіць: выправіць рэквізіты і адправіць новы дакумент.",
+          "rejected_closed": "Этап: адхілены. {note} Адмова з кодам прычыны значыць, што грошы не рухаліся. Што рабіць: даведацца ў атрымальніка новы рахунак і падрыхтаваць плацёж на яго.",
+          "executed": "Этап: выкананы {executed} — грошы спісаныя з рахунку {acc}, рэферэнс {reference}. «Выкананы» ў вас — яшчэ не «залічаны» ў атрымальніка; калі ён не бачыць грошай, назавіце яму дату і рэферэнс.",
+          "closed_account": "Увага: № {number} ідзе на той жа рахунак атрымальніка {acc}, які банк атрымальніка адхіліў як закрыты (код AC04, № {rejected} ад {date}). Удакладніце ў атрымальніка новы рахунак — інакш банк адхіліць і гэты плацёж.",
+          "source": "Крыніца — дакументы банка: статус і рэквізіты дакумента.",
+          "nothing": "Дакументаў у працы няма: чарнавікоў, дакументаў на подпісе, у апрацоўцы і адхіленых у даных банка няма.",
+          "no_document": "Дакумента № {number} сярод вашых дакументаў няма.",
+          "forecast": {
+            "with_docs": "З дакументамі на подпісе і ў апрацоўцы — яшчэ {docs} — застанецца {rest}.",
+            "with_docs_short": "З дакументамі на подпісе і ў апрацоўцы — яшчэ {docs} — не хопіць {lack}."
+          }
+        },
+        "forecast": {
+          "enough": "Хопіць. На рахунках {balance}, {what} — {payments} (плацяжоў: {count}); застанецца {rest}.",
+          "short": "Не хопіць {lack}. На рахунках {balance}, {what} — {payments} (плацяжоў: {count}).",
+          "formula": "Разлік: {balance} − {payments} = {rest}.",
+          "one_enough": "Хопіць. На рахунку {acc} {balance}, плацёж — {amount}; застанецца {rest}.",
+          "one_short": "Не хопіць {lack}. На рахунку {acc} {balance}, плацёж — {amount}.",
+          "other_account": "Іншы ваш рахунак {acc}: {balance}.",
+          "balance_unknown": "Рэшты па вашых рахунках у даных банка няма: ці хопіць грошай, сказаць не магу.",
+          "balance_only": "На рахунках цяпер {balance}."
+        }
+      }
+    }
+  },
+  "check": {
+    "_about": "Проверщик ответа (core/answer_check.py, запись 11:45, п. 4.2): честные первые строки, тексты ошибок, оценка в пульт.",
+    "slow_what": "Банк не ответил вовремя.",
+    "slow_why": "Ждал ответа банка {seconds} с — ответа нет.",
+    "slow_why_plain": "Ответа банка не дождался.",
+    "attempts": "Попыток: {count}.",
+    "nothing_changed": "Ничего не изменено.",
+    "slow_next": "Повторите запрос через минуту — кнопка «Повторить». Без ответа банка чисел не показываю.",
+    "no_balance_brief": "Банк не вернул остатки",
+    "no_balances_all": "Банк не вернул остатки: ответ по счетам {accs} пустой. Чисел не показываю — старых и выдуманных нет. Повторите запрос через минуту.",
+    "rows_short": "Показал {shown} из {total}: остальных строк в данных этого ответа нет.",
+    "accounts_many": "Счетов у вас {count}, а не один: {names}. Показываю все.",
+    "period_invalid": "Даты {date} в календаре нет — проверьте её.",
+    "period_reversed": "Даты были в обратном порядке — посчитал с {start} по {end}.",
+    "period_other": "Посчитал за {used}, а не за {asked}: за ваши даты посчитать не вышло.",
+    "all_time": "всё время",
+    "admin_comment": "Проверщик ответа: {items}",
+    "lang_only_ru": {
+      "en": "Sorry, this answer is available only in Russian for now:",
+      "be": "Прабачце, гэты адказ пакуль толькі па-руску:"
     }
   }
 }
