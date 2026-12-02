@@ -3871,9 +3871,25 @@ class Orchestrator:
             # отмена без явной просьбы: «стоп, передумал» после карточки — «оставить или удалить?»; чужое — не трогаем
             run.log.emit("policy_check", "policy", tool=op.name, status="warning", error_code=f"CANCEL_NOT_ASKED_{verdict.upper()}",
                          input=call.arguments, result_brief="документ без явной просьбы не отменяется")  # fmt: skip
+            picked = run.tz_picked
+            if verdict == "nothing" and picked is not None and self._risk(picked.name) is RiskClass.READ:
+                # «посчитай, хватит ли Бете на 50 000. Черновик создавать не нужно»: отменять нечего — ответ на вопрос,
+                # который код уже понял (q062)
+                run.tz_picked = None
+                return await self._op(run, picked.model_copy(update={"id": f"code_{run.turn}"}))
             await write_guard.cancel_ask(run, call, verdict)
             return reply("clarification" if run.clarification else "ok", {"question": run.clarification.question if run.clarification else ""}), True
         tz_paying = (run.ident.bank or "") == tz_talk.BANK and getattr(run.tz_picked, "name", "") == "tz_payment"
+        if tz_paying and op.name == "find_counterparty" and not run.drafts and run.clarification is None:
+            # банк из ТЗ: платёж код уже понял (получатель найден), модель взялась искать получателя заново — ход
+            # успевал кончиться на поиске («Нашёл контрагента…», черновика нет: q042, q137). Вместо поиска — сам платёж,
+            # с теми же запретами записи
+            picked, run.tz_picked = run.tz_picked, None
+            run.allowed_drafts |= {"tz_payment", "create_payment_draft"}
+            run.log.emit("verification", "system", tool="tz_route", result_brief="платёж понят кодом: вместо поиска получателя — сам платёж")
+            return await self._op(run, picked.model_copy(update={"id": call.id}))  # type: ignore[union-attr]
+        if tz_paying:
+            run.draft_tried = True  # ход о документе, а не чтение: предел ожидания чтения к нему не относится
         if op.risk is RiskClass.DRAFT and op.name not in run.allowed_drafts and not shows and not (tz_paying and op.name in ("tz_payment", "create_payment_draft")):
             # Р-19: черновик в этом ходе человек не просил — ни данные банка, ни модель его не добавят
             run.log.emit(
@@ -4092,6 +4108,7 @@ class Orchestrator:
                 await again.drop_replaced(run, ctx, result)
             if op.name == "cancel_document" and result.status == "ok" and result.summary_lines and (run.ident.bank or "") == tz_talk.BANK:
                 result.summary_lines.append(texts.t("write_guard.cancel_note"))  # отмена в этом банке — очистка, не удаление
+            write_guard.no_nudge(run, result)  # «похоже на обман»: без «вы уже платили этому получателю N раз» (сценарий 18)
             msg, stop = self._absorb(run, op.name, step_id, record, result, reply, dict(call.arguments))
             if result.status == "error" and result.error is not None:
                 error_code = result.error.code

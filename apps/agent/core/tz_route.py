@@ -71,6 +71,17 @@ TRACK_RE = re.compile(
     r"на\s+подпис\w*|ждут?\s+(?:\S+\s+)?подпис\w*|(?:вис\w*|наход\w*|лежит|лежат|застрял\w*)\s+(?:\S+\s+)?в\s+(?:обработк|работ)\w*|в\s+обработк\w*|"
     r"неподписанн\w*|что\s+(?:\S+\s+){0,2}?в\s+работе)"
 )
+# --- запись документа (B): черновик словом «черновик», сумма ноль, валюта без пересчёта, три знака, две суммы на выбор
+DRAFT_ASK_RE = re.compile(A + r"(?:(?:созда\w+|подготов\w+|сделай\w*|сформир\w+|оформ\w+|заведи\w*|составь\w*)\s+(?:\S+\s+){0,2}?черновик\w*|в\s+черновик\w*\s+(?:для|на)\s)")
+ZERO_RE = re.compile(r"(?<![\d.,])0(?:[.,]0{1,2})?\s*(?:byn|бел\w*\s+руб\w*|руб\w*|р\.)(?![а-я])|(?<![а-я])(?:на|в)\s+0(?:[.,]0{1,2})?(?![\d.,])")
+FOREIGN_RE = re.compile(A + r"(?:доллар\w*|бакс\w*|usd|евро|eur|юан\w*|cny|российск\w+\s+рубл\w*|rub)" + Z)
+NOT_BYN_RE = re.compile(A + r"(?:не\s+в\s+(?:byn|бел\w*\s+руб\w*|рубл\w*)|не\s+(?:переводи|пересчитыва|конвертир)\w*|без\s+(?:пересч[её]т|конвертаци|перевода\s+в)\w*)")
+THREE_DECIMALS_RE = re.compile(r"(?<![\d.,])\d[\d\s]*[.,]\d{3,}(?![\d])\s*(?:byn|бел\w*\s+руб\w*|руб\w*|р\.)?", re.I)
+OR_AMOUNT_RE = re.compile(A + r"(?:то\s+ли|или|либо)" + Z)
+# «назначение «пробная доплата»», «с назначением смена вывески», «Основание: монтаж витрины» — назначение названо словом
+SAID_PURPOSE_RE = re.compile(r"(?<![А-Яа-яЁё])(?:[Сс]\s+)?(?:[Нн]азначени|[Оо]сновани)\w*(?:\s+платежа)?\s*[:—–=-]?\s*[«\"„]?(?P<p>[^«»\"“„.!?]{3,160})")
+# вопрос в реплике: «не создавай платёж, просто скажи, сколько…» — на вопрос отвечает маршрут, а не «ничего не готовлю»
+ASKS_RE = re.compile(r"\?|" + A + r"(?:сколько|скажи|покажи|найди|какой|какая|какие|каких|когда|почему|зачем|объясни\w*|подскажи|расскажи|посчитай|проверь|хватит|хватает|где|что\s+с|как\s+)" + Z)
 FAV_RE = re.compile(A + r"(?:избранн\w*|шаблон\w*)")
 FAV_ON_RE = re.compile(A + r"(?:добав\w*|сохран\w*|запомни\w*|занеси\w*|сдела\w+\s+шаблон\w*|в\s+шаблон\w*|в\s+избранн\w*)")
 FAV_OFF_RE = re.compile(A + r"(?:убер\w*|убрать|удал\w*|исключ\w*)")
@@ -312,10 +323,34 @@ async def _pick(run: Run, low: str) -> ToolCall | bool | None:
             return call(run, "tz_payments", mode="latest" if LAST_RE.search(low) else "list", period=period, **who)
     if not pays and re.search(A + r"плат[её]ж\s+на\s+\d", low) and not FIND_RE.search(low):
         pays = True  # «платёж на 300»
+    if not pays and DRAFT_ASK_RE.search(low) and not FIND_RE.search(low):
+        pays = True  # «сделай черновик Бете. 1 200,05 BYN», «в черновик для Беты: одна копейка» (q042, q046, q047)
     if pays:
         who = await payee_args(run)
-        if NEGATIVE_RE.search(run.raw_message or run.message) and not amounts:
+        raw = run.raw_message or run.message
+        if (NEGATIVE_RE.search(raw) or ZERO_RE.search(low)) and not amounts:
+            # «-500», «на 0,00 BYN»: сумма не годится — спросить, прошлую сумму не подсовывать (s12, q092)
             ask(run, "amount", "create_payment_draft", [], dict(who) if "counterparty_id" in who else {}, topic="amount")
+            return True
+        if FOREIGN_RE.search(low) and NOT_BYN_RE.search(low):
+            # «170 долларов, не в BYN»: валютного платежа контрагенту этим путём нет, пересчитывать не просили (q094, q095)
+            run.summary_lines, run.summary_key, run.keep_template = [texts.t("tz.write.currency")], "answer", True
+            return True
+        if (odd := THREE_DECIMALS_RE.search(raw)) is not None:
+            # «715,999 BYN, округлять не надо»: копеек в BYN две — сумму называет человек, сам не округляю (q093)
+            run.summary_lines, run.summary_key, run.keep_template = [texts.t("tz.write.bad_amount", amount=odd.group(0).strip())], "answer", True
+            return True
+        if who and len(set(amounts)) >= 2 and OR_AMOUNT_RE.search(low) and not REPEAT_RE.search(low):
+            # «то ли 800, то ли 880»: сумму выбирает человек — кнопками, прошлую сумму не предлагаем (q054)
+            told = PURPOSE_RE.search(run.message.strip().rstrip(".!"))
+            # выбор — ответ на вопрос: сумма уходит в `resolved` (её назвал человек), операция продолжается с теми же
+            # получателем и назначением
+            options = [Option(id=f"o{i}", label=format_money(a), payload={"amount": f"{a:.2f}"}) for i, a in enumerate(sorted(set(amounts)), start=1)]
+            run.clarification = Clarification(topic="amount", question=texts.t("tz.write.which_amount", amounts=", ".join(o.label for o in options)),
+                                              reason=texts.t("tz.write.which_amount_why"), options=options, operation="tz_payment")  # fmt: skip
+            run.clarify_call = ToolCall(id=f"ask_{run.turn}", name="tz_payment",
+                                        arguments={**who, "repeat": False, **({"purpose": told.group(1)} if told else {})})  # fmt: skip
+            run.allowed_drafts = {"tz_payment", "create_payment_draft"}
             return True
         if not who and not amounts:
             # «переведи денег»: ни получателя, ни суммы — один вопрос сразу о том и другом, получатели — кнопками
@@ -335,6 +370,8 @@ async def _pick(run: Run, low: str) -> ToolCall | bool | None:
             slots = await _slots(run)
             one = slots[0] if len(slots) == 1 else None
             purpose = one.purpose if one is not None and one.purpose else None
+            if purpose is None and (said := SAID_PURPOSE_RE.search(run.raw_message or run.message)) is not None:
+                purpose = said.group("p").strip(" ,;")  # «назначение: офисные материалы», «основание: монтаж витрины»
             if purpose is None and (told := PURPOSE_RE.search(run.message.strip().rstrip(".!"))) is not None:
                 purpose = told.group(1)  # «…за консультацию»: назначение словами человека
             # «оплати Альфе 1200 по договору 5»: сумма — та, что разобрал общий разбор платежа, а не каждое число фразы
@@ -352,7 +389,16 @@ async def _pick(run: Run, low: str) -> ToolCall | bool | None:
 
 async def card_reply(run: Run, low: str) -> bool:
     """«да» или «нет» словами после карточки документа. «Да» не отправляет платёж: отправку подтверждает код, который
-    человек вводит в карточке; здесь — только запись «подтверждено человеком» и карточка снова перед глазами."""
+    человек вводит в карточке; здесь — только запись «подтверждено человеком» и карточка снова перед глазами.
+
+    И отказ от платежа без вопроса («не готовь платёж Бете на 150, я передумал»): документа нет и не будет — так и
+    сказать, а не показывать историю платежей (q071)."""
+    from apps.agent.core import write_guard
+
+    if run.session.pending is None and write_guard.reason(run.raw_message or run.message) == "NEGATION" and not ASKS_RE.search(low):
+        run.summary_lines, run.summary_key, run.keep_template = [texts.t("tz.write.nothing")], "answer", True
+        run.log.emit("verification", "system", tool="write_guard", result_brief="отказ от платежа без вопроса: ничего не готовлю")
+        return True
     asked = run.session.last_ask
     yes, no = YES_RE.fullmatch(low), NO_RE.fullmatch(low)
     if asked is None or not (yes or no) or not 1 <= run.turn - asked.turn <= 4 or run.session.pending is not None:
