@@ -4,6 +4,7 @@
 // сервиса; потом она сворачивается в «Что я сделал · N шагов». «Почему ты так решил?» — отдельным листом из трёх частей.
 // Подписывает человек: тем же листом с кодом, что и в форме платежа. У помощника пропуска подписи нет.
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 
 import type { Fact, ResponseView } from "../contracts/agent_response";
@@ -728,6 +729,7 @@ function ReplyText({ text, message }: { text: string; message: Bot }) {
 
 /** Числа в строке ответа — нажимаемые: каждое находит свой факт (по порядку появления, если число встречается дважды). */
 function proofsFor(facts: Fact[], open: (f: Fact) => void): (line: string) => ReactNode {
+  if (!PROOFS_ON) return (line) => line; // нажимаемые числа выключены (слово человека 02.12 18:47)
   const flat = (v: string) => v.replace(/[\u00a0\u202f]/gu, " ").trim();
   const byValue = new Map<string, Fact[]>();
   for (const f of facts) {
@@ -752,7 +754,17 @@ function proofsFor(facts: Fact[], open: (f: Fact) => void): (line: string) => Re
       const fact = list[Math.min(n, list.length - 1)];
       out.push(line.slice(at, m.index));
       out.push(
-        <button key={`${m.index}-${fact.id}`} type="button" className="tz-num" onClick={() => open(fact)} title={fact.label}>
+        <button
+          key={`${m.index}-${fact.id}`}
+          type="button"
+          className="tz-num"
+          onClick={(e) => {
+            e.stopPropagation(); // число внутри окна раздела: нажатие — пруф, а не переход в раздел
+            e.preventDefault();
+            open(fact);
+          }}
+          title={fact.label}
+        >
           {m[0]}
         </button>,
       );
@@ -775,14 +787,47 @@ function Proved({ text, facts }: { text: string; facts: Fact[] }) {
   );
 }
 
-const SOURCE: Record<string, string> = { bank: "Из ответа банка", calc: "Посчитано кодом", user: "Вы назвали это число", policy: "Правило банка", registry: "Из реестра" };
+/** Что за запрос — словами человека: «GET …/documents» → «список документов». */
+function requestWords(request: string): string {
+  const path = request.replace(/^\w+\s+/u, "");
+  if (/\/balance/u.test(path)) return "остаток счёта";
+  if (/\/documents\/[^/]+$/u.test(path)) return "документ";
+  if (/\/documents/u.test(path)) return "список ваших документов";
+  if (/\/counterparties/u.test(path)) return "справочник получателей";
+  if (/\/ext\/credit-offers/u.test(path)) return "предложения по кредитам";
+  if (/\/clients\/[^/]+$/u.test(path)) return "данные организации и её счета";
+  return "данные";
+}
 
-/** Окошко пруфа: откуда число. Из банка — запрос, время, X-Request-ID и значение, как его вернул банк; посчитано —
- *  формула из исходных чисел, и каждое из них тоже нажимается. */
+/** «f1 + f2» → «сложил», «f1 − f2» → «вычел»: как посчитано, одним словом. */
+function formulaWords(formula: string): string {
+  if (/аннуитет/u.test(formula)) return "Посчитано по формуле равных платежей из суммы, ставки и срока.";
+  const plus = formula.includes("+");
+  const minus = /[−-]/u.test(formula);
+  const times = /[×*]/u.test(formula);
+  if (times) return "Посчитано из чисел ниже.";
+  if (plus && !minus) return "Сложил числа ниже — каждое можно нажать и проверить.";
+  if (minus && !plus) return "Вычел одно число из другого — каждое можно нажать и проверить.";
+  return "Посчитано из чисел ниже — каждое можно нажать и проверить.";
+}
+
+/** Окошко пруфа: откуда число — сначала словами, ниже подробности запроса для проверки. Рисуется поверх всего экрана
+ *  (через портал), чтобы не обрезаться внутри окна раздела в ответе. */
 function ProofCard({ fact, facts, onPick, onClose }: { fact: Fact; facts: Fact[]; onPick: (f: Fact) => void; onClose: () => void }) {
   const byId = new Map(facts.map((f) => [f.id, f]));
   const unit = fact.unit ? ` ${fact.unit}` : "";
   const time = fact.at ? new Date(fact.at).toLocaleTimeString("ru-RU", { timeZone: "Europe/Minsk" }) : "";
+  const source = fact.source ?? "bank";
+  const said =
+    source === "bank"
+      ? `Это число прислал банк${fact.request ? ` в ответ на запрос «${requestWords(fact.request)}»` : ""}${time ? ` в ${time}` : ""}. Помощник его не менял.`
+      : source === "calc"
+        ? formulaWords(fact.formula ?? "")
+        : source === "user"
+          ? "Это число назвали вы — помощник взял его из вашего сообщения."
+          : source === "registry"
+            ? "Это число из реестра, который проверяет помощник."
+            : "Это правило банка.";
   const formula = fact.formula
     ? fact.formula.split(/(f\d+)/u).map((part, i) => {
         const f = byId.get(part);
@@ -791,48 +836,61 @@ function ProofCard({ fact, facts, onPick, onClose }: { fact: Fact; facts: Fact[]
             {f.value}
           </button>
         ) : (
-          <span key={i}>{part.replace(/\s+/gu, " ")}</span>
+          <span key={i}>{part.replace(/аннуитет:\s*/u, "").replace(/\s+/gu, " ")}</span>
         );
       })
     : null;
-  return (
-    <div className="tz-veil tz-veil--center" role="presentation" onClick={onClose}>
+  const parts = (fact.formula?.match(/f\d+/gu) ?? []).map((id) => byId.get(id)).filter((f): f is Fact => Boolean(f));
+  const card = (
+    <div className="tz-veil tz-veil--center tz-veil--proof" role="presentation" onClick={onClose}>
       <section className="tz-dialog tz-proof" role="dialog" aria-modal="true" aria-label={`Откуда число: ${fact.label}`} onClick={(e) => e.stopPropagation()}>
-        <small className="tz-proof__src">{SOURCE[fact.source ?? "bank"] ?? "Источник"}</small>
         <h2>{fact.label}</h2>
         <p className="tz-proof__value">
           {fact.value}
           {unit}
         </p>
+        <p className="tz-proof__said">{said}</p>
         {formula ? (
-          <p className="tz-proof__formula">
-            {formula}
-            <span> = {fact.value}</span>
-          </p>
+          <>
+            <p className="tz-proof__formula">
+              {formula}
+              <span> = {fact.value}</span>
+            </p>
+            {parts.length ? (
+              <ul className="tz-proof__parts">
+                {parts.map((f) => (
+                  <li key={f.id}>
+                    <button type="button" className="tz-num" onClick={() => onPick(f)}>
+                      {f.value}
+                      {f.unit ? ` ${f.unit}` : ""}
+                    </button>{" "}
+                    — {f.label.toLowerCase()}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </>
         ) : null}
-        {fact.source === "bank" ? (
-          <dl className="tz-proof__rows">
-            {fact.request ? (
-              <>
-                <dt>Запрос</dt>
-                <dd>{fact.request.replace(/^(\w+) \/api\/v1/u, "$1 ")}</dd>
-              </>
-            ) : null}
-            {time ? (
-              <>
-                <dt>Время</dt>
-                <dd>{time}</dd>
-              </>
-            ) : null}
-            {fact.request_id ? (
-              <>
-                <dt>X-Request-ID</dt>
-                <dd className="tz-proof__id">{fact.request_id}</dd>
-              </>
-            ) : null}
-            <dt>Банк вернул</dt>
-            <dd>{fact.raw}</dd>
-          </dl>
+        {source === "bank" && (fact.request || fact.request_id) ? (
+          <details className="tz-proof__tech">
+            <summary>Подробности для проверки</summary>
+            <dl className="tz-proof__rows">
+              {fact.request ? (
+                <>
+                  <dt>Запрос</dt>
+                  <dd>{fact.request.replace(/^(\w+) \/api\/v1/u, "$1 ")}</dd>
+                </>
+              ) : null}
+              {fact.request_id ? (
+                <>
+                  <dt>X-Request-ID</dt>
+                  <dd className="tz-proof__id">{fact.request_id}</dd>
+                </>
+              ) : null}
+              <dt>В ответе банка</dt>
+              <dd>{fact.raw}</dd>
+            </dl>
+          </details>
         ) : null}
         <div className="tz-dialog__actions">
           <button type="button" className="tz-link" onClick={onClose}>
@@ -842,8 +900,11 @@ function ProofCard({ fact, facts, onPick, onClose }: { fact: Fact; facts: Fact[]
       </section>
     </div>
   );
+  const host = typeof document !== "undefined" ? (document.querySelector(".tz-frame") as HTMLElement | null) : null;
+  return host ? createPortal(card, host) : card;
 }
 
+const PROOFS_ON = false;
 const FOLD_AT = 6;
 const FOLD_KEEP = 3;
 const TOTAL_RE = /^(?:Итого|Всего|Итог)/u;

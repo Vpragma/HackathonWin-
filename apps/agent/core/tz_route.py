@@ -244,6 +244,11 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] 
     True — ответ уже дан, None — реплику разбирает общий путь."""
     if (run.ident.bank or "") != BANK or run.view.attachment is not None:
         return None
+    if tz_more.credit_offer(low_of(run.message)):
+        # кредиты банка — одна операция: три кредита, рамки сумм, вопрос о сумме, расчёт платежа, заявка по «оформи»
+        kind = "overdraft" if re.search(r"овердрафт", low_of(run.message)) and not re.search(r"кредит", low_of(run.message)) else "credit"
+        run.log.emit("verification", "system", tool="tz_route", result_brief="вопрос о кредитах банка: операция кредитов")
+        return ToolCall(id=f"code_{run.turn}", name="create_credit_request", arguments={"kind": kind})
     if (topic := tz_more.aside(low_of(run.message))) is not None:
         # «справка об остатке», «напомни заплатить налог», «следующий платёж по кредиту», «перейди на пакет Бизнес»: не
         # семь операций ТЗ, а перенесённая из «Вежи» возможность — её понимает общий путь (work/BRAIN-REQUESTS.md).

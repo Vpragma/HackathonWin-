@@ -3548,3 +3548,29 @@ html:has(.tz-app) body {
   font-family: ui-monospace, Menlo, Consolas, monospace;
   font-size: 12px;
 }
+
+.tz-veil--proof { z-index: 40; }
+.tz-proof__said {
+  margin: 0 0 8px;
+  color: var(--tz-ink);
+  line-height: 1.4;
+}
+.tz-proof__parts {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+}
+.tz-proof__tech {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.tz-proof__tech summary {
+  color: var(--tz-teal);
+  cursor: pointer;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}

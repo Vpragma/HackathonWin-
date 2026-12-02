@@ -224,6 +224,13 @@ async def ban(run: Run, op_name: str, call: ToolCall, *, rules: bool = False) ->
     text = run.raw_message or run.message
     if not text.strip() or str(call.id).startswith(("resume_", "option_")):
         return None
+    if op_name == "create_credit_request":
+        # кредит: без слов «оформи / подай заявку» операция только читает условия — запрет не нужен; со словами —
+        # решают слова человека (разбор моделью путал «Хочу оформить кредит «Старт»» с вопросом)
+        from apps.agent.tools.wave2.credit import _intent
+
+        said = _intent(low_of(text))
+        return None if said != "no" else (Ban("NEGATION", source="app") if call.arguments.get("submit") else None)
     code = reason(text)
     if code is not None:
         return Ban(code, source="app" if op_name in APPLICATIONS else "words")
