@@ -299,7 +299,7 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] 
     if re.match(r"(?:подскажи,?\s+)?как\s+(?:(?:правильно|лучше|грамотно)\s+)?(?:написать|указать|сформулировать|заполнить)\s+назначение\s+платежа\b", raw):
         tz_talk.simple(run, T("purpose_help"), offer=False)
         return True
-    if re.search(r"\bкак\s+(?:правильно\s+)?(?:оформ(?:ить|ляют)|заполн(?:ить|яют)|состав(?:ить|ляют))\s+(?:плат[её]ж(?:к\w*|ное\s+поручение)?)\b",
+    if re.search(r"\bкак\s+(?:(?:правильно|в\s+принципе)\s+)?(?:оформ(?:ить|ляют)|заполн(?:ить|яют)|состав(?:ить|ляют))\s+(?:плат[её]ж(?:к\w*|ное\s+поручение)?)\b",
                  low_of(run.raw_message or run.message)):
         tz_talk.simple(run, T("payment_instructions"), offer=False)
         return True
@@ -364,6 +364,24 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] 
     return picked
 
 
+# Два полных поручения, где слово «платёж» отсутствует либо относится к банковскому образцу.
+_PREPARE_SUM = re.compile(r"подготовь\s+(?P<who>(?:ооо\s+|ип\s+)?[а-яё-]+)\s+\d+(?:[.,]\d{1,2})?\s+byn\s+(?P<purpose>за\s+[а-яё -]+)[.!]?", re.I)
+
+
+def _explicit_order(run: Run) -> ToolCall | None:
+    message = run.message.strip()
+    summed = _PREPARE_SUM.fullmatch(message)
+    draft = summed or tz_talk.LAST_DRAFT.fullmatch((run.raw_message or message).strip())
+    if not draft:
+        return None
+    if summed:
+        amounts = intent.user_amounts(message)
+        if len(amounts) != 1 or amounts[0] <= 0 or re.search(r"\b(?:если|затем|потом|или|но|не|подготовь|создай|переведи|заплати)\b", summed["purpose"], re.I):
+            return None
+        return call(run, "tz_payment", query=draft["who"], repeat=False, amount=f"{amounts[0]:.2f}", purpose=summed["purpose"].strip())
+    return call(run, "tz_payment", query=draft["who"], repeat=True)
+
+
 async def _route(orch: Orchestrator, run: Run, low: str) -> tuple[ToolCall | bool | None, list[str]]:
     """Что понял маршрут кода и какие слова остались неузнанными (пусто — понял всё)."""
     # «скинь реквизиты», «что ты сегодня сделал?», «до скольки принимают платежи?»: открыть раздел окном (07:40, Б).
@@ -376,6 +394,8 @@ async def _route(orch: Orchestrator, run: Run, low: str) -> tuple[ToolCall | boo
     picked = await tz_talk.handle(run, low)
     if picked is not None:
         return picked, []
+    if (order := _explicit_order(run)) is not None:
+        return order, []
     picked = await _pick(run, low)
     if picked is None or offtopic_rules(orch, run):
         return picked, []

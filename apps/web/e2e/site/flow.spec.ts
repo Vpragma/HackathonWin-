@@ -236,12 +236,12 @@ test.describe("А4 и А8: документ зовётся своим видом
     await done.getByRole("link", { name: /Паспорт/ }).first().click();
     await expect(page.locator(".passport__title")).toBeVisible({ timeout: 15_000 });
     await page.waitForTimeout(800);
-    const text = await page.locator("main.passport").innerText();
+    const text = await page.locator(".passport").innerText();
     expect.soft(text, "кто подписал — «Гость …», а не user_…").not.toMatch(/user_[0-9a-f]+/);
     expect.soft(text, "отпечаток короткий").not.toMatch(/[0-9a-f]{40,}/i);
-    const bare = await page.locator("main.passport").evaluate((el) => [...el.querySelectorAll("dd")].filter((d) => /tr_[0-9a-f]{6,}/.test((d as HTMLElement).innerText) && !d.querySelector("a")).length);
+    const bare = await page.locator(".passport").evaluate((el) => [...el.querySelectorAll("dd")].filter((d) => /tr_[0-9a-f]{6,}/.test((d as HTMLElement).innerText) && !d.querySelector("a")).length);
     expect.soft(bare, "номер запроса — ссылкой").toBe(0);
-    const dashes = await page.locator("main.passport dd").evaluateAll((els) => els.filter((d) => /^[—–-]$/.test((d as HTMLElement).innerText.trim())).length);
+    const dashes = await page.locator(".passport dd").evaluateAll((els) => els.filter((d) => /^[—–-]$/.test((d as HTMLElement).innerText.trim())).length);
     expect.soft(dashes, "пустых строк «—» нет").toBe(0);
     noProblems(problems);
   });
@@ -265,16 +265,16 @@ test.describe("А5: печать паспорта", () => {
         const style = getComputedStyle(el);
         return box.width > 0 && box.height > 0 && style.visibility !== "hidden" && style.display !== "none" && style.opacity !== "0";
       };
-      const passport = document.querySelector("main.passport");
+      const passport = document.querySelector(".passport");
       return {
         outside: [...document.querySelectorAll("button, nav, textarea, .tabbar, .phone, aside")].filter((el) => seen(el)).map((el) => (el as HTMLElement).innerText.trim().slice(0, 40) || el.className || el.tagName),
         text: (passport as HTMLElement | null)?.innerText ?? "",
         // прокручиваемый ящик на бумаге обрезает содержимое: на листе остаётся один заголовок
-        clipped: [...document.querySelectorAll("main.passport, main.passport *, body, html, #root, .app4, .app4__main, .app4__scroll")]
+        clipped: [...document.querySelectorAll(".passport, .passport *, body, html, #root, .app4, .app4__main, .app4__scroll")]
           .filter((el) => /auto|scroll|hidden|clip/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 2 && el.contains(document.querySelector(".passport__rows")))
           .map((el) => el.className || el.tagName),
         // белый текст тёмной темы на белой бумаге не виден
-        pale: [...document.querySelectorAll("main.passport h1, main.passport dt, main.passport dd")].filter((el) => {
+        pale: [...document.querySelectorAll(".passport h1, .passport dt, .passport dd")].filter((el) => {
           const rgb = (getComputedStyle(el).color.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
           return seen(el) && rgb.length === 3 && (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255 > 0.6;
         }).length,

@@ -1,6 +1,7 @@
 import { expect, test as base, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -98,6 +99,7 @@ async function startSite(): Promise<Site> {
       PORT: String(portBase + 5),
       HW_PORT_BASE: String(portBase),
       HW_DATA_DIR: data,
+      HW_DATA_KEY: randomBytes(32).toString("hex"),
       HW_WEB_DIST: dist,
       HW_WEB_URL: url,
       HW_PUBLIC: "1",

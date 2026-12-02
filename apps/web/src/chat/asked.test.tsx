@@ -20,6 +20,8 @@ describe("вопрос крупно", () => {
   });
 
   it("встречный ответ виден всегда, крупно — вопрос", () => {
+    const reminder = "Можно выбрать вариант ниже или сказать своими словами.";
+    expect(askedOf({ summary: reminder + " Сколько перевести?", clarification_reason: REASON, options })?.before).toBe(reminder);
     const a = askedOf({ summary: "Сегодня вторник. Вернёмся к делу. Кому платим?", clarification_reason: REASON, options });
     expect(a).toMatchObject({ question: "Кому платим?", before: "Сегодня вторник. Вернёмся к делу." });
     expect(askedOf({ summary: "Доступно 4 870,40 BYN. Кому платим?", clarification_reason: REASON, options })?.before).toBe("Доступно 4 870,40 BYN.");

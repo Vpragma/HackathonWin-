@@ -62,8 +62,9 @@ test("свой набор: остатки с копейками, поступл�
   await expect(page.getByText("24 950,35").first()).toBeVisible();
   await page.getByRole("tab", { name: "Поступления" }).click();
   const incomes = page.locator(".tz-op--in");
-  await expect(incomes.first()).toContainText("ООО Ро");
-  await expect(incomes.first()).toContainText("+7 250,00 BYN");
+  await expect(incomes.first()).toContainText("ООО Тау");
+  await expect(incomes.first()).toContainText("02.12.2026");
+  await expect(incomes.first()).toContainText("+1 250,00 BYN");
   await expect(page.locator(".tz-oplist .tz-op:not(.tz-op--in)")).toHaveCount(0);
   await noOverflow(page, "поступления на главной");
   await page.locator(".tz-scroll").evaluate((el) => el.scrollTo(0, el.scrollHeight));
@@ -73,7 +74,7 @@ test("свой набор: остатки с копейками, поступл�
   await expect(page.locator(".tz-op").first()).toBeVisible();
   await page.locator(".tz-scroll").evaluate((el) => el.scrollTo(0, 0));
   await page.getByRole("button", { name: "Выписка", exact: true }).click();
-  await expect(page.locator(".tz-total")).toContainText("Поступлений: 3 на 19 550,00 BYN");
+  await expect(page.locator(".tz-total")).toContainText("Поступлений: 4 на 20 800,00 BYN");
   await noOverflow(page, "выписка с поступлениями");
 });
 
@@ -114,7 +115,11 @@ test("свой набор: прогноз по ежемесячным плате
   await page.getByRole("link", { name: "Помощник" }).click();
   await say(page, "Хватит ли денег до конца месяца?");
   await expect(lastBot(page)).toContainText("ежемесячные платежи до конца декабря — 1 995,00 BYN");
-  await expect(lastBot(page)).toContainText("05.12 — ООО Лямбда — 1 450,00 BYN");
+  await lastBot(page).getByRole("button", { name: /^Развернуть/ }).click();
+  const scheduled = lastBot(page).getByRole("list", { name: "Платежи" }).first();
+  const rent = scheduled.getByRole("listitem").filter({ hasText: "ООО Лямбда" });
+  await expect(rent.locator("small")).toHaveText("05.12");
+  await expect(rent.locator("strong")).toHaveText("1 450,00 BYN");
   await expect(lastBot(page)).toContainText("Поступления за 01.09.2026–30.11.2026: 6 на 28 901,25 BYN");
   await noOverflow(page, "прогноз");
   await shot(page, "27-own-forecast.png");

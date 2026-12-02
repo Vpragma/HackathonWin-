@@ -289,3 +289,26 @@ def test_history_shortcut_does_not_drop_second_recipient_or_superlative(monkeypa
     for text in ("Покажи платежи Альфе и Бете", "Покажи платежи Бете, только самый крупный"):
         run = SimpleNamespace(message=text, turn=1)
         assert asyncio.run(tz_route._requested_history(run, tz_route.low_of(text))) is None
+
+
+@pytest.mark.parametrize(("phrase", "payee", "amount"), [
+    ("Подготовь Альфе одну тысячу рублей и двадцать копеек за уборку склада.", "ООО Альфа", "1000.20"),
+    ("Сделай черновик по образцу последней оплаченной Бете платёжки, из истории.", "ООО Бета", "1950.00"),
+])
+def test_explicit_draft_uses_requested_payee_and_amount(tmp_path, phrase, payee, amount):
+    bank = TzSite(tmp_path, HW_TZ_DATA_DIR="work/tz/data-v2")
+    with bank.http:
+        before = set(_docs(bank))
+        answer = bank.chat(phrase)
+        docs = _docs(bank)
+        assert answer["kind"] == "confirmation_required", answer["summary"]
+        assert docs.keys() - before == {answer["pending_action"]["document_id"]}
+        doc = docs[answer["pending_action"]["document_id"]]
+        assert _attr(doc, "COMMON_COLUMNS_CONTRAGENT") == payee
+        assert _attr(doc, "COMMON_COLUMNS_AMOUNT") == amount
+
+
+def test_conditional_draft_leaves_bank_unchanged(site):
+    before = _docs(site)
+    site.chat("Подготовь Альфе 1000 BYN за уборку склада, но пока ничего не создавай.")
+    assert _docs(site) == before

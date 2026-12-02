@@ -22,7 +22,8 @@ export function askedOf(a: Source): Asked | null {
   if (!m) return null;
   const before = m[1].trim();
   const phrases = before.match(/[^.!?…]+[.!?…]+/gu) ?? [before];
-  const said = Boolean(a.clarification_reason) && phrases.length === 1 && !/\d/.test(before);
+  const reason = a.clarification_reason?.toLocaleLowerCase().trim() ?? "";
+  const said = phrases.length === 1 && reason.startsWith(before.slice(0, -1).toLocaleLowerCase()) && !/\d/.test(before);
   return { question: m[2].trim(), before: said ? "" : before, onSheet: said ? before : "" };
 }
 

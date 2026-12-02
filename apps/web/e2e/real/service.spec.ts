@@ -68,7 +68,7 @@ test("служебные экраны: «Почему так?», журнал з
   const payment = page.getByRole("region", { name: "Платёж" });
   await expect(payment).toContainText("ИП Ковалёв Сергей Михайлович");
   await expect(payment).toContainText("800,00 BYN");
-  await expect(page.locator(".passport__quote")).toContainText("Заплати ИП Ковалёв Сергей Михайлович 800 за аренду");
+  await expect(page.locator(".passport__quote")).toContainText("Заплати Ковалёву 800 за аренду");
   await expect(page.locator("main")).not.toContainText("[КОНТРАГЕНТ_1]");
   await snap(page, info, "05-passport", FOLDER);
   await page.locator(".app4__scroll").evaluate((el) => el.scrollTo(0, el.scrollHeight));

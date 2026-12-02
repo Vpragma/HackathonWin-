@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { ask, isMobile, login, openAssistant, readCode, resetBank, snap } from "./bank";
+import { ask, isMobile, login, openAssistant, openBank, readCode, resetBank, snap } from "./bank";
 
 // Осмотр нового вида (docs/11): главные экраны на настоящих банке А и помощнике, снимки — в work/screens/solo/after.
 // Заодно это проверка пути «вход → вопрос → платёж → подпись → исполнен» в новой разметке.
@@ -11,9 +11,11 @@ test.beforeEach(async ({ request }) => {
 
 test("новый вид: главный экран, ответ-чтение, карточка подписи, код, путь документа", async ({ page }, info) => {
   await login(page, info);
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Ольга Николаевна");
+  await openBank(page, info);
+  if (isMobile(info)) await expect(page.getByRole("heading", { name: "Выписка по счёту" })).toBeVisible();
+  else await expect(page.getByRole("heading", { level: 1 })).toHaveText("Обзор");
   await expect(page.getByLabel("Доступно: 4 870,40 BYN")).toBeVisible();
-  await expect(page.getByRole("link", { name: /Ждут подписи/ }).filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByRole("region", { name: /Ждут подписи/ })).toBeVisible();
   await snap(page, info, "01-home", FOLDER);
   await openAssistant(page, info);
   await snap(page, info, "01b-assistant", FOLDER);

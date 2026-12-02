@@ -145,7 +145,7 @@ export function SummaryText({
     const first = firstSentence(shown[0]);
     cut = first.cut || shown.length > 1;
     shown = [first.line];
-  } else if (short && shown.length) {
+  } else if (short && !all && shown.length) {
     const start = opening(shown);
     cut = start.cut;
     shown = start.lines;

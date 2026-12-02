@@ -41,7 +41,8 @@ test("живой диалог: «отправь … 100 руб» → один в
   await expect(card).toContainText("100,00 BYN");
   await expect(card).toContainText("взносы за ноябрь");
   // «Подготовил … Осталось подписать»: «готово» звучало так, будто дело сделано (переписка человека 16:00)
-  await expect(second).toContainText("Осталось подписать");
+  await expect(card.getByRole("button", { name: "Подписать платёж в бюджет" })).toBeVisible();
+  await expect(card).toContainText("Черновик");
   await expect(second.locator("button.proc")).toContainText("Сделал:");
   await expect(page.locator("body")).not.toContainText("Итог собран по шаблону");
   await expect(page.locator("body")).not.toContainText("Выполнил");
@@ -64,7 +65,7 @@ test("живой диалог: два уточнения — и честная �
   await expect(page.locator("article.turn").first()).toContainText("Сколько и за что перевести");
   await ask(page, "не знаю");
   const second = page.locator("article.turn").nth(1);
-  await expect(second).toContainText("Не понял ответ.");
+  await expect(second).toContainText("Можно выбрать вариант ниже или сказать своими словами.");
   await ask(page, "ну не знаю я");
   const third = page.locator("article.turn").nth(2);
   await expect(third).toContainText("останавливаюсь");

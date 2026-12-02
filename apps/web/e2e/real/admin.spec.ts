@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ask, login, openAssistant, resetBank, snap } from "./bank";
+import { ask, expectReplyText, login, openAssistant, resetBank, snap } from "./bank";
 
 // Пульт банка на настоящих сервисах (docs/20, часть 1): показ на 40 секунд — обзор, разбор запроса по шагам, стоп-кран, и
 // в соседнем окне помощник перестал готовить платежи; второй сотрудник подтверждает возврат. И оператор в том же разговоре.
@@ -119,7 +119,7 @@ test("помощник трижды не понял — разговор сам 
   await login(page, info);
   await openAssistant(page, info);
   for (const text of GARBAGE) await ask(page, text);
-  await expect(page.locator("article.turn").last()).toContainText(CALLED);
+  await expectReplyText(page, info, CALLED);
   await expect(page.locator(".handoff")).toContainText("ответит здесь же"); // клиент ничего не нажимал: экран узнал сам
 
   const desk = await browser.newPage({ baseURL });
@@ -153,6 +153,10 @@ test("помощник трижды не понял — разговор сам 
   await expect(page.locator("article.turn").last()).toContainText("BYN");
   await expect(page.locator(".handoff--past")).toContainText("Здравствуйте, что нужно сделать?");
   await above(page, ".handoff--past", "article.turn");
+  const history = await page.locator(".handoff--past").boundingBox();
+  expect(history).not.toBeNull();
+  expect(history!.x).toBeGreaterThanOrEqual(0);
+  expect(history!.x + history!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   await snap(page, info, "operator-returned", "admin");
   await desk.close();
 });

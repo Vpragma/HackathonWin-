@@ -39,7 +39,7 @@ test("«Проверь этого поставщика»: варианты из 
   await expect(second).toHaveAttribute("data-phase", "done", { timeout: 30_000 });
   await expect(second).toContainText("есть важная запись в реестре");
   await expect(second).toContainText("исключении");
-  await expect(second).toContainText("Платёж не заблокирован");
+  await expect(second).toContainText(/платёж\s+не\s+заблокирован/i);
   await second.scrollIntoViewIfNeeded();
   await snap(page, info, "02-check-red", FOLDER);
 

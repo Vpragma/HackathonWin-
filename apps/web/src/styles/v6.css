@@ -102,6 +102,7 @@
 }
 
 .app4__scroll {
+  position: relative;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;

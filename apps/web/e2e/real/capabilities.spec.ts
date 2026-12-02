@@ -46,7 +46,7 @@ test("что умеет помощник: счётчики из реестра, 
   await snap(page, info, "02-capabilities-payments", "solo/capabilities");
 
   // пример — кнопка: фраза уходит помощнику, ответ приходит
-  await page.getByRole("button", { name: "Сколько у меня денег?" }).click();
+  await page.locator(".caps__op").filter({ has: page.getByText("Остатки по счетам", { exact: true }) }).getByRole("button", { name: "Сколько у меня денег?" }).click();
   if (isMobile(info)) await openAssistant(page, info);
   const turn = page.locator("article.turn").first();
   await expect(turn).toHaveAttribute("data-phase", "done", { timeout: 30_000 });

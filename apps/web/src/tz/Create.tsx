@@ -10,7 +10,7 @@ import { useTz } from "./TzApp";
 import { Dialog, Field, iban, Icon, money, Page, Row, Segmented, Sheet, shortIban, today } from "./ui";
 
 type Item = { title: string; note?: string; icon: string; live?: boolean };
-const RUB: Item[][] = [
+const BYN: Item[][] = [
   [
     { title: "Внутри РБ", note: "Внутри РБ", icon: "briefcase", live: true },
     { title: "Между своими счетами", icon: "swap" },
@@ -22,7 +22,7 @@ const RUB: Item[][] = [
 ];
 const FX: Item[][] = [
   [
-    { title: "За пределы РБ", note: "В российских рублях", icon: "swap" },
+    { title: "За пределы РБ", icon: "swap" },
     { title: "Внутри РБ", note: "В разных валютах", icon: "coins" },
   ],
   [{ title: "Сведения о валютных поступлениях", icon: "statement" }],
@@ -33,7 +33,7 @@ const FX: Item[][] = [
 export function CreateList() {
   const tz = useTz();
   const navigate = useNavigate();
-  const [tab, setTab] = useState<"rub" | "fx">("rub");
+  const [tab, setTab] = useState<"byn" | "fx">("byn");
   return (
     <div className="tz-create">
       <header className="tz-top tz-top--flat tz-top--solo">
@@ -46,7 +46,7 @@ export function CreateList() {
         value={tab}
         onChange={setTab}
         options={[
-          ["rub", "Рублевые"],
+          ["byn", "Рублевые"],
           ["fx", "Валютные"],
         ]}
       />
@@ -57,7 +57,7 @@ export function CreateList() {
           </p>
         </div>
       ) : null}
-      {(tab === "rub" ? RUB : FX).map((group, i) => (
+      {(tab === "byn" ? BYN : FX).map((group, i) => (
         <div key={i} className="tz-card tz-menu">
           {group.map((item) => (
             <button

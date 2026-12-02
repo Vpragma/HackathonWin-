@@ -187,7 +187,7 @@ def build(bank: TzBank, cid: int, what: str) -> Any:
     if not main:
         return []
     if what == "cards":
-        return [{"id": f"card_{cid}_1", "account_iban": main, "title": "Бизнес-карта Visa Business", "masked_number": f"**** {tail}",
+        return [{"id": f"card_{cid}_1", "account_iban": main, "title": "Бизнес-карта предпринимателя", "masked_number": f"**** {tail}",
                  "holder": holder, "status": "blocked" if _card_blocked(done, f"card_{cid}_1") else "active",
                  "expires": f"{today.year + 2}-09", "daily_limit": "3000.00",
                  "daily_used": "0.00", "currency": "BYN"}]  # fmt: skip

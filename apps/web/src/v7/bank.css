@@ -1281,6 +1281,10 @@
 
 .login {
   box-sizing: border-box;
+  height: 100dvh;
+  min-height: 0;
+  overflow-y: auto;
+  align-content: safe center;
   display: grid;
   place-items: center;
   padding: 20px var(--p7-edge);

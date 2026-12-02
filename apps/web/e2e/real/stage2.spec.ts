@@ -20,13 +20,14 @@ test("пульт сбоев: «Не хватает денег» → разбор
   await login(page, info);
   await openFaults(page);
   const panel = page.getByRole("dialog", { name: "Пульт сбоев" });
-  await panel.getByLabel(/Не хватает денег/).check();
+  await panel.getByRole("radio", { name: /^Не хватает денег/ }).check();
   await panel.getByRole("button", { name: "Включить сбой" }).click();
   await expect(panel.locator(".faults__item")).toHaveCount(1);
   await snap(page, info, "13-faults", STAGE);
   await closePanel(page);
-  // Счётчик сбоев есть и в навигации, и в шапке телефона: на экране виден один из них.
-  await expect(page.getByText(/Сбоев: 1/).filter({ visible: true })).toHaveCount(1);
+  await openFaults(page);
+  await expect(panel.locator(".faults__item")).toContainText("Не хватает денег");
+  await closePanel(page);
 
   await openAssistant(page, info);
   await ask(page, "Заплати Ковалёву 800 за аренду");
@@ -42,28 +43,30 @@ test("подмена черновика после запроса кода — �
   await ask(page, "Заплати Ковалёву 800 за аренду");
   const turn = page.locator("article.turn").last();
   const card = turn.getByRole("region", { name: /Платёжное поручение № \d+/ });
-  const number = /№ (\d+)/.exec((await card.getByRole("heading").first().textContent()) ?? "")?.[1];
+  const number = /№\s*(\d+)/.exec((await card.getByRole("heading").first().textContent()) ?? "")?.[1];
   await card.getByRole("button", { name: "Подписать платёж" }).click();
-  const code = await readCode(page, info);
+  await readCode(page, info);
 
   // Банк меняет сумму мимо помощника.
   await openFaults(page);
   const panel = page.getByRole("dialog", { name: "Пульт сбоев" });
-  await panel.locator("select").filter({ has: page.locator(`option:has-text("№ ${number}")`) }).selectOption({ label: new RegExp(`№ ${number}`) as unknown as string }).catch(async () => {
-    const select = panel.locator("select").last();
-    const value = await select.locator("option", { hasText: `№ ${number}` }).getAttribute("value");
-    await select.selectOption(value ?? "");
-  });
+  expect(number).toBeTruthy();
+  const select = panel.getByRole("combobox", { name: "Документ на подписи" });
+  const doc = select.locator("option").filter({ hasText: new RegExp('№\\s*' + number + ',') });
+  await expect(doc).toHaveCount(1);
+  await select.selectOption((await doc.getAttribute("value"))!);
   await panel.getByLabel("Новая сумма").fill("900");
   await panel.getByRole("button", { name: "Подменить черновик" }).last().click();
   await closePanel(page);
   await openAssistant(page, info);
 
-  await card.getByLabel("Код из SMS").fill(code);
-  await card.getByRole("button", { name: "Подписать платёж" }).click();
-  await expect(turn.getByText(/изменился/i).first()).toBeVisible({ timeout: 15_000 });
-  await expect(turn.getByText(/Изменилось:/).first()).toBeVisible({ timeout: 15_000 });
-  await expect(turn.locator('.fields__row[data-changed="true"]').first()).toBeVisible();
+  // При обновлении изменённого документа сам интерфейс закрывает ввод прежнего кода.
+  await expect(card).toContainText(/документ изменился/i);
+  await expect(card.getByLabel("Код из SMS")).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Подписать платёж" })).toBeDisabled();
+  await expect(card).toContainText("Изменилось: Сумма");
+  await expect(card.locator('.fields__row[data-changed="true"]')).toContainText("900,00 BYN");
+  await expect(turn.locator('.sign-card--done')).toHaveCount(0);
   await turn.locator(".sign-card").first().scrollIntoViewIfNeeded();
   await snap(page, info, "15-tamper", STAGE);
 });

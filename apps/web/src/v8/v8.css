@@ -218,6 +218,8 @@
 :root[data-theme] .p7-place__you { flex: 1 1 100%; min-width: 0; }
 @media (max-width: 1023px) {
   :root[data-theme] .app4 .turn__foot { font-size: 0.875rem; gap: 4px 10px; flex-wrap: nowrap; }
+  :root[data-theme] .app4 .turn__foot:has(> .handoff--past) { flex-wrap: wrap; }
+  :root[data-theme] .app4 .turn__foot > .handoff--past { flex: 0 0 100%; min-width: 0; box-sizing: border-box; }
   :root[data-theme] .app4 .turn__foot .why__link { font-size: 0.875rem; white-space: nowrap; }
   /* до первой кнопки — не больше пяти строк: что это и цена стоят рядом с суммой */
   :root[data-theme] .leaf:not([data-coding]) .lf-band { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 12px; padding: 16px var(--p7-pad) 12px; }

@@ -1,5 +1,5 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { ask, login, openAssistant, readCode, resetBank, snap } from "./bank";
+import { ask, isMobile, login, openAssistant, readCode, resetBank, snap } from "./bank";
 
 // Операция 32 «Свои правила для помощника»: правило только добавляет осторожности. Человек ставит его в чате,
 // подтверждает в карточке, и следующий платёж, который правило задевает, приходит с предупреждением.
@@ -29,7 +29,9 @@ test("своё правило: «Всегда оставляй на счёте 4
   await ask(page, "Всегда оставляй на счёте 4 500");
   const first = page.locator("article.turn").first();
   await expect(first).toContainText("оставлять на счёте не меньше 4 500,00 BYN");
-  await expect(first).toContainText("Отключить проверки правилом нельзя");
+  await first.getByRole("button", { name: "Подробнее", exact: true }).click();
+  await expect(page.getByText(/Отключить проверки правилом нельзя/).first()).toBeVisible();
+  if (isMobile(info)) await page.keyboard.press("Escape");
   const ruleCard = first.getByRole("region", { name: /Правило для помощника/ });
   await expect(ruleCard).toContainText("оставлять на счёте не меньше");
   await ruleCard.scrollIntoViewIfNeeded();

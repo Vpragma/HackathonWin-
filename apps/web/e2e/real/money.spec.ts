@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { ask, isMobile, login, openAssistant, openBank, readCode, resetBank, snap } from "./bank";
+import { ask, expectReplyText, isMobile, login, openAssistant, openBank, readCode, resetBank, snap } from "./bank";
 
 // «Деньги под контролем» (docs/10) на настоящих банке А и помощнике: восемь фраз показа в чате и четыре экрана.
 // Снимки — в work/screens/solo/money. Проверяется то, что обещано жюри: график совпадает с таблицей, столбец
@@ -46,8 +46,9 @@ test("фразы показа: выписка с отбором и файлом,
   await ask(page, "Выписка за три месяца, только где есть Evolution");
   let turn = last(page);
   // платёж Evolution приходит раз в месяц: в начале месяца в «три месяца» входят два прихода, потом три — по 2 400,00
-  await expect(turn).toContainText(/(4 800|7 200),00 BYN/);
-  await expect(turn).toContainText("Поступления были в каждом месяце периода");
+  await expect(turn).toContainText(/(4\s800|7\s200),00\s+BYN/);
+  const twoDeposits = /4\s800,00\s+BYN/.test(await turn.innerText());
+  await expectReplyText(page, info, twoDeposits ? "Без поступлений:" : "Поступления были в каждом месяце периода");
   const [download] = await Promise.all([page.waitForEvent("download"), turn.getByRole("button", { name: "Скачать PDF" }).click()]);
   expect(download.suggestedFilename()).toMatch(/^statement_\d{8}_\d{8}\.pdf$/);
   const pdf = readFileSync(await download.path());
@@ -61,7 +62,9 @@ test("фразы показа: выписка с отбором и файлом,
   await expect(turn).toContainText("больше на");
   // Нажатие на столбец показывает, откуда число: источник — ответ банка.
   await turn.locator(".money-view .bars__button").first().click();
-  await expect(turn.locator(".fact-source, [id^='fact-']").first()).toBeVisible();
+  const source = isMobile(info) ? page.getByRole("dialog", { name: /расходы/ }).getByRole("note") : turn.locator(".fact-source").first();
+  await expect(source).toContainText("Источник:");
+  if (isMobile(info)) await page.keyboard.press("Escape");
   await shot(page, info, "02-chat-compare");
 
   await ask(page, "На что я стал тратить больше, чем обычно?");
@@ -99,7 +102,7 @@ test("фразы показа: карта с возвратом и заявка,
   await ask(page, "Когда платёж по кредиту и хватит ли денег?");
   turn = last(page);
   await expect(turn).toContainText("Ближайший платёж по кредиту");
-  await expect(turn).toContainText(/Денег\s+(хватает|может\s+не\s+хватить)/);
+  await expectReplyText(page, info, /Денег\s+(хватает|может\s+не\s+хватить)/);
   await shot(page, info, "07-chat-loan");
 
   await ask(page, "Внеси досрочно 2 000");
@@ -189,7 +192,7 @@ test("экраны: выписка с отбором и файлом, карты
   await expect(page.getByTestId("statement-count")).toHaveText(/^[23]$/); // два прихода в начале месяца, потом три
   const came = Number(await page.getByTestId("statement-count").innerText());
   await expect(page.getByTestId("statement-credit")).toContainText(came === 2 ? "4 800,00" : "7 200,00");
-  await expect(page.getByText("Поступления были в каждом месяце периода.")).toBeVisible();
+  await expect(page.getByText(came === 2 ? /^Без поступлений:/ : "Поступления были в каждом месяце периода.")).toBeVisible();
   // Файл с тем же отбором: итог в нём совпадает с экраном.
   const [csv] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Скачать CSV" }).click()]);
   const text = readFileSync(await csv.path(), "utf-8").replace(/ /g, " ");

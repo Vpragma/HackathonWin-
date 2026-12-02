@@ -309,6 +309,9 @@ def like(word: str, book: list[Any], level: int = 2) -> bool:
     return any(strength(word, CounterpartyMatch(counterparty=cp, score=1.0, matched_by="name")) >= level for cp in book)
 
 
+LAST_DRAFT = re.compile(r"(?:сделай|подготовь|создай)\s+черновик\s+по\s+образцу\s+последней\s+(?:оплаченной\s+)?(?P<who>(?:ооо\s+|ип\s+)?[а-яё-]+)\s+плат[её]жки(?:,\s*из\s+истории)?[.!]?", re.I)
+
+
 # --- разобрано ли всё -------------------------------------------------------------------------------------------------
 async def leftover(run: Run, low: str) -> list[str]:
     """Что в просьбе осталось неузнанным: слова и числа. Пусто — код понял её целиком."""
@@ -316,7 +319,8 @@ async def leftover(run: Run, low: str) -> list[str]:
         book = await payees.book(run)
     except BankError:
         book = []
-    text = run.message
+    template = LAST_DRAFT.fullmatch((run.raw_message or run.message).strip())
+    text = template["who"] if template else run.message
     spans = [(m.start, m.end) for m in payees.mentions(text, book)]
     for a, b in sorted(spans, reverse=True):
         text = text[:a] + " " * (b - a) + text[b:]

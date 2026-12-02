@@ -72,7 +72,7 @@ export const isMobile = (info: TestInfo) => info.project.name.includes("mobile")
 
 export async function login(page: Page, info: TestInfo, profile: "main" | "second" = "main"): Promise<void> {
   await page.goto("/login");
-  await page.getByRole("button", { name: profile === "main" ? "Войти как демо-ИП" : "Войти как другой демо-ИП" }).click();
+  await page.getByRole("button", { name: profile === "main" ? "Войти как демо-ИП" : /ИП Гончаров|Войти как другой демо-ИП/ }).click();
   await expect(page.getByRole("button", { name: "Меню профиля" })).toBeVisible();
   // после входа — помощник (docs/17): поле разговора на экране
   await expect(page.getByLabel("Сообщение помощнику").last()).toBeVisible();
@@ -146,6 +146,19 @@ export async function ask(page: Page, text: string): Promise<void> {
   await page.locator(".composer__send").last().click();
   const turn = page.locator("article.turn").nth(before);
   await expect(turn).toHaveAttribute("data-phase", "done", { timeout: 30_000 });
+}
+
+/** На телефоне продолжение длинного ответа открывается в нижнем листе. */
+export async function expectReplyText(page: Page, info: TestInfo, value: string | RegExp) {
+  const turn = page.locator("article.turn").last();
+  const more = turn.locator("button.answer__more");
+  if (isMobile(info) && await more.isVisible()) {
+    await more.click();
+    await expect(page.getByRole("dialog", { name: "Подробнее" })).toContainText(value);
+    await page.keyboard.press("Escape");
+  } else {
+    await expect(turn).toContainText(value);
+  }
 }
 
 /** Прочитать код в окне «телефон» и на 390 смахнуть уведомление, как это сделал бы человек. */

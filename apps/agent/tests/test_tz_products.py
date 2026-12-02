@@ -103,7 +103,7 @@ def test_cashback_and_savings_from_card_purchases(tmp_path) -> None:
         ("Как сэкономить?", "find_savings", "сэкономить"),
         ("Какая карта с кэшбэком мне подойдёт?", "compare_cards", "Бизнес-карта"),
         ("Сколько осталось по кредиту?", "get_loan_info", "Осталось выплатить"),
-        ("Мои карты", "list_cards", "Visa Business"),
+        ("Мои карты", "list_cards", "Бизнес-карта предпринимателя"),
         ("Какой курс доллара?", "get_fx_rates", "USD"),
         ("Кто мне должен?", "list_debtors", "ООО"),
         ("Какие у меня тарифы?", "get_tariffs_and_limits", "Платёж"),

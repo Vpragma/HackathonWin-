@@ -22,8 +22,10 @@ test("вход → остатки → платёж Ковалёву → подп
   const fact = first.locator(".fact-link").first();
   await expect(fact).toBeVisible();
   await fact.click();
-  await expect(first.locator(".fact-source")).toBeVisible();
+  const source = isMobile(info) ? page.getByRole("dialog", { name: /Расчётный счёт/ }).getByRole("note") : first.locator(".fact-source");
+  await expect(source).toContainText("Источник:");
   await snap(page, info, "03-assistant");
+  if (isMobile(info)) await page.keyboard.press("Escape");
 
   // 2. «Заплати Ковалёву 800 за аренду» — сначала результат: карточка подписи с полями из банка;
   //    ход работы — одной строкой, шаги раскрываются по нажатию.
@@ -34,10 +36,10 @@ test("вход → остатки → платёж Ковалёву → подп
   const card = turn.getByRole("region", { name: /Платёжное поручение № \d+/ });
   await expect(card).toContainText("Ковалёв");
   await expect(card).toContainText("800,00 BYN");
-  const number = /№ (\d+)/.exec((await card.getByRole("heading").first().textContent()) ?? "")?.[1];
+  const number = /№\s*(\d+)/.exec((await card.getByRole("heading").first().textContent()) ?? "")?.[1];
   expect(number, "номер черновика из банка").toBeTruthy();
   await proc.click();
-  const route = page.getByRole("list", { name: "План" }).first(); // на телефоне — листом снизу, вне реплики
+  const route = page.getByRole("list", { name: "План" }).filter({ hasText: "Остаток и комиссия" }); // на телефоне — листом снизу, вне реплики
   await expect(route).toContainText("Остаток и комиссия");
   await route.scrollIntoViewIfNeeded();
   await snap(page, info, "04-chat-plan");
@@ -65,7 +67,7 @@ test("вход → остатки → платёж Ковалёву → подп
   await expect(turn.locator(".doc-path__result")).toContainText("исполнил", { timeout: 30_000 });
   await expect(done.locator('.stop[data-path="executed"]')).toBeVisible();
   // окно «телефон» после подписи сворачивается само и не закрывает итог
-  await expect(phone).not.toHaveAttribute("data-open", "true");
+  await expect(page.locator('.phone[data-open="true"]')).toHaveCount(0);
   await done.scrollIntoViewIfNeeded();
   await snap(page, info, "07-document-path");
 
@@ -78,7 +80,7 @@ test("вход → остатки → платёж Ковалёву → подп
   const awaiting = page.getByRole("region", { name: /Ждут подписи/ });
   const draft = awaiting.locator(".row").filter({ hasText: "ТехноИнструмент" }).first();
   await expect(draft).toBeVisible();
-  const other = /№ (\d+)/.exec((await draft.textContent()) ?? "")?.[1];
+  const other = /№\s*(\d+)/.exec((await draft.textContent()) ?? "")?.[1];
   expect(other).toBeTruthy();
   await openAssistant(page, info);
   await ask(page, `Отмени платёж № ${other}`);

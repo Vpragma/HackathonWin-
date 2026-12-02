@@ -231,5 +231,5 @@ test("заявка банка «З-…» (запись 12:10): смена пак
   const code = /Код (\d{6})/.exec(await sms.innerText())?.[1] ?? "";
   await page.getByLabel("Код из сообщения банка").fill(code);
   await page.getByRole("dialog", { name: "Подтверждение кодом" }).getByRole("button", { name: "Подписать и отправить" }).click();
-  await expect(lastBot(page)).toContainText("принята банком");
+  await expect(lastBot(page)).toContainText(/Заявка №\s*З-\d+ отправлена в\s+банк/);
 });

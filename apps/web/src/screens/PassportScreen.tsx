@@ -131,7 +131,7 @@ export function PassportScreen() {
 
   return (
     <div className="page">
-      <main ref={sheet} className="page__main passport">
+      <section ref={sheet} className="page__main passport">
         <p className="passport__nav">
           <Link className="passport__back" to={`/documents/${encodeURIComponent(id)}`}>
             {t("actions.back")}
@@ -404,7 +404,7 @@ export function PassportScreen() {
             </dl>
           </>
         ) : null}
-      </main>
+      </section>
     </div>
   );
 }

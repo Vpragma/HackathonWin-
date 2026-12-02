@@ -93,7 +93,7 @@ test("одна фраза → два ответа → два документа 
 
   // ушли с экрана — вошедших нет, черновики отменены: экран убирает за собой
   const out = [page.waitForRequest((r) => r.url().includes("/bank/api/v1/auth/logout")), page.waitForRequest((r) => r.url().includes("/bank-b/api/v1/auth/logout"))];
-  await page.getByRole("link", { name: "К помощнику" }).click();
+  await page.getByRole("banner").getByRole("link", { name: /^(К помощнику|Назад)$/ }).filter({ visible: true }).click();
   await Promise.all(out);
   await expect.poll(async () => (await drafts(request, bankA)).find((d) => d.number === freshA.number)?.status).toBe("CANCELLED");
   await expect.poll(async () => (await drafts(request, bankBUrl)).find((d) => d.number === freshB.number)?.status).toBe("CANCELLED");
