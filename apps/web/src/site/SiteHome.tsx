@@ -46,9 +46,6 @@ export function SiteHome() {
           </button>
         ))}
       </div>
-      <Link to="/two-banks" className="sh__link">
-        Два банка — один помощник: один вопрос, два формата API
-      </Link>
 
       <footer className="sh__foot">
         <p>Прототип для Space Hackathon with VADAROD. Все люди, компании и счета вымышлены.</p>
