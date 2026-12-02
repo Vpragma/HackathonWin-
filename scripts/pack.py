@@ -32,6 +32,7 @@ import hwcommon as hw  # noqa: E402
 
 ROOT = hw.ROOT
 OUT_DIR = ROOT / ".cache" / "release"
+TZ_DATA = "work/tz/data/"  # не «data/» запуска, а набор организаторов
 NEVER = (".env", ".venv/", "node_modules/", "data/", "logs/", ".cache/", ".git/", "__pycache__/")
 # Есть в git, но на другом компьютере не нужно: снимки экранов, отчёты и журналы прогонов, события доски.
 HEAVY = ("work/design-v", "work/screens/", "work/live-pass/", "work/board/events", "work/board/BOARD.md",
@@ -116,6 +117,8 @@ def forbidden(name: str) -> bool:
         return True
     if parts[-1] == "settings.local.json" or parts[-1].lower().endswith(NEVER_SUFFIXES):
         return True
+    if name.startswith(TZ_DATA):
+        return False  # учебные данные организаторов: они в git по их разрешению, без них банк из ТЗ не запустится
     return any(name.startswith(p) or f"/{p}" in f"/{name}" for p in NEVER if p.endswith("/"))
 
 
