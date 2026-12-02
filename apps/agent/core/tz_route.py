@@ -283,6 +283,10 @@ async def by_understanding(run: Run, picked: ToolCall | bool | None) -> ToolCall
 
     items = understand.plan(run, run.understood)
     if items is None:
+        # прогноз ведёт маршрут (C2), а условия человека («только аренда, налоги и взносы») — из разбора
+        conds = [c for p in run.understood.parts if p.ask == "forecast" for c in p.conditions] if run.understood else []
+        if isinstance(picked, ToolCall) and picked.name == "tz_forecast" and conds and not picked.arguments.get("only"):
+            picked.arguments["only"] = "; ".join(conds)[:120]
         return None
     one = items[0] if len(items) == 1 and isinstance(items[0], ToolCall) else None
     if isinstance(picked, ToolCall) and one is not None and await understand.same(run, picked, one):
