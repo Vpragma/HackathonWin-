@@ -329,7 +329,7 @@ export function Home() {
 
           <div className="tz-ribbon" aria-label="Продукты банка">
             {TILES.map(([title, icon], i) => (
-              <button key={title} type="button" className={`tz-promo tz-promo--${i % 3}`} onClick={() => (/кредит/i.test(title) ? navigate("/tz/credits") : tz.stub(`«${title}» в прототипе не подключено: в API банка этого раздела нет.`))}>
+              <button key={title} type="button" className={`tz-promo tz-promo--${i % 3}`} onClick={() => tz.stub(`«${title}» в прототипе не подключено: в API банка этого раздела нет.`)}>
                 <span>{title}</span>
                 <Icon name={icon} size={34} />
               </button>

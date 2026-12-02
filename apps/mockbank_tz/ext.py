@@ -65,13 +65,8 @@ DEPOSIT_OFFERS = [
 CREDIT_OFFERS = [
     {"id": "co_overdraft", "kind": "overdraft", "title": "Овердрафт к расчётному счёту", "limit": "5000.00", "currency": "BYN",
      "rate_percent": "18.0", "term_months": 12, "conditions": "Лимит — по оборотам за три месяца; погашение поступлениями на счёт."},
-    # три учебных кредита: чем больше сумма от, тем ниже ставка
-    {"id": "co_working", "kind": "credit", "title": "Кредит «Старт»", "min_amount": "1000.00", "limit": "15000.00",
-     "currency": "BYN", "rate_percent": "19.5", "term_months": 12, "conditions": "Без залога; решение за один день."},
-    {"id": "co_growth", "kind": "credit", "title": "Кредит «Оборот»", "min_amount": "15000.00", "limit": "60000.00",
-     "currency": "BYN", "rate_percent": "15.0", "term_months": 36, "conditions": "Без залога; досрочно — без комиссии."},
-    {"id": "co_invest", "kind": "credit", "title": "Кредит «Развитие»", "min_amount": "60000.00", "limit": "250000.00",
-     "currency": "BYN", "rate_percent": "11.5", "term_months": 60, "conditions": "Под залог оборудования или поручительство."},
+    {"id": "co_working", "kind": "credit", "title": "Кредит на пополнение оборотных средств", "limit": "30000.00", "currency": "BYN",
+     "rate_percent": "16.0", "term_months": 36, "conditions": "Без залога до 30 000,00 BYN; досрочно — без комиссии."},
 ]  # fmt: skip
 FX = [("USD", "3.2150", "3.2650"), ("EUR", "3.4800", "3.5450"), ("RUB", "0.0396", "0.0412")]  # BYN за единицу валюты
 TARIFFS = [
