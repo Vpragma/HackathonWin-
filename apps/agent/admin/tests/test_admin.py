@@ -439,6 +439,16 @@ def test_rating_goes_to_the_desk_without_personal_data(svc, analyst):
     assert done["status"] == "fixed"
 
 
+def test_only_admin_clears_all_ratings(svc, analyst, admin):
+    resp = svc.chat(PAY)
+    headers = svc.auth(svc.main.access_token)
+    assert svc.client.post(f"/v1/chat/turns/{resp['trace_id']}/rating", json={"value": "bad"}, headers=headers).status_code == 200
+    analyst.post("/ratings/clear", status=403)  # аналитик разбирает оценки, но удалить их не может
+    assert len(analyst.get("/ratings?value=bad")["items"]) == 1
+    assert admin.post("/ratings/clear")["cleared"] == 1
+    assert analyst.get("/ratings?value=bad")["items"] == []
+
+
 def test_texts_can_be_changed_previewed_and_rolled_back(svc, admin):
     from apps.agent import texts
 

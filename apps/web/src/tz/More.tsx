@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
-import { type Action, bank, BankError, type CreditOffer } from "./api";
+import { type Action, bank, BankError } from "./api";
 import { shortName } from "./Home";
 import { BRAND, BRAND_NOTE, useTz } from "./TzApp";
 import { LoadingList, Empty, Icon, money, Page, Row, Skeleton } from "./ui";
@@ -33,10 +33,8 @@ export function Products() {
 /** Плитки продуктов — и на своём экране, и внутри «Ещё» (запись 02.12 09:40: меню симметрично, всё — в два нажатия). */
 function ProductsBody() {
   const tz = useTz();
-  const navigate = useNavigate();
-  const off = (title: string) =>
-    /кредит/i.test(title) ? navigate("/tz/credits") : tz.stub(`«${title}» в прототипе не подключено: в API банка этого раздела нет.`);
-  const live = (title: string) => /кредит/i.test(title);
+  const off = (title: string) => tz.stub(`«${title}» в прототипе не подключено: в API банка этого раздела нет.`);
+  const live = (_title: string) => false;
   return (
     <>
       <section className="tz-card">
@@ -75,61 +73,6 @@ function ProductsBody() {
         </button>
       ))}
     </>
-  );
-}
-
-/** Кредиты банка: три предложения, чем больше сумма — тем ниже ставка; оформление — через помощника (подпись — человек). */
-export function Credits() {
-  const tz = useTz();
-  const location = useLocation();
-  const [rows, setRows] = useState<CreditOffer[] | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    const stop = new AbortController();
-    bank
-      .creditOffers(tz.session, stop.signal)
-      .then((all) => setRows(all.filter((o) => o.kind === "credit").sort((a, b) => Number(a.min_amount ?? 0) - Number(b.min_amount ?? 0))))
-      .catch((err: unknown) => !stop.signal.aborted && setError(err instanceof BankError ? err.message : "Предложения не получены."));
-    return () => stop.abort();
-  }, [tz.session]);
-  return (
-    <Page title="Кредиты" back={(location.state as { back?: string } | null)?.back ?? "/tz/products"}>
-      <LoadingList loading={!error && rows === null}>
-        {error ? (
-          <div className="tz-card">
-            <Empty art="error" title="Предложения не получены" text={error} />
-          </div>
-        ) : !rows?.length ? (
-          <div className="tz-card">
-            <Empty title="Предложений нет" text="Банк сейчас не предлагает кредитов этой организации." />
-          </div>
-        ) : (
-          <>
-            <p className="tz-credit__lead">Чем больше сумма кредита, тем ниже ставка.</p>
-            {rows.map((o, i) => (
-              <section key={o.id} className={`tz-card tz-credit${i === rows.length - 1 ? " is-best" : ""}`}>
-                <header>
-                  <strong>{o.title}</strong>
-                  <span className="tz-credit__rate">{o.rate_percent.replace(".", ",")} %</span>
-                </header>
-                <p className="tz-credit__sum">
-                  от {money(o.min_amount ?? "0")} до {money(o.limit)} {o.currency}
-                  {o.term_months ? ` · до ${o.term_months} мес.` : ""}
-                </p>
-                <small>{o.conditions}</small>
-                <button
-                  type="button"
-                  className="tz-link tz-left"
-                  onClick={() => tz.openChat(`Хочу оформить ${o.title.replace(/^Кредит\s+/u, "кредит ")}`)}
-                >
-                  Оформить через помощника
-                </button>
-              </section>
-            ))}
-          </>
-        )}
-      </LoadingList>
-    </Page>
   );
 }
 

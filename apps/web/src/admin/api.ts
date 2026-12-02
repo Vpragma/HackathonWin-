@@ -74,6 +74,7 @@ export interface AdminApi {
   ratings(value: string, guests: boolean): Promise<RatingsData>;
   guestTalks(): Promise<Blob>;
   decideRating(id: string, status: string): Promise<unknown>;
+  clearRatings(): Promise<{ cleared: number }>;
   change(key: string, value: unknown): Promise<{ change: Change; applied: boolean; header: Header }>;
   decide(id: string, accept: boolean): Promise<{ change: Change; header: Header }>;
   /** История изменений раздела: кто, когда, что было и что стало. */
@@ -131,6 +132,7 @@ export function adminApi(call: Call, download: (path: string) => Promise<Blob>):
     ratings: (value, guests) => call(`/ratings?value=${value}&guests=${guests}`),
     guestTalks: () => download("/guests/export"),
     decideRating: (x, status) => post(`/ratings/${id(x)}`, { status }),
+    clearRatings: () => post("/ratings/clear", {}),
     change: (key, value) => post("/changes", { key, value }),
     decide: (x, accept) => post(`/changes/${id(x)}/decide`, { accept }),
     changes: (section) => call(`/changes?section=${id(section)}`),

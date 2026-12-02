@@ -118,6 +118,14 @@ STOP = frozenset(
 )
 
 
+# умножение или деление на отрицательное число: «500*-2», «500 х -2», «1000 / -4», «500 умножить на минус 2»
+NEG_MATH_RE = re.compile(
+    r"\d[\d\s.,]*\s*(?:[*×xх/÷:]|умнож\w*(?:\s+на)?|помнож\w*(?:\s+на)?|раздел\w*(?:\s+на)?|подел\w*(?:\s+на)?|делить(?:\s+на)?|делённ\w*\s+на)\s*(?:[-−–]\s*\d|минус\s+\d)"
+    r"|(?:[-−–]\s*\d[\d\s.,]*|минус\s+\d[\d\s.,]*)\s*(?:[*×xх/÷]|умнож\w*|помнож\w*|раздел\w*|подел\w*)\s*(?:на\s+)?\d",
+    re.IGNORECASE,
+)
+
+
 def T(key: str, **values: Any) -> str:  # noqa: N802
     return texts.t(f"tz.{key}", **values)
 
@@ -244,11 +252,12 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] 
     True — ответ уже дан, None — реплику разбирает общий путь."""
     if (run.ident.bank or "") != BANK or run.view.attachment is not None:
         return None
-    if tz_more.credit_offer(low_of(run.message)):
-        # кредиты банка — одна операция: три кредита, рамки сумм, вопрос о сумме, расчёт платежа, заявка по «оформи»
-        kind = "overdraft" if re.search(r"овердрафт", low_of(run.message)) and not re.search(r"кредит", low_of(run.message)) else "credit"
-        run.log.emit("verification", "system", tool="tz_route", result_brief="вопрос о кредитах банка: операция кредитов")
-        return ToolCall(id=f"code_{run.turn}", name="create_credit_request", arguments={"kind": kind})
+    if NEG_MATH_RE.search(low_of(run.raw_message or run.message)):
+        # «500 * -2», «1000 разделить на минус 4»: сумма из умножения или деления на отрицательное число — не сумма платежа
+        tz_talk.simple(run, T("math_negative"), offer=False)
+        run.log.emit("verification", "system", tool="tz_route", status="warning", error_code="NEGATIVE_MATH",
+                     result_brief="деньги умножают или делят на отрицательное число: документ не готовлю")  # fmt: skip
+        return True
     if (topic := tz_more.aside(low_of(run.message))) is not None:
         # «справка об остатке», «напомни заплатить налог», «следующий платёж по кредиту», «перейди на пакет Бизнес»: не
         # семь операций ТЗ, а перенесённая из «Вежи» возможность — её понимает общий путь (work/BRAIN-REQUESTS.md).

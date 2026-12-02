@@ -655,6 +655,7 @@ export function RatingsSection() {
   const desk = useDesk();
   const [value, setValue] = useState("bad");
   const [guests, setGuests] = useState(false);
+  const [sure, setSure] = useState(false);
   const state = useLoad(() => desk.api.ratings(value, guests), [value, guests], 8000);
   const action = useAction();
   const data = state.data;
@@ -678,6 +679,35 @@ export function RatingsSection() {
           </Button>
         ) : null}
         <p className="adm-muted">{at("ratings.guest_count", { n: num(data.guests) })}</p>
+        {can(desk, "clear_ratings") ? (
+          sure ? (
+            <span className="adm-actions">
+              <span className="adm-muted">{at("ratings.clear_sure")}</span>
+              <Button
+                kind="danger"
+                disabled={action.busy}
+                onClick={() =>
+                  void action.run(
+                    async () => {
+                      const r = await desk.api.clearRatings();
+                      setSure(false);
+                      state.reload();
+                      return r;
+                    },
+                    (r) => at("ratings.cleared", { n: num((r as { cleared: number }).cleared) }),
+                  )
+                }
+              >
+                {at("ratings.clear_yes")}
+              </Button>
+              <Button onClick={() => setSure(false)}>{at("ratings.clear_no")}</Button>
+            </span>
+          ) : (
+            <Button kind="danger" onClick={() => setSure(true)}>
+              {at("ratings.clear")}
+            </Button>
+          )
+        ) : null}
       </div>
       <div className="adm-stats adm-stats--two">
         <Stat label={at("ratings.bad")} value={num(data.bad)} tone={data.bad ? "warn" : undefined} />
