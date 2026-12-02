@@ -729,6 +729,7 @@ function ReplyText({ text, message }: { text: string; message: Bot }) {
 
 /** Числа в строке ответа — нажимаемые: каждое находит свой факт (по порядку появления, если число встречается дважды). */
 function proofsFor(facts: Fact[], open: (f: Fact) => void): (line: string) => ReactNode {
+  if (!PROOFS_ON) return (line) => line; // нажимаемые числа выключены (слово человека 02.12 18:47)
   const flat = (v: string) => v.replace(/[\u00a0\u202f]/gu, " ").trim();
   const byValue = new Map<string, Fact[]>();
   for (const f of facts) {
@@ -903,6 +904,7 @@ function ProofCard({ fact, facts, onPick, onClose }: { fact: Fact; facts: Fact[]
   return host ? createPortal(card, host) : card;
 }
 
+const PROOFS_ON = false;
 const FOLD_AT = 6;
 const FOLD_KEEP = 3;
 const TOTAL_RE = /^(?:Итого|Всего|Итог)/u;
