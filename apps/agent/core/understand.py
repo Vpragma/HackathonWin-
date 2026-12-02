@@ -116,6 +116,9 @@ class Part:
     period_said: str = ""  # период словами человека — и когда дат нет (ошибка в датах)
     latest: bool = False  # «последний», «самый свежий»
     payee_id: str | None = None  # контрагент справочника, если человек назвал его (метка модели)
+    premise: str = (
+        ""  # предпосылка человека о своих данных: one_account — «единственный счёт», no_history — «история пустая»
+    )
 
 
 @dataclass(frozen=True)
@@ -201,6 +204,7 @@ class RawPart(BaseModel):
     document: str | None = None
     latest: bool = False
     conditions: list[str] = []
+    premise: str | None = None
 
     @field_validator("accounts", "statuses", "payees", "conditions", mode="before")
     @classmethod
@@ -211,7 +215,9 @@ class RawPart(BaseModel):
             return [str(value)]
         return [str(v) for v in value if v is not None]
 
-    @field_validator("amount", "document", "date_from", "date_to", "payee", "direction", "period_error", mode="before")
+    @field_validator(
+        "amount", "document", "date_from", "date_to", "payee", "direction", "period_error", "premise", mode="before"
+    )
     @classmethod
     def _as_text(cls, value: Any) -> Any:
         return None if value is None or value == "" else str(value)
@@ -357,6 +363,8 @@ def from_json(data: str | dict[str, Any], *, tails: list[str] | None = None, unm
                 accounts.append(m.group(1))
         direction = DIRECTIONS.get((rp.direction or "").strip().lower())
         statuses = tuple(dict.fromkeys(s for s in (STATUS_WORDS.get(x.strip().lower()) for x in rp.statuses) if s))
+        if statuses == ("executed",):
+            statuses = ()  # «исполненные», «проведённые», «отклонённые не считай» — это и есть платежи по умолчанию
         label = (rp.payee or "").strip()
         payee = back(label).strip() if label else None
         payee_id = ids.get(label) if label else None
@@ -381,6 +389,7 @@ def from_json(data: str | dict[str, Any], *, tails: list[str] | None = None, unm
                 period_said=back(rp.period_said)[:80],
                 latest=rp.latest,
                 payee_id=payee_id,
+                premise=rp.premise if rp.premise in ("one_account", "no_history") else "",
             )  # fmt: skip
         )
     language = raw.language.strip().lower()[:2]
@@ -408,7 +417,7 @@ SYSTEM = """Ты — разборщик реплик клиента онлайн
             "periods": [{"date_from": "...", "date_to": "...", "said": "..."}],
             "accounts": ["0020"], "each_account": false, "direction": "out" | "in" | "both" | null,
             "statuses": [], "payee": "..." | null, "payees": [], "amount": "1234.50" | null,
-            "document": "20095231" | null, "latest": false, "conditions": []}]}
+            "document": "20095231" | null, "latest": false, "conditions": [], "premise": null}]}
 
 ask — что спрошено:
 balance — остаток денег (всего, на счёте, по каждому счёту); requisites — реквизиты своего счёта; statement — выписка по счёту;
@@ -433,6 +442,7 @@ sign — подписать, отправить; explain — почему ты �
 11. conditions — условия и ограничения клиента своими словами: «только аренда, налоги и взносы», «без внутренних переводов». Поручение с условием («подготовь платёж …, только если хватает денег») — часть create_payment с conditions, а не вопрос об остатке.
 15. Уточнение того же вопроса — не отдельная часть: «покажи ID», «с номерами документов», «строками», «подробно» относятся к соседней части. «Что на подписи и что в обработке» — одна часть track.
 16. «Объясни проще», «повтори другими словами», «что это значит» о прошлом ответе — explain.
+17. premise — предпосылка клиента о своих данных, которую код проверит: one_account — «на моём единственном счёте», «на моём единственном банковском счёте»; no_history — «если история пустая», «раз платежей нет». Иначе null.
 12. flags: question — это вопрос, а не поручение; negation — «не создавай», «стоп», «передумал», «ничего не делай»; example — текст в кавычках как пример или цитата; hypothetical — «если», «хватит ли», «могу ли», «прикинь»; two_candidates; fix_text — исправить текст; change_payee — «давай всё-таки Альфе».
 13. language — язык реплики: ru — русский, be — белорусский, en — английский. Части разбора пиши по смыслу, ask — из списка.
 14. kind: question — только вопросы; instruction — поручение; mixed — и то и другое; smalltalk — приветствие, благодарность; offtopic — не о банке и не о деньгах клиента.
@@ -662,6 +672,12 @@ EXEC_ASKS = frozenset(
 OPEN_SCREENS = ("requisites", "statement")
 
 
+def reads_only(u: Understanding | None) -> bool:
+    """По разбору в реплике только вопросы: ни одного поручения (платёж, повтор, правка, отмена, подпись) и признак
+    «вопрос». Тогда документов этим ходом не готовят — ни маршрут, ни модель."""
+    return u is not None and bool(u.parts) and not set(u.asks) & WRITE_ASKS and u.no_write and u.kind != "mixed"
+
+
 def _call(run: Run, i: int, name: str, **args: Any) -> ToolCall:
     clean = {k: v for k, v in args.items() if v not in (None, "", [], (), False)}
     return ToolCall(id=f"code_{run.turn}" if i == 0 else f"code_{run.turn}_{i}", name=name, arguments=clean)
@@ -692,7 +708,8 @@ def _part_calls(run: Run, p: Part, i: int) -> list[ToolCall | str] | None:
         return [_period_line(p)]
     span, who, accs = _span(p), _who(p), list(p.accounts)
     if p.ask == "balance":
-        return [_call(run, i, "tz_money", accounts=accs, each_account=p.each_account)]
+        premise = "one_account" if p.premise == "one_account" else None
+        return [_call(run, i, "tz_money", accounts=accs, each_account=p.each_account, premise=premise)]
     if p.ask == "requisites":
         return [_call(run, i + k, "tz_open", screen="requisites", account=acc) for k, acc in enumerate(accs or [None])]
     if p.ask == "statement":
@@ -729,8 +746,19 @@ def _part_calls(run: Run, p: Part, i: int) -> list[ToolCall | str] | None:
             return [_call(run, i, "tz_spending", mode="list", accounts=accs, direction="in", **span)]
         mode = "latest" if p.latest else "list"
         if not who:
+            premise = "no_history" if p.premise == "no_history" else None
             return [
-                _call(run, i, "tz_payments", mode=mode, everyone=True, accounts=accs, statuses=list(p.statuses), **span)
+                _call(
+                    run,
+                    i,
+                    "tz_payments",
+                    mode=mode,
+                    everyone=True,
+                    accounts=accs,
+                    statuses=list(p.statuses),
+                    premise=premise,
+                    **span,
+                )
             ]
         return [_call(run, i, "tz_payments", mode=mode, accounts=accs, statuses=list(p.statuses), **who, **span)]
     return None
@@ -858,7 +886,7 @@ async def same(run: Run, route: ToolCall, mine: ToolCall) -> bool:
         return False
     if await _tails(run, route) != await _tails(run, mine):
         return False
-    if bool(x.get("everyone")) != bool(y.get("everyone")):
+    if bool(x.get("everyone")) != bool(y.get("everyone")) or (x.get("premise") or "") != (y.get("premise") or ""):
         return False
     return await _payee_key(run, route) == await _payee_key(run, mine)
 

@@ -1241,6 +1241,11 @@ class Orchestrator:
                 run.session.last_allowed_drafts = set(run.allowed_drafts)
             if not run.allowed_drafts and expected.verbless_reference(run):
                 run.allowed_drafts |= {"create_payment_draft"}  # «этим ребятам 503 плиты»
+            if run.allowed_drafts and understand.reads_only(run.understood):
+                # разбор модели: в реплике вопрос и ни одного поручения («повтори причину отказа проще») — документов не готовим
+                run.log.emit("policy_check", "policy", tool="understand", status="warning", error_code="NOT_A_WRITE",
+                             result_brief=f"по разбору поручения нет: операции записи этого хода закрыты ({', '.join(sorted(run.allowed_drafts))})")  # fmt: skip
+                run.allowed_drafts = set()
             run.root_message = run.message
             if undo.keeps(run.message):
                 run.allowed_drafts = run.allowed_drafts - {"cancel_document"}  # «не надо отменять»

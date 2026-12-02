@@ -76,7 +76,8 @@ async def tz_open(ctx: OpContext, args: OpenInput) -> OpResult:
             if args.direction:
                 link += f"&direction={args.direction}"
             line = T("open.statement", acc=name, date_from=format_date(start), date_to=format_date(end))  # type: ignore[arg-type]
-            extra = await _statement(ctx, result, pick, start, end, args.direction) if args.direction or args.date_from else []  # type: ignore[arg-type]
+            # выписка — строками и итогами в тексте (запись 11:45, п. 5); кнопка «Перейти к выписке» — дополнительно
+            extra = await _statement(ctx, result, pick, start, end, args.direction)  # type: ignore[arg-type]
         result.summary_lines = [line, *extra]
         result.brief, result.keep_lines = line, 1 + len(extra)
         result.view = ResponseView(link_url=link)
