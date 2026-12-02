@@ -169,6 +169,40 @@ async def all_payments(ctx: OpContext, date_from: date, date_to: date) -> list[t
     return sorted(rows, key=lambda r: r[0].booked_at, reverse=True)
 
 
+async def incoming(ctx: OpContext, date_from: date, date_to: date) -> list[tuple[Transaction, Account, str | None]]:
+    """Поступления на счета клиента за период (в своём наборе данных они есть), новые первыми."""
+    accounts, _ = await ctx.gw.tracked("list_accounts")
+    rows: list[tuple[Transaction, Account, str | None]] = []
+    for acc in accounts:
+        found, ev = await ctx.gw.tracked("list_transactions", acc.id, date_from, date_to, direction="credit", limit=500)
+        rows += [(t, acc, ev) for t in found]
+    return sorted(rows, key=lambda r: r[0].booked_at, reverse=True)
+
+
+def doc_no(t: Transaction) -> str:
+    """Номер документа строки выписки: у поступления его нет в поле документа — он в номере строки."""
+    return t.document_id or (t.id[3:] if t.id.startswith("tx_") else t.id)
+
+
+def own_of(found: list[Purse], tails: list[str] | None, account_id: str | None = None) -> tuple[list[Purse], list[str]]:
+    """Счета, о которых спросили: по хвостам («0020») и по номеру счёта. Второе — названные хвосты, которых у клиента нет.
+    Ничего не названо — пусто: значит, все счета."""
+    picked = [p for p in found if account_id and p.acc.id == account_id]
+    missing: list[str] = []
+    for said in tails or []:
+        tail_ = str(said).strip()[-4:]
+        hit = [p for p in found if p.acc.iban.endswith(tail_)]
+        if not hit:
+            missing.append(tail_)
+        picked += [p for p in hit if p not in picked]
+    return picked, missing
+
+
+def no_account_line(found: list[Purse], missing: list[str]) -> str:
+    names = ", ".join(p.name for p in found if p.listed) or "—"
+    return T("answer.no_account", said=", …".join(missing), names=names)
+
+
 def payment_line(t: Transaction) -> str:
     return T("payments.row", number=t.document_id or "", date=format_date(t.booked_at.date()),
              amount=format_money(t.amount, t.currency))  # fmt: skip

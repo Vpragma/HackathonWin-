@@ -226,8 +226,9 @@ def fresh(run: Run) -> bool:
     return bool(MONEY_RE.search(low)) and not PAYMENT_RE.search(low)
 
 
-async def pick(orch: Orchestrator, run: Run) -> ToolCall | bool | None:
-    """Операция для реплики (вызовет код), True — ответ уже дан, None — реплику разбирает общий путь."""
+async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] | bool | None:
+    """Операция для реплики (вызовет код), список — несколько частей по разбору модели (вызовет код по порядку),
+    True — ответ уже дан, None — реплику разбирает общий путь."""
     if (run.ident.bank or "") != BANK or run.view.attachment is not None:
         return None
     if (topic := tz_more.aside(low_of(run.message))) is not None:
@@ -246,25 +247,70 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | bool | None:
         return True
     if not orch.settings.tz_route:
         return None  # круг на другой модели: операции выбирает она
+    if (bad := tz_talk.bad_period(low_of(run.raw_message or run.message), run.clock_today)) is not None and not (PAY_RE.search(low) or CREATE_RE.search(low)):
+        # «с 30.11.2026 по 01.11.2026», «за 31 ноября»: даты местами не меняем и месяц целиком не берём — говорим прямо (q096)
+        tz_talk.simple(run, T(f"parse.period_{bad[0]}", said=bad[1]), offer=False)
+        run.log.emit("verification", "system", tool="tz_route", status="warning", error_code=f"PERIOD_{bad[0].upper()}",
+                     result_brief=f"период с ошибкой ({bad[0]}): спросили, а не подменили")  # fmt: skip
+        return True
+    picked, rest = await _route(orch, run, low)
+    if run.understood is not None and (decided := await by_understanding(run, picked)) is not None:
+        return decided
+    if rest:
+        # код понял не всё: просьбу целиком разбирает модель (без модели отвечает код — больше некому)
+        run.clarification, run.clarify_call, run.allowed_drafts = None, None, set()
+        run.tz_picked, run.tz_rest = picked if isinstance(picked, ToolCall) else None, rest
+        run.log.emit("verification", "system", tool="tz_route", result_brief=f"код разобрал не всё ({', '.join(rest[:5])}): решает модель")
+        return None
+    return picked
+
+
+async def _route(orch: Orchestrator, run: Run, low: str) -> tuple[ToolCall | bool | None, list[str]]:
+    """Что понял маршрут кода и какие слова остались неузнанными (пусто — понял всё)."""
     # «скинь реквизиты», «что ты сегодня сделал?», «до скольки принимают платежи?»: открыть раздел окном (07:40, Б).
     # Раздел узнан целиком — модель не нужна; в «скачай платёж 20095193 в ISO 20022» числа — номера, а не суммы
     opened = tz_open.pick(run, low)
     if opened is not None and opened.arguments["screen"] == "rejected" and TRACK_RE.search(low):
         opened = None  # «покажи отклонённые платежи» — список текстом с причинами, а не только вкладка (п. 5)
     if opened is not None and (opened.arguments["screen"] in ("iso", "delete") or not intent.user_amounts(run.message)):
-        return opened
+        return opened, []
     picked = await tz_talk.handle(run, low)
     if picked is not None:
-        return picked
+        return picked, []
     picked = await _pick(run, low)
-    if picked is not None and not offtopic_rules(orch, run) and (rest := await tz_talk.leftover(run, low)):
-        # код понял не всё: просьбу целиком разбирает модель (без модели отвечает код — больше некому)
-        if not (isinstance(picked, ToolCall) and low_of(str(picked.arguments.get("query") or "-")) in rest and len(rest) == 1):
-            run.clarification, run.clarify_call, run.allowed_drafts = None, None, set()
-            run.tz_picked, run.tz_rest = picked if isinstance(picked, ToolCall) else None, rest
-            run.log.emit("verification", "system", tool="tz_route", result_brief=f"код разобрал не всё ({', '.join(rest[:5])}): решает модель")
-            return None
-    return picked
+    if picked is None or offtopic_rules(orch, run):
+        return picked, []
+    rest = await tz_talk.leftover(run, low)
+    if rest and isinstance(picked, ToolCall) and low_of(str(picked.arguments.get("query") or "-")) in rest and len(rest) == 1:
+        rest = []
+    return picked, rest
+
+
+async def by_understanding(run: Run, picked: ToolCall | bool | None) -> ToolCall | list[ToolCall | str] | None:
+    """Разбор модели есть: маршрут кода отвечает сам, только если понял то же самое (та же операция, период, счёт,
+    направление, получатель; одна часть; без условий). Иначе — исполнение по разбору. None — разбор не про чтение:
+    решает прежний путь (маршрут, защита записи, модель)."""
+    from apps.agent.core import understand
+
+    items = understand.plan(run, run.understood)
+    if items is None:
+        # прогноз ведёт маршрут (C2), а условия человека («только аренда, налоги и взносы») — из разбора
+        conds = [c for p in run.understood.parts if p.ask == "forecast" for c in p.conditions] if run.understood else []
+        if isinstance(picked, ToolCall) and picked.name == "tz_forecast" and conds and not picked.arguments.get("only"):
+            picked.arguments["only"] = "; ".join(conds)[:120]
+        return None
+    one = items[0] if len(items) == 1 and isinstance(items[0], ToolCall) else None
+    if isinstance(picked, ToolCall) and one is not None and await understand.same(run, picked, one):
+        run.log.emit("verification", "system", tool="tz_route", result_brief=f"маршрут кода понял то же, что разбор: {picked.name}")
+        return picked
+    # маршрут понял иначе (или не понял вовсе): его вопрос, если он его задал, не показываем
+    run.clarification, run.clarify_call, run.allowed_drafts = None, None, set()
+    run.summary_lines, run.summary_key, run.keep_template, run.keep_lines, run.extra_options = [], None, False, 0, []
+    route = picked.name if isinstance(picked, ToolCall) else ("ответ кода" if picked else "не понял")
+    calls = ", ".join(i.name if isinstance(i, ToolCall) else "строка" for i in items)
+    run.log.emit("verification", "system", tool="tz_route", status="warning", error_code="ROUTE_YIELDS",
+                 result_brief=f"маршрут кода ({route}) уступил разбору модели: {calls}")  # fmt: skip
+    return one if one is not None else items
 
 
 def offtopic_rules(orch: Orchestrator, run: Run) -> bool:
