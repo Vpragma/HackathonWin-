@@ -20,7 +20,7 @@ from apps.agent.core import dialog, intent, offtopic, payees, tz_more, tz_open, 
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification
 from apps.common.agent_response import AgentResponse, Option
-from apps.common.bank import EDITABLE_STATUSES, BankError
+from apps.common.bank import EDITABLE_STATUSES, BankError, DocStatus
 from apps.common.money import format_money
 
 if TYPE_CHECKING:
@@ -217,6 +217,23 @@ async def track_payee(run: Run) -> dict[str, Any]:
 def call(run: Run, name: str, **args: Any) -> ToolCall:
     clean = {k: v for k, v in args.items() if v not in (None, "")}
     return ToolCall(id=f"code_{run.turn}", name=name, arguments=clean)
+
+
+SENT = frozenset({DocStatus.SIGNED, DocStatus.ACCEPTED, DocStatus.EXECUTED})  # подписан человеком: это его платёж
+
+
+async def latest_sent(run: Run) -> Any | None:
+    """«Последний платёж» для человека — самый свежий, который он подписал: исполненный, принятый банком или только что
+    подписанный. Черновики, отклонённые и отменённые — не «последний платёж»; поступления на свои счета — не его платежи.
+    Снимок 03.12 02:30: только что подписанный № 20095234 Альфе код не видел и повторял исполненный от 01.12."""
+    try:
+        own = {a.id for a in await run.gw.list_accounts()}
+        docs = await run.gw.list_documents(limit=200)
+    except BankError:
+        return None
+    sent = [d for d in docs if d.status in SENT and d.payee is not None and d.amount is not None and d.fields is not None
+            and d.payer is not None and d.payer.account_id in own]  # fmt: skip
+    return max(sent, key=lambda d: d.created_at, default=None)
 
 
 async def biggest(run: Run, top: dialog.Superlative, who: dict[str, Any]) -> ToolCall:
@@ -433,6 +450,9 @@ async def _pick(run: Run, low: str) -> ToolCall | bool | None:
         if PAYMENT_RE.search(low) or pays or len(low.split()) <= 4 or who:
             # «сделай всё как в прошлый раз для гаммы», «рассчитаться с бетой как обычно» — повтор назван получателем
             amount = f"{amounts[0]:.2f}" if len(amounts) == 1 else None
+            if not who and LAST_RE.search(low) and (doc := await latest_sent(run)) is not None:
+                # «повтори последний платёж» без получателя — самый свежий подписанный, а не вопрос «кому?»
+                return call(run, "tz_payment", repeat=True, amount=amount, document_id=doc.id)
             return call(run, "tz_payment", repeat=True, amount=amount, **who)
     if PAYMENT_RE.search(low) and not pays:
         who = await payee_args(run)

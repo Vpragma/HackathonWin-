@@ -40,7 +40,7 @@ from apps.agent.tools.tz.common import (
     variants_of,
 )
 from apps.common.agent_response import Option, ResponseView
-from apps.common.bank import EDITABLE_STATUSES, BankError, BankErrorCode
+from apps.common.bank import EDITABLE_STATUSES, BankError, BankErrorCode, Transaction
 from apps.common.money import format_date, format_money, parse_amount
 from apps.common.operations import RiskClass
 
@@ -393,6 +393,11 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
             last = last.model_copy(update={"amount": sample.amount, "purpose": sample.fields.purpose,
                                            "account_id": sample.fields.from_account_id, "document_id": sample.id,
                                            "booked_at": sample.created_at})  # fmt: skip
+        elif last is None and sample.fields is not None and sample.amount is not None:
+            # образец только что подписан и ещё не исполнен, а исполненных платежей этому получателю нет: образец — он сам
+            last = Transaction(id=f"tx_{sample.id}", account_id=sample.fields.from_account_id, booked_at=sample.created_at,
+                               direction="debit", amount=sample.amount, currency=sample.currency, counterparty_id=cp.id,
+                               counterparty_name=cp.name, purpose=sample.fields.purpose, document_id=sample.id)  # fmt: skip
     if args.repeat and last is None:
         line = T("pay.nothing_to_repeat", counterparty=cp.name)
         await ctx.end_phase(line)
