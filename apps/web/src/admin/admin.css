@@ -1915,3 +1915,155 @@ label.adm-setting > span {
   justify-content: space-between;
   gap: var(--space-3);
 }
+
+/* ---------- Вход в пульт — в виде банка из ТЗ (светлый, бирюзовый, белые карточки, кнопки-пилюли) ---------- */
+
+.adm-login {
+  --color-bg: var(--tz-c13);
+  --color-surface: var(--tz-c7);
+  --color-surface-raised: var(--tz-c17);
+  --color-neutral-surface: var(--tz-c17);
+  --color-text: var(--tz-c4);
+  --color-text-muted: var(--tz-c5);
+  --color-border: var(--tz-c6);
+  --color-accent: var(--tz-c1);
+  --color-brand-strong: var(--tz-c2);
+  --color-on-brand: var(--tz-c15);
+  --color-accent-text: var(--tz-c1);
+  --shadow-card: 0 1px 2px var(--tz-c14), 0 10px 28px var(--tz-c14);
+  position: relative;
+  isolation: isolate;
+  color-scheme: light;
+  font-family: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+.adm-login::before {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(60% 40% at 0% 8%, var(--tz-c11), transparent 72%),
+    radial-gradient(60% 45% at 100% 30%, var(--tz-c12), transparent 72%),
+    var(--tz-c13);
+  content: "";
+}
+
+/* банк из ТЗ только светлый: переключатель темы на входе не нужен */
+.adm-login .theme-toggle {
+  display: none;
+}
+
+.adm-login .adm-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--tz-c1);
+  font-family: inherit;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.adm-login .adm-brand::before {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, var(--tz-c1), var(--tz-c32));
+  box-shadow: 0 4px 12px var(--tz-c20);
+  content: "";
+}
+
+.adm-login h1 {
+  font-family: inherit;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.adm-login .adm-people,
+.adm-login .adm-password {
+  border-radius: 22px;
+  background: var(--tz-c7);
+  box-shadow: var(--shadow-card);
+}
+
+.adm-login .adm-password {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5);
+}
+
+.adm-login .adm-people {
+  gap: 0;
+  padding: 0 var(--space-5);
+}
+
+.adm-login .adm-people li {
+  padding: var(--space-5) 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.adm-login .adm-people li + li {
+  border-top: 1px solid var(--tz-c6);
+}
+
+.adm-login .adm-people__role {
+  color: var(--tz-c1);
+}
+
+.adm-login .adm-btn {
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: 24px;
+  font-weight: 500;
+}
+
+.adm-login .adm-btn[data-kind="main"] {
+  background: var(--tz-c1);
+  color: var(--tz-c15);
+}
+
+.adm-login .adm-btn[data-kind="main"]:hover:not(:disabled) {
+  background: var(--tz-c2);
+}
+
+.adm-login .adm-input {
+  border-radius: 14px;
+}
+
+.adm-login__client {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 24px;
+  background: var(--tz-c22);
+  color: var(--tz-c1);
+}
+
+.adm-login .adm-btn[data-kind="main"] {
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+@media (hover: hover) and (min-width: 561px) {
+  .adm-login .adm-btn[data-kind="main"]:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 18px var(--tz-c20);
+  }
+}
+
+@media (max-width: 560px) {
+  .adm-login .adm-people {
+    padding: 0 var(--space-4);
+  }
+
+  .adm-login .adm-people li,
+  .adm-login .adm-people li .adm-btn {
+    border-radius: 0;
+    background: none;
+  }
+
+  .adm-login .adm-people li .adm-btn::after {
+    border-color: var(--tz-c1);
+  }
+}

@@ -13,6 +13,7 @@ import { at, type AdminKey } from "./text";
 import type { Header, Person, SectionName } from "./types";
 import { Button, DeskProvider, errorText, Pill, type Desk } from "./ui";
 import { JournalSection, OverviewSection, QueueSection, RatingsSection } from "./Watch";
+import "../tz/tokens.css";
 import "./admin.css";
 
 const GROUPS: { title: AdminKey; items: { id: SectionName; icon: IconName }[] }[] = [
