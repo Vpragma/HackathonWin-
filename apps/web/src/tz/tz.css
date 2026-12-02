@@ -3384,3 +3384,17 @@ html:has(.tz-app) body {
 .tz-distribution .tz-ring-caption--name {
   font-weight: 600;
 }
+
+/* длинный ответ помощника свёрнут: кнопка «Развернуть» / «Свернуть» */
+.tz-fold {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  margin-top: 6px;
+  padding: 0 14px;
+  border-radius: 18px;
+  background: var(--tz-c22);
+  color: var(--tz-teal);
+  font-size: 14px;
+  font-weight: 500;
+}
