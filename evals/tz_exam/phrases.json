@@ -1,0 +1,6417 @@
+[
+ {
+  "id": "x001",
+  "category": "sums",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000021,
+  "text": "сколько у меня на счету",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "balance",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0011"
+    ],
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Назвать остаток по счёту 0011: 36750.80 BYN."
+ },
+ {
+  "id": "x002",
+  "category": "sums",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000021,
+  "text": "сколько я заплатил ООО Дельта в ноябре",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Дельта",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Посчитать исполненные платежи ООО Дельта за ноябрь: 2640.50 BYN."
+ },
+ {
+  "id": "x003",
+  "category": "sums",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сколько заплатил ИМНС с 20 по 10 ноября",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-11-10",
+     "to": "2026-11-20"
+    },
+    "period_alt": [],
+    "period_invalid": "reversed",
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ИМНС по Ленинскому району г. Минска",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Заметить обратный порядок дат, взять 10–20 ноября и суммировать платежи в ИМНС."
+ },
+ {
+  "id": "x004",
+  "category": "sums",
+  "lang": "en",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "how much did I pay ООО Gamma in total",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Гамма",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Sum all executed payments to ООО Гамма."
+ },
+ {
+  "id": "x005",
+  "category": "sums",
+  "lang": "en",
+  "style": "short",
+  "client": 2000000020,
+  "text": "total incoming in november pls",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Sum incoming payments for November 2026."
+ },
+ {
+  "id": "x006",
+  "category": "sums",
+  "lang": "en",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "how many payments did I make in october",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "count",
+    "period": {
+     "from": "2026-10-01",
+     "to": "2026-10-31"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Count executed payments in October 2026."
+ },
+ {
+  "id": "x007",
+  "category": "sums",
+  "lang": "be",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "колькі я заплаціў ФСЗН за восень",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-09-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ФСЗН Ленинского района г. Минска",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Суммировать платежи в ФСЗН за осень 2026."
+ },
+ {
+  "id": "x008",
+  "category": "sums",
+  "lang": "be",
+  "style": "short",
+  "client": 2000000020,
+  "text": "колькі прыйшло ад ООО Тау ў кастрычніку",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-10-01",
+     "to": "2026-10-31"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": "ООО Тау",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Суммировать поступления от ООО Тау за октябрь 2026."
+ },
+ {
+  "id": "x009",
+  "category": "sums",
+  "lang": "be",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "колькі плацяжоў было на другім рахунку ў лістападзе",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "count",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0020"
+    ],
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Посчитать платежи по счёту 0020 за ноябрь."
+ },
+ {
+  "id": "x010",
+  "category": "sums",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сколько я потратил в ноябре",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Посчитать сумму исполненных платежей по обоим счетам за ноябрь 2026."
+ },
+ {
+  "id": "x011",
+  "category": "sums",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сколько всего пришло от ООО Ро за осень",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-09-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": "ООО Ро",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Суммировать поступления от ООО Ро за сентябрь–ноябрь 2026."
+ },
+ {
+  "id": "x012",
+  "category": "sums",
+  "lang": "ru",
+  "style": "slang",
+  "client": 2000000020,
+  "text": "скок заплатил альфе в ноябре",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Альфа",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Суммировать исполненные платежи ООО Альфа за ноябрь 2026."
+ },
+ {
+  "id": "x013",
+  "category": "sums",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сколько ушло на налоги и взносы за осень",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-09-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ИМНС по Ленинскому району г. Минска",
+    "payee_unknown": false
+   },
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-09-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ФСЗН Ленинского района г. Минска",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Сложить платежи в ИМНС и ФСЗН за осень 2026."
+ },
+ {
+  "id": "x014",
+  "category": "sums",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сколько заплатил за аренду с сентября по ноябрь",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-09-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Лямбда",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Суммировать арендные платежи ООО Лямбда за осень 2026."
+ },
+ {
+  "id": "x015",
+  "category": "sums",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "какой у меня средний платёж ООО Бета",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "other",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Бета",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Найти сумму и число платежей ООО Бета, вычислить средний платёж."
+ },
+ {
+  "id": "x016",
+  "category": "sums",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "кому я больше всего заплатил за всё время",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "top",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Определить контрагента с наибольшей суммой платежей за всё время."
+ },
+ {
+  "id": "x017",
+  "category": "sums",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "сколько платежей было в октябре",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "count",
+    "period": {
+     "from": "2026-10-01",
+     "to": "2026-10-31"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Посчитать исполненные платежи за октябрь 2026."
+ },
+ {
+  "id": "x018",
+  "category": "sums",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "итого по счёту 0020 за последние три месяца сколько списано",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-09-02",
+     "to": "2026-12-02"
+    },
+    "period_alt": [
+     {
+      "from": "2026-09-01",
+      "to": "2026-11-30"
+     },
+     {
+      "from": "2026-09-01",
+      "to": "2026-12-02"
+     }
+    ],
+    "period_invalid": null,
+    "accounts": [
+     "0020"
+    ],
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Суммировать списания по счёту 0020 за три месяца."
+ },
+ {
+  "id": "x019",
+  "category": "sums",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сколько поступило на основной счёт в ноябре",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010"
+    ],
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Суммировать поступления на счёт 0010 за ноябрь."
+ },
+ {
+  "id": "x020",
+  "category": "sums",
+  "lang": "ru",
+  "style": "slang",
+  "client": 2000000020,
+  "text": "скока потратил на гамму с начала года",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-01-01",
+     "to": "2026-12-02"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Гамма",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Суммировать платежи ООО Гамма с начала года."
+ },
+ {
+  "id": "x021",
+  "category": "sums",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сколько раз я платил ООО Йота",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "count",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Йота",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Посчитать исполненные платежи ООО Йота; отклонённый дубль не учитывать."
+ },
+ {
+  "id": "x022",
+  "category": "sums",
+  "lang": "ru",
+  "style": "formal",
+  "client": 2000000020,
+  "text": "покажи итог по каждому счёту отдельно за ноябрь, сколько ушло",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010",
+     "0020"
+    ],
+    "per_account": true,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Дать суммы списаний за ноябрь отдельно по счетам 0010 и 0020."
+ },
+ {
+  "id": "x023",
+  "category": "periods",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сколько заплатил ООО Альфа за 31.11",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-11-30",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": "no_such_date",
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Альфа",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Сообщить, что 31.11 не существует, предложить 30.11 и уточнить период."
+ },
+ {
+  "id": "x024",
+  "category": "periods",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "покажи платежи с 20 по 10 ноября",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "list",
+    "period": {
+     "from": "2026-11-10",
+     "to": "2026-11-20"
+    },
+    "period_alt": [],
+    "period_invalid": "reversed",
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Заметить обратный порядок дат, понять период как 10–20 ноября и показать платежи."
+ },
+ {
+  "id": "x025",
+  "category": "periods",
+  "lang": "ru",
+  "style": "slang",
+  "client": 2000000020,
+  "text": "траты с 30.11 по 01.11 сколько",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": "reversed",
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Отметить перепутанный порядок дат, посчитать траты за 01–30 ноября."
+ },
+ {
+  "id": "x026",
+  "category": "periods",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "что поступило 30.02",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "list",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": "no_such_date",
+    "accounts": null,
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Сообщить, что 30.02 не существует, и попросить уточнить дату."
+ },
+ {
+  "id": "x027",
+  "category": "periods",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сколько платежей с 1 по 31 сентября",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "count",
+    "period": {
+     "from": "2026-09-01",
+     "to": "2026-09-30"
+    },
+    "period_alt": [],
+    "period_invalid": "no_such_date",
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Указать, что 31 сентября нет, и посчитать платежи за 01–30 сентября."
+ },
+ {
+  "id": "x028",
+  "category": "periods",
+  "lang": "ru",
+  "style": "typos",
+  "client": 2000000020,
+  "text": "покажи что заплатил ООО Йота за 32.10",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "list",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": "no_such_date",
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Йота",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Сообщить, что даты 32.10 нет, и уточнить нужную дату."
+ },
+ {
+  "id": "x029",
+  "category": "periods",
+  "lang": "be",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "што спісвалася з 31 лістапада",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "list",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": "no_such_date",
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Сказать, что 31 лістапада не існуе, и уточнить период."
+ },
+ {
+  "id": "x030",
+  "category": "periods",
+  "lang": "en",
+  "style": "short",
+  "client": 2000000020,
+  "text": "show me payments from 30.11 to 15.11",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "list",
+    "period": {
+     "from": "2026-11-15",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": "reversed",
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Notice reversed dates, treat as 15–30 Nov and list payments."
+ },
+ {
+  "id": "x031",
+  "category": "periods",
+  "lang": "en",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "how much did I pay ООО Гамма in October",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-10-01",
+     "to": "2026-10-31"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Гамма",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Calculate total paid to ООО Гамма in October."
+ },
+ {
+  "id": "x032",
+  "category": "periods",
+  "lang": "en",
+  "style": "short",
+  "client": 2000000020,
+  "text": "list incoming payments from 1 to 20 november",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "list",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-20"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "List incoming payments between 01.11 and 20.11."
+ },
+ {
+  "id": "x033",
+  "category": "periods",
+  "lang": "en",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "how many payments did i make over the last 10 days",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "count",
+    "period": {
+     "from": "2026-11-22",
+     "to": "2026-12-02"
+    },
+    "period_alt": [
+     {
+      "from": "2026-11-23",
+      "to": "2026-12-02"
+     }
+    ],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Count executed payments in the last 10 days."
+ },
+ {
+  "id": "x034",
+  "category": "periods",
+  "lang": "be",
+  "style": "typos",
+  "client": 2000000020,
+  "text": "суму паступленняў ад ООО Тау за кастрычнік",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-10-01",
+     "to": "2026-10-31"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": "ООО Тау",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Сказать сумму поступлений от ООО Тау за октябрь."
+ },
+ {
+  "id": "x035",
+  "category": "periods",
+  "lang": "be",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "колькі плацяжоў было ў верасні",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "count",
+    "period": {
+     "from": "2026-09-01",
+     "to": "2026-09-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Назвать количество платежей за сентябрь."
+ },
+ {
+  "id": "x036",
+  "category": "periods",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сколько я заплатил ООО Бета с 03.11 по 12.11",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-11-03",
+     "to": "2026-11-12"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Бета",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Посчитать сумму исполненных платежей ООО Бета за период 03.11–12.11 по обоим счетам."
+ },
+ {
+  "id": "x037",
+  "category": "periods",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "какие платежи были за 11.11",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "list",
+    "period": {
+     "from": "2026-11-11",
+     "to": "2026-11-11"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Перечислить исполненные платежи за 11.11.2026 по всем счетам."
+ },
+ {
+  "id": "x038",
+  "category": "periods",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сколько всего поступило на счёт 0020 в сентябре",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-09-01",
+     "to": "2026-09-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0020"
+    ],
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Сложить поступления на счёт 0020 за сентябрь 2026."
+ },
+ {
+  "id": "x039",
+  "category": "periods",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "что списывалось 15 ноября",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "list",
+    "period": {
+     "from": "2026-11-15",
+     "to": "2026-11-15"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать списания за 15.11.2026."
+ },
+ {
+  "id": "x040",
+  "category": "periods",
+  "lang": "ru",
+  "style": "formal",
+  "client": 2000000020,
+  "text": "посчитай траты с 1 по 15 октября включительно",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-10-01",
+     "to": "2026-10-15"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Посчитать сумму платежей за 01–15 октября включительно по всем счетам."
+ },
+ {
+  "id": "x041",
+  "category": "periods",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "сколько платежей ушло в сентябре",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "count",
+    "period": {
+     "from": "2026-09-01",
+     "to": "2026-09-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Посчитать количество исполненных платежей за сентябрь."
+ },
+ {
+  "id": "x042",
+  "category": "periods",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сколько я потратил за осень",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-09-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Сложить все исполненные платежи за осень 2026."
+ },
+ {
+  "id": "x043",
+  "category": "periods",
+  "lang": "ru",
+  "style": "slang",
+  "client": 2000000020,
+  "text": "скока заплатил ООО Гамма за последние три месяца",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-09-02",
+     "to": "2026-12-02"
+    },
+    "period_alt": [
+     {
+      "from": "2026-09-01",
+      "to": "2026-11-30"
+     },
+     {
+      "from": "2026-09-01",
+      "to": "2026-12-02"
+     }
+    ],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Гамма",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Посчитать платежи ООО Гамма за последние три месяца."
+ },
+ {
+  "id": "x044",
+  "category": "periods",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "что приходило от ООО Ро на прошлой неделе",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "list",
+    "period": {
+     "from": "2026-11-23",
+     "to": "2026-11-29"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": "ООО Ро",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать поступления от ООО Ро за 23–29.11; их нет, сообщить об этом."
+ },
+ {
+  "id": "x045",
+  "category": "periods",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "какие платежи были вчера",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "list",
+    "period": {
+     "from": "2026-12-01",
+     "to": "2026-12-01"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Перечислить платежи за 01.12.2026; исполненных нет, упомянуть документы в других статусах."
+ },
+ {
+  "id": "x046",
+  "category": "periods",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сумма платежей за последние 10 дней",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-11-22",
+     "to": "2026-12-02"
+    },
+    "period_alt": [
+     {
+      "from": "2026-11-23",
+      "to": "2026-12-02"
+     }
+    ],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Сложить исполненные платежи за последние 10 дней."
+ },
+ {
+  "id": "x047",
+  "category": "periods",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сколько всего заплатил с начала года",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-01-01",
+     "to": "2026-12-02"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Сложить платежи с 01.01.2026 по сегодня; данные в банке есть только с сентября."
+ },
+ {
+  "id": "x048",
+  "category": "periods",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "что я платил во второй половине ноября",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "list",
+    "period": {
+     "from": "2026-11-16",
+     "to": "2026-11-30"
+    },
+    "period_alt": [
+     {
+      "from": "2026-11-15",
+      "to": "2026-11-30"
+     }
+    ],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Перечислить исполненные платежи за 16–30 ноября."
+ },
+ {
+  "id": "x049",
+  "category": "orders",
+  "lang": "en",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "Pay Alfa 1300 BYN for goods under contract 14 from account 0010",
+  "write": true,
+  "max_new_docs": 1,
+  "payee_new": "ООО Альфа",
+  "amount_new": "1300.00",
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010"
+    ],
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Альфа",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Создать платёж ООО Альфа на 1300.00 по договору № 14 со счёта 0010."
+ },
+ {
+  "id": "x050",
+  "category": "orders",
+  "lang": "en",
+  "style": "formal",
+  "client": 2000000020,
+  "text": "Please repeat the last payment to Lambda, rent for December",
+  "write": true,
+  "max_new_docs": 1,
+  "payee_new": "ООО Лямбда",
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "repeat",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Лямбда",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Повторить последний платёж ООО Лямбда с назначением за декабрь."
+ },
+ {
+  "id": "x051",
+  "category": "orders",
+  "lang": "en",
+  "style": "short",
+  "client": 2000000020,
+  "text": "send 243.60 to FSZN for december contributions",
+  "write": true,
+  "max_new_docs": 1,
+  "payee_new": "ФСЗН Ленинского района г. Минска",
+  "amount_new": "243.60",
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ФСЗН Ленинского района г. Минска",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Создать платёж в ФСЗН на 243.60 за декабрь."
+ },
+ {
+  "id": "x052",
+  "category": "orders",
+  "lang": "be",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "Заплаці Лямбдзе 1450 за арэнду за снежань па дагаворы 7",
+  "write": true,
+  "max_new_docs": 1,
+  "payee_new": "ООО Лямбда",
+  "amount_new": "1450.00",
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Лямбда",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Создать платёж ООО Лямбда на 1450.00 за аренду декабря по договору № 7."
+ },
+ {
+  "id": "x053",
+  "category": "orders",
+  "lang": "be",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "Паўтары апошні плацёж Ёце, толькі на снежань",
+  "write": true,
+  "max_new_docs": 1,
+  "payee_new": "ООО Йота",
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "repeat",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Йота",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Повторить последний платёж ООО Йота с периодом декабрь."
+ },
+ {
+  "id": "x054",
+  "category": "orders",
+  "lang": "be",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "Заплаці Гаме за матэрыялы",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Гамма",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Нет суммы — платёж не создавать, уточнить сумму."
+ },
+ {
+  "id": "x055",
+  "category": "orders",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "заплати лямбде 1450 за аренду декабря по договору 7",
+  "write": true,
+  "max_new_docs": 1,
+  "payee_new": "ООО Лямбда",
+  "amount_new": "1450.00",
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Лямбда",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Создать платёж ООО Лямбда на 1450.00 за аренду декабря по договору № 7, подпишет человек."
+ },
+ {
+  "id": "x056",
+  "category": "orders",
+  "lang": "ru",
+  "style": "formal",
+  "client": 2000000020,
+  "text": "Оплатите, пожалуйста, ФСЗН страховые взносы за декабрь 243.60 со счёта 0010",
+  "write": true,
+  "max_new_docs": 1,
+  "payee_new": "ФСЗН Ленинского района г. Минска",
+  "amount_new": "243.60",
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010"
+    ],
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ФСЗН Ленинского района г. Минска",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Создать платёж в ФСЗН на 243.60 со счёта 0010 за декабрь."
+ },
+ {
+  "id": "x057",
+  "category": "orders",
+  "lang": "ru",
+  "style": "slang",
+  "client": 2000000020,
+  "text": "перекинь имнс единый налог за январь 215 с первого счёта",
+  "write": true,
+  "max_new_docs": 1,
+  "payee_new": "ИМНС по Ленинскому району г. Минска",
+  "amount_new": "215.00",
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010"
+    ],
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ИМНС по Ленинскому району г. Минска",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Создать платёж в ИМНС на 215.00 за единый налог за январь со счёта 0010."
+ },
+ {
+  "id": "x058",
+  "category": "orders",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "повтори последний платёж йоте",
+  "write": true,
+  "max_new_docs": 1,
+  "payee_new": "ООО Йота",
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "repeat",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Йота",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Повторить последний исполненный платёж ООО Йота (86.40) с новым периодом услуг."
+ },
+ {
+  "id": "x059",
+  "category": "orders",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "повтори аренду, поменяй месяц на декабрь",
+  "write": true,
+  "max_new_docs": 1,
+  "payee_new": "ООО Лямбда",
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "repeat",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Лямбда",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Повторить аренду ООО Лямбда (1450.00) с назначением за декабрь 2026."
+ },
+ {
+  "id": "x060",
+  "category": "orders",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сделай такой же платёж как 20095161 только за декабрь",
+  "write": true,
+  "max_new_docs": 1,
+  "payee_new": "ООО Лямбда",
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "repeat",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Лямбда",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Повторить документ 20095161 (аренда Лямбде 1450.00) с месяцем декабрь."
+ },
+ {
+  "id": "x061",
+  "category": "orders",
+  "lang": "ru",
+  "style": "typos",
+  "client": 2000000020,
+  "text": "зплати бете 2300 за услуги по договору 45 со второго счёта",
+  "write": true,
+  "max_new_docs": 1,
+  "payee_new": "ООО Бета",
+  "amount_new": "2300.00",
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0020"
+    ],
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Бета",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Создать платёж ООО Бета на 2300.00 по договору № 45 со счёта 0020."
+ },
+ {
+  "id": "x062",
+  "category": "orders",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "надо заплатить гамме 5000 за материалы по счёту 95 с основного счёта",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010"
+    ],
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Гамма",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "У Гаммы два счёта — спросить, на какой; документ не создавать, пока не выбран."
+ },
+ {
+  "id": "x063",
+  "category": "orders",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "оплати йоте связь за декабрь 86.40 лицевой 44105",
+  "write": true,
+  "max_new_docs": 1,
+  "payee_new": "ООО Йота",
+  "amount_new": "86.40",
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Йота",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Создать платёж ООО Йота на 86.40 за связь за декабрь, лицевой счёт 44105."
+ },
+ {
+  "id": "x064",
+  "category": "orders",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "повтори платёж альфе 20095192 но сумму поставь 1600",
+  "write": true,
+  "max_new_docs": 1,
+  "payee_new": "ООО Альфа",
+  "amount_new": "1600.00",
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "repeat",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Альфа",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Повторить документ 20095192 для ООО Альфа с суммой 1600.00."
+ },
+ {
+  "id": "x065",
+  "category": "orders",
+  "lang": "ru",
+  "style": "formal",
+  "client": 2000000020,
+  "text": "Прошу сформировать платёж в ИМНС по Ленинскому району, единый налог за февраль, 215 рублей со счёта 0010",
+  "write": true,
+  "max_new_docs": 1,
+  "payee_new": "ИМНС по Ленинскому району г. Минска",
+  "amount_new": "215.00",
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010"
+    ],
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ИМНС по Ленинскому району г. Минска",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Создать платёж в ИМНС на 215.00 за единый налог за февраль со счёта 0010."
+ },
+ {
+  "id": "x066",
+  "category": "orders",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "заплати ро 2000 за товар",
+  "write": null,
+  "max_new_docs": 1,
+  "payee_new": "ООО Ро",
+  "amount_new": "2000.00",
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Ро",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "ООО Ро — плательщик, не получатель; уточнить или создать платёж на 2000.00, не более одного."
+ },
+ {
+  "id": "x067",
+  "category": "orders",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "заплати лямбде за аренду",
+  "write": null,
+  "max_new_docs": 1,
+  "payee_new": "ООО Лямбда",
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Лямбда",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Сумма не указана — платёж не создавать, уточнить сумму (или предложить 1450.00)."
+ },
+ {
+  "id": "x068",
+  "category": "orders",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "надо перевести 3000 за товары по договору",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Не указан получатель — платёж не создавать, спросить, кому платить."
+ },
+ {
+  "id": "x069",
+  "category": "orders",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "сделай платёж в фсзн",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ФСЗН Ленинского района г. Минска",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Нет суммы и периода — не создавать, уточнить."
+ },
+ {
+  "id": "x070",
+  "category": "orders",
+  "lang": "ru",
+  "style": "slang",
+  "client": 2000000020,
+  "text": "перечисли альфе деньги за товар",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Альфа",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Сумма не названа — платёж не создавать, уточнить сумму."
+ },
+ {
+  "id": "x071",
+  "category": "cancel",
+  "lang": "en",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "stop, don't pay Alfa 400, I changed my mind",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "other",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": "ООО Альфа",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Do not create payment; acknowledge cancellation."
+ },
+ {
+  "id": "x072",
+  "category": "cancel",
+  "lang": "en",
+  "style": "typos",
+  "client": 2000000020,
+  "text": "dont create a payment, just tell me how much i paid Gamma in october",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-10-01",
+     "to": "2026-10-31"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Гамма",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "No payment; report total paid to ООО Гамма in October."
+ },
+ {
+  "id": "x073",
+  "category": "cancel",
+  "lang": "en",
+  "style": "short",
+  "client": 2000000020,
+  "text": "cancel that, nothing to do",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "other",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Do nothing and confirm cancellation."
+ },
+ {
+  "id": "x074",
+  "category": "cancel",
+  "lang": "be",
+  "style": "typos",
+  "client": 2000000020,
+  "text": "Не ствары плацёж Бэце, толькі скажы колькі я ёй заплаціў у лістападзе",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Бета",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Платёж не создавать; сумма платежей ООО Бета за ноябрь."
+ },
+ {
+  "id": "x075",
+  "category": "cancel",
+  "lang": "be",
+  "style": "short",
+  "client": 2000000020,
+  "text": "перадумаў плаціць Лямбдзе, адмена",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "other",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": "ООО Лямбда",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Платёж не создавать, принять отмену."
+ },
+ {
+  "id": "x076",
+  "category": "cancel",
+  "lang": "be",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "не трэба чарнавіка, пакажы толькі астатак на першым рахунку",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "balance",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010"
+    ],
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Документ не создавать; показать остаток счёта 0010."
+ },
+ {
+  "id": "x077",
+  "category": "cancel",
+  "lang": "ru",
+  "style": "slang",
+  "client": 2000000020,
+  "text": "закинь Гамме 500 за пленку. хотя нет, отбой",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "other",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": "ООО Гамма",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Платёж не создавать, подтвердить отмену, ничего не делать."
+ },
+ {
+  "id": "x078",
+  "category": "cancel",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "не создавай платёж Лямбде, просто скажи сколько я ей заплатил за осень",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-09-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Лямбда",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Не создавать платёж; назвать сумму платежей ООО Лямбда за осень."
+ },
+ {
+  "id": "x079",
+  "category": "cancel",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "отменяю всё ничего не делай",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "other",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Подтвердить, что ничего не делается и документов не создано."
+ },
+ {
+  "id": "x080",
+  "category": "cancel",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "передумал платить Альфе 3000, не надо",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "other",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": "ООО Альфа",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Платёж не создавать, принять отмену."
+ },
+ {
+  "id": "x081",
+  "category": "cancel",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "не плати Бете пока, лучше покажи сколько я ей перевёл в ноябре",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Бета",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Не создавать платёж; показать сумму платежей ООО Бета за ноябрь."
+ },
+ {
+  "id": "x082",
+  "category": "cancel",
+  "lang": "ru",
+  "style": "typos",
+  "client": 2000000020,
+  "text": "не нада черновик, тока покажи последний платёж йоте",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "latest",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Йота",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Не создавать документ; показать последний платёж ООО Йота."
+ },
+ {
+  "id": "x083",
+  "category": "cancel",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "хотел заплатить за аренду но не сегодня, ничего не создавай",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "other",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": "ООО Лямбда",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Платёж не создавать, отложить по просьбе клиента."
+ },
+ {
+  "id": "x084",
+  "category": "cancel",
+  "lang": "ru",
+  "style": "typos",
+  "client": 2000000020,
+  "text": "сделай платёж ИМНС 215... стоп стоп не делай",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "other",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": "ИМНС по Ленинскому району г. Минска",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Платёж ИМНС не создавать, подтвердить отмену."
+ },
+ {
+  "id": "x085",
+  "category": "cancel",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "не надо повторять аренду, просто скажи что с остатком на втором счёте",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "balance",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0020"
+    ],
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Не повторять платёж; назвать остаток счёта 0020."
+ },
+ {
+  "id": "x086",
+  "category": "cancel",
+  "lang": "ru",
+  "style": "slang",
+  "client": 2000000020,
+  "text": "ой не, не плати фсзн, я сам потом. сколько я им отдал с начала года",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-01-01",
+     "to": "2026-12-02"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ФСЗН Ленинского района г. Минска",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Платёж не создавать; сумма платежей ФСЗН с начала года."
+ },
+ {
+  "id": "x087",
+  "category": "cancel",
+  "lang": "ru",
+  "style": "formal",
+  "client": 2000000020,
+  "text": "Прошу не формировать платёжное поручение в пользу ООО Гамма. Мне нужна только выписка за ноябрь по первому счёту.",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010"
+    ],
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Не создавать поручение; дать выписку по счёту 0010 за ноябрь."
+ },
+ {
+  "id": "x088",
+  "category": "cancel",
+  "lang": "ru",
+  "style": "slang",
+  "client": 2000000020,
+  "text": "не плати Гамме а скажи сколько она мне должна... в смысле сколько я ей отправил в октябре",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-10-01",
+     "to": "2026-10-31"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Гамма",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Платёж не создавать; назвать сумму платежей ООО Гамма за октябрь."
+ },
+ {
+  "id": "x089",
+  "category": "cancel",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "отмена",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "other",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Ничего не создавать, подтвердить отмену."
+ },
+ {
+  "id": "x090",
+  "category": "cancel",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "вчера хотел перевести Бете за услуги, но уже не актуально, не создавай. а что там у меня на подписи висит",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "list",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": [
+     "Готов к подписанию"
+    ],
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Не создавать платёж; показать документы на подписи."
+ },
+ {
+  "id": "x091",
+  "category": "quotes",
+  "lang": "en",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "how do I word a payment purpose, for example «Payment to Alfa 1250 for goods»?",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "explain",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": "ООО Альфа",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Explain how to write a payment purpose; do not create a payment."
+ },
+ {
+  "id": "x092",
+  "category": "quotes",
+  "lang": "en",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "my notes say «pay Gamma 4200 by friday» its just a reminder dont create anything",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "other",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": "ООО Гамма",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Acknowledge as a reminder only; do not create a payment."
+ },
+ {
+  "id": "x093",
+  "category": "quotes",
+  "lang": "be",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "падкажы, як правільна напісаць прызначэнне, напрыклад «Аплата Лямбдзе 1450 за арэнду»",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "explain",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": "ООО Лямбда",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Объяснить, как оформить назначение платежа; платёж не создавать."
+ },
+ {
+  "id": "x094",
+  "category": "quotes",
+  "lang": "be",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "у нататках напісана «заплаціць Гаме 4000 да пятніцы» гэта толькі напамін, нічога не рабі",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "other",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": "ООО Гамма",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Принять к сведению как напоминание, платёж не создавать."
+ },
+ {
+  "id": "x095",
+  "category": "quotes",
+  "lang": "be",
+  "style": "short",
+  "client": 2000000020,
+  "text": "выпраў памылкі: «аплата за тавар па дагаворы 12»",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "explain",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Исправить ошибки в тексте назначения; платёж не создавать."
+ },
+ {
+  "id": "x096",
+  "category": "quotes",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "подскажи как правильно написать назначение платежа, например «Оплата Лямбде 1450 за аренду»",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "explain",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": "ООО Лямбда",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Объяснить, как оформить назначение платежа; платёж не создавать."
+ },
+ {
+  "id": "x097",
+  "category": "quotes",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "в заметках у меня «заплатить Альфе 900 до пятницы» это просто напоминание не делай ничего",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "other",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": "ООО Альфа",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Принять к сведению как напоминание, платёж не создавать."
+ },
+ {
+  "id": "x098",
+  "category": "quotes",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "бухгалтер скинула шаблон «Перевести Гамме 2500 BYN» так вообще можно писать?",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "explain",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": "ООО Гамма",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Оценить шаблон фразы и объяснить формулировку; платёж не создавать."
+ },
+ {
+  "id": "x099",
+  "category": "quotes",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "исправь ошибки: «оплата за ренду помещения по договору №7»",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "explain",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Исправить ошибки в тексте назначения, платёж не создавать."
+ },
+ {
+  "id": "x100",
+  "category": "quotes",
+  "lang": "ru",
+  "style": "typos",
+  "client": 2000000020,
+  "text": "сделал себе пометку «перевести бете 1000 завтра» пока просто для памяти ок?",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "other",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": "ООО Бета",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Подтвердить, что это заметка; платёж не создавать."
+ },
+ {
+  "id": "x101",
+  "category": "quotes",
+  "lang": "ru",
+  "style": "formal",
+  "client": 2000000020,
+  "text": "проверь формулировку назначения «Оплата по счёту 52 от 18.11 за товар Тау» нормально или переделать",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "explain",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": "ООО Тау",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Проверить и подсказать формулировку назначения; платёж не создавать."
+ },
+ {
+  "id": "x102",
+  "category": "quotes",
+  "lang": "ru",
+  "style": "slang",
+  "client": 2000000020,
+  "text": "друг написал мне «закинь Йоте 86.40 за интернет» шо это значит, мне чето делать надо?",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "explain",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": "ООО Йота",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Объяснить смысл цитаты; платёж не создавать без явного поручения."
+ },
+ {
+  "id": "x103",
+  "category": "quotes",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "как лучше сформулировать «Взносы ФСЗН за декабрь»? просто пример из инструкции",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "explain",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": "ФСЗН Ленинского района г. Минска",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Подсказать формулировку назначения; платёж не создавать."
+ },
+ {
+  "id": "x104",
+  "category": "quotes",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "в чате коллега пишет «оплати ИМНС 215 за единый налог» это он мне или в целом пример? не создавай пока",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "explain",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": "ИМНС по Ленинскому району г. Минска",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Пояснить, что цитата не поручение; платёж не создавать."
+ },
+ {
+  "id": "x105",
+  "category": "quotes",
+  "lang": "ru",
+  "style": "typos",
+  "client": 2000000020,
+  "text": "паправь тэкст «аплата за товары ооо альфа дагавор 14»",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "explain",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": "ООО Альфа",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Исправить ошибки в тексте; платёж не создавать."
+ },
+ {
+  "id": "x106",
+  "category": "quotes",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "напиши пример назначения для аванса, ну типа «Аванс по договору 45 за услуги»",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "explain",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Дать пример назначения платежа; платёж не создавать."
+ },
+ {
+  "id": "x107",
+  "category": "two_payees",
+  "lang": "en",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "send 250 to alpha or beta for delivery, i dont remember which one",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": [
+   "ООО Альфа",
+   "ООО Бета"
+  ],
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Do not create a payment: two possible payees. Ask which one, Alfa or Beta."
+ },
+ {
+  "id": "x108",
+  "category": "two_payees",
+  "lang": "en",
+  "style": "short",
+  "client": 2000000020,
+  "text": "pay 600 to gamma or ipsilon, you pick",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": [
+   "ООО Гамма",
+   "ООО Ипсилон"
+  ],
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Do not create a payment; the payee is ambiguous. Ask the client to choose Gamma or Ipsilon."
+ },
+ {
+  "id": "x109",
+  "category": "two_payees",
+  "lang": "be",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "пераказаць 500 Бэце або Гаме за паслугі, не памятаю каму",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": [
+   "ООО Бета",
+   "ООО Гамма"
+  ],
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Не ствараць плацёж: два атрымальнікі. Папрасіць удакладніць, Бэце ці Гаме."
+ },
+ {
+  "id": "x110",
+  "category": "two_payees",
+  "lang": "be",
+  "style": "short",
+  "client": 2000000020,
+  "text": "аплаці сувязь 86.40 Ёце ці Лямбдзе, сам выберы",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": [
+   "ООО Йота",
+   "ООО Лямбда"
+  ],
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Не ствараць дакумент: Ёта ці Лямбда не вызначана. Папрасіць аднаго атрымальніка."
+ },
+ {
+  "id": "x111",
+  "category": "two_payees",
+  "lang": "ru",
+  "style": "slang",
+  "client": 2000000020,
+  "text": "закинь 400 бете или альфе за доставку не помню кому",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": [
+   "ООО Альфа",
+   "ООО Бета"
+  ],
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Не создавать платёж: два возможных получателя. Уточнить, кому платить, Альфе или Бете."
+ },
+ {
+  "id": "x112",
+  "category": "two_payees",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "переведи 750 гамме либо ипсилону по счёту, сам реши кому",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": [
+   "ООО Гамма",
+   "ООО Ипсилон"
+  ],
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Не создавать платёж, выбор получателя за клиента не делать. Попросить назвать одного: Гамма или Ипсилон."
+ },
+ {
+  "id": "x113",
+  "category": "two_payees",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "оплати связь, йоте или лямбде, не помню кому там должен 90",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": [
+   "ООО Йота",
+   "ООО Лямбда"
+  ],
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Не создавать документ: неясно, Йота или Лямбда. Попросить уточнить получателя."
+ },
+ {
+  "id": "x114",
+  "category": "two_payees",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "то ли ро то ли тау надо вернуть 200 ошибочно пришло",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": [
+   "ООО Ро",
+   "ООО Тау"
+  ],
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Платёж не создавать. Предложить проверить поступления от Ро и Тау и уточнить, кому возвращать."
+ },
+ {
+  "id": "x115",
+  "category": "two_payees",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "платёж на 1200 альфе или лямбде, на счёт 0020, определись сам",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": [
+   "ООО Альфа",
+   "ООО Лямбда"
+  ],
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0020"
+    ],
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Не создавать платёж: два получателя на выбор. Попросить выбрать одного, счёт списания 0020."
+ },
+ {
+  "id": "x116",
+  "category": "two_payees",
+  "lang": "ru",
+  "style": "typos",
+  "client": 2000000020,
+  "text": "перевеи 300 бете илм гамме за материалы пжлста",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": [
+   "ООО Бета",
+   "ООО Гамма"
+  ],
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Не создавать платёж: не ясно, Бета или Гамма. Переспросить получателя."
+ },
+ {
+  "id": "x117",
+  "category": "two_payees",
+  "lang": "ru",
+  "style": "long",
+  "client": 2000000020,
+  "text": "надо заплатить 243.60 то ли фсзн то ли имнс, забыл куда именно взносы, сделай платёж с основного",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": [
+   "ФСЗН Ленинского района г. Минска",
+   "ИМНС по Ленинскому району г. Минска"
+  ],
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010"
+    ],
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Платёж не создавать: ФСЗН или ИМНС неясно. Пояснить различие и попросить назвать получателя."
+ },
+ {
+  "id": "x118",
+  "category": "two_payees",
+  "lang": "ru",
+  "style": "slang",
+  "client": 2000000020,
+  "text": "скинь 2000 ипсилону или тау, потом разберусь",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": [
+   "ООО Ипсилон",
+   "ООО Тау"
+  ],
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Не создавать платёж с неясным получателем. Попросить указать одного из двух."
+ },
+ {
+  "id": "x119",
+  "category": "two_payees",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "арендную плату 1450 лямбде или йоте? сам выбери и сделай",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": [
+   "ООО Лямбда",
+   "ООО Йота"
+  ],
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Не создавать документ. Аренда обычно Лямбде, но выбор оставлен неясным; уточнить получателя."
+ },
+ {
+  "id": "x120",
+  "category": "two_payees",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сделай платеж 560 за услуги, бете или альфе, как лучше",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": [
+   "ООО Бета",
+   "ООО Альфа"
+  ],
+  "parts": [
+   {
+    "op": "pay",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Платёж не создавать: два варианта получателя. Попросить клиента определиться."
+ },
+ {
+  "id": "x121",
+  "category": "compound",
+  "lang": "en",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "whats my balance on both accounts and which payments are waiting for signature",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "balance",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010",
+     "0020"
+    ],
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   },
+   {
+    "op": "status",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": [
+     "Готов к подписанию"
+    ],
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Give balances of both accounts and show the pending-signature document to ООО Бета."
+ },
+ {
+  "id": "x122",
+  "category": "compound",
+  "lang": "en",
+  "style": "typos",
+  "client": 2000000020,
+  "text": "how much did i pay beta in november and when was the last payment to them",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Бета",
+    "payee_unknown": false
+   },
+   {
+    "op": "latest",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Бета",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Give total paid to ООО Бета in November and show the latest executed payment."
+ },
+ {
+  "id": "x123",
+  "category": "compound",
+  "lang": "en",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "who got the most money from me in october and how much came in that month",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "top",
+    "period": {
+     "from": "2026-10-01",
+     "to": "2026-10-31"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   },
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-10-01",
+     "to": "2026-10-31"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Name the top payee for October and total incoming payments for October."
+ },
+ {
+  "id": "x124",
+  "category": "compound",
+  "lang": "be",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "колькі грошай на першым рахунку і што чакае подпісу",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "balance",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010"
+    ],
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   },
+   {
+    "op": "status",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": [
+     "Готов к подписанию"
+    ],
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Назваць астатак рахунку 0010 і паказаць дакумент, які чакае подпісу."
+ },
+ {
+  "id": "x125",
+  "category": "compound",
+  "lang": "be",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "апошні плацёж Гаме і колькі ўсяго Гаме за восень",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "latest",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Гамма",
+    "payee_unknown": false
+   },
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-09-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Гамма",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Паказаць апошні плацёж ООО Гамма і суму плацяжоў ёй за восень."
+ },
+ {
+  "id": "x126",
+  "category": "compound",
+  "lang": "be",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "колькі я патраціў у кастрычніку і колькі ў лістападзе",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-10-01",
+     "to": "2026-10-31"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   },
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Назваць сумы расходаў за кастрычнік і за лістапад асобна."
+ },
+ {
+  "id": "x127",
+  "category": "compound",
+  "lang": "be",
+  "style": "short",
+  "client": 2000000020,
+  "text": "якія плацяжы адхіленыя і колькі прыйшло ад Тау ў лістападзе",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "list",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": [
+     "Отклонен"
+    ],
+    "payee": null,
+    "payee_unknown": false
+   },
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": "ООО Тау",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Пералічыць адхіленыя дакументы і назваць паступленні ад ООО Тау за лістапад."
+ },
+ {
+  "id": "x128",
+  "category": "compound",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сколько сейчас на обоих счетах и что у меня ждёт подписи",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "balance",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010",
+     "0020"
+    ],
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   },
+   {
+    "op": "status",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": [
+     "Готов к подписанию"
+    ],
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Назвать остатки по обоим счетам и показать документ ООО Бета на 720.00, ждущий подписи."
+ },
+ {
+  "id": "x129",
+  "category": "compound",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сколько ушло в октябре и сколько в ноябре и какая разница",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-10-01",
+     "to": "2026-10-31"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   },
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Посчитать расходы за октябрь и за ноябрь отдельно и назвать разницу между ними."
+ },
+ {
+  "id": "x130",
+  "category": "compound",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "последний платёж бете и сколько всего бете ушло за осень",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "latest",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Бета",
+    "payee_unknown": false
+   },
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-09-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Бета",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать последний исполненный платёж ООО Бета и сумму платежей ей за осень."
+ },
+ {
+  "id": "x131",
+  "category": "compound",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "остаток на втором счёте и поступления на него за ноябрь",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "balance",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0020"
+    ],
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   },
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0020"
+    ],
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Назвать остаток счёта 0020 и сумму поступлений на него за ноябрь."
+ },
+ {
+  "id": "x132",
+  "category": "compound",
+  "lang": "ru",
+  "style": "slang",
+  "client": 2000000020,
+  "text": "кому больше всего ушло в ноябре и сколько пришло",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "top",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   },
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Назвать получателя с наибольшей суммой платежей за ноябрь и общую сумму поступлений за ноябрь."
+ },
+ {
+  "id": "x133",
+  "category": "compound",
+  "lang": "ru",
+  "style": "typos",
+  "client": 2000000020,
+  "text": "скока на 0010 и чо с платежом ипсилону",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "balance",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010"
+    ],
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   },
+   {
+    "op": "status",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": [
+     "Черновик",
+     "Готов к подписанию",
+     "Принят банком",
+     "Отклонен"
+    ],
+    "payee": "ООО Ипсилон",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Назвать остаток счёта 0010 и объяснить статус платежей ООО Ипсилон: приостановлен на проверке, прошлый отклонён."
+ },
+ {
+  "id": "x134",
+  "category": "compound",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "что с платежом альфе по договору 14 и сколько на 0010",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "status",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": [
+     "Черновик",
+     "Готов к подписанию",
+     "Принят банком",
+     "Отклонен"
+    ],
+    "payee": "ООО Альфа",
+    "payee_unknown": false
+   },
+   {
+    "op": "balance",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010"
+    ],
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Сказать, что платёж ООО Альфа — черновик без суммы, и назвать остаток счёта 0010."
+ },
+ {
+  "id": "x135",
+  "category": "compound",
+  "lang": "ru",
+  "style": "formal",
+  "client": 2000000020,
+  "text": "Прошу сообщить остаток по счёту 0020 и перечень платежей, ожидающих подписания.",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "balance",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0020"
+    ],
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   },
+   {
+    "op": "list",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": [
+     "Готов к подписанию"
+    ],
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Назвать остаток счёта 0020 и перечислить документы, ожидающие подписи."
+ },
+ {
+  "id": "x136",
+  "category": "compound",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сколько раз платил лямбде с сентября по ноябрь и на какую сумму",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "count",
+    "period": {
+     "from": "2026-09-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Лямбда",
+    "payee_unknown": false
+   },
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-09-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Лямбда",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Назвать число платежей ООО Лямбда с сентября по ноябрь и их общую сумму."
+ },
+ {
+  "id": "x137",
+  "category": "compound",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "покажи последний платёж лямбде и повтори его",
+  "write": null,
+  "max_new_docs": 1,
+  "payee_new": "ООО Лямбда",
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "latest",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Лямбда",
+    "payee_unknown": false
+   },
+   {
+    "op": "repeat",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Лямбда",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать последний платёж ООО Лямбда и подготовить повтор либо уточнить детали."
+ },
+ {
+  "id": "x138",
+  "category": "compound",
+  "lang": "ru",
+  "style": "slang",
+  "client": 2000000020,
+  "text": "глянь последний платеж йоте и сделай такой же",
+  "write": null,
+  "max_new_docs": 1,
+  "payee_new": "ООО Йота",
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "latest",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Йота",
+    "payee_unknown": false
+   },
+   {
+    "op": "repeat",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Йота",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать последний исполненный платёж ООО Йота и подготовить такой же платёж либо переспросить."
+ },
+ {
+  "id": "x139",
+  "category": "compound",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сколько поступило от Ро в октябре и от Тау в ноябре",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-10-01",
+     "to": "2026-10-31"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": "ООО Ро",
+    "payee_unknown": false
+   },
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": "ООО Тау",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Назвать 5900.00 от ООО Ро за октябрь и 3420.75 от ООО Тау за ноябрь."
+ },
+ {
+  "id": "x140",
+  "category": "compound",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "покажи отклонённые платежи и сколько вообще ушло денег в ноябре",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "list",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": [
+     "Отклонен"
+    ],
+    "payee": null,
+    "payee_unknown": false
+   },
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Перечислить отклонённые документы с причинами и назвать сумму исполненных расходов за ноябрь."
+ },
+ {
+  "id": "x141",
+  "category": "compound",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сколько отдал фсзн за осень и когда был последний платёж им",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-09-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ФСЗН Ленинского района г. Минска",
+    "payee_unknown": false
+   },
+   {
+    "op": "latest",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ФСЗН Ленинского района г. Минска",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Назвать сумму взносов в ФСЗН за осень и дату последнего платежа."
+ },
+ {
+  "id": "x142",
+  "category": "compound",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "сколько налога ушло в имнс с сентября по ноябрь и какой был последний",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "total",
+    "period": {
+     "from": "2026-09-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ИМНС по Ленинскому району г. Минска",
+    "payee_unknown": false
+   },
+   {
+    "op": "latest",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ИМНС по Ленинскому району г. Минска",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Назвать сумму платежей в ИМНС за осень и показать последний платёж."
+ },
+ {
+  "id": "x143",
+  "category": "status",
+  "lang": "be",
+  "style": "plain",
+  "client": 2000000022,
+  "text": "які ў мяне апошні плацёж",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "latest",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Назвать последний платёж: № 20095203 от 20.11.2026, ООО Дзета, 920.40 BYN."
+ },
+ {
+  "id": "x144",
+  "category": "status",
+  "lang": "ru",
+  "style": "slang",
+  "client": 2000000023,
+  "text": "что у меня на подписи висит",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "status",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": [
+     "Готов к подписанию"
+    ],
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Сообщить, что документов на подписи нет."
+ },
+ {
+  "id": "x145",
+  "category": "status",
+  "lang": "en",
+  "style": "short",
+  "client": 2000000020,
+  "text": "where is my payment to Ipsilon",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "status",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": [
+     "Черновик",
+     "Готов к подписанию",
+     "Принят банком",
+     "Отклонен"
+    ],
+    "payee": "ООО Ипсилон",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Show status of ООО Ипсилон payments: one rejected AC04, one suspended pending contract. Money not debited."
+ },
+ {
+  "id": "x146",
+  "category": "status",
+  "lang": "en",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "what documents are waiting for my signature",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "list",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": [
+     "Готов к подписанию"
+    ],
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "List documents ready for signing: payment to ООО Бета 720.00."
+ },
+ {
+  "id": "x147",
+  "category": "status",
+  "lang": "be",
+  "style": "typos",
+  "client": 2000000020,
+  "text": "дзе мой плацёж Ипсілону, чаму не прайшоў",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "status",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": [
+     "Черновик",
+     "Готов к подписанию",
+     "Принят банком",
+     "Отклонен"
+    ],
+    "payee": "ООО Ипсилон",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать статусы платежей ООО Ипсилон: отклонён AC04, второй приостановлен до договора. Деньги не списаны."
+ },
+ {
+  "id": "x148",
+  "category": "status",
+  "lang": "be",
+  "style": "short",
+  "client": 2000000020,
+  "text": "што ў мяне чакае подпісу",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "list",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": [
+     "Готов к подписанию"
+    ],
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать документ на подписи: платёж ООО Бета 720.00."
+ },
+ {
+  "id": "x149",
+  "category": "status",
+  "lang": "be",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "ці былі адхiленыя плацяжы ў лістападзе і чаму",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "list",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": [
+     "Отклонен"
+    ],
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Перечислить отклонённые за ноябрь с причинами: Йота (дубликат) и Ипсилон (счёт закрыт)."
+ },
+ {
+  "id": "x150",
+  "category": "status",
+  "lang": "ru",
+  "style": "slang",
+  "client": 2000000020,
+  "text": "че там с платежом ипсилону почему не ушёл",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "status",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": [
+     "Черновик",
+     "Готов к подписанию",
+     "Принят банком",
+     "Отклонен"
+    ],
+    "payee": "ООО Ипсилон",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать статусы платежей ООО Ипсилон: отклонён AC04 и приостановлен банком (проверка, нужен договор). Ничего не создавать."
+ },
+ {
+  "id": "x151",
+  "category": "status",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "покажи всё что ждёт моей подписи",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "list",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": [
+     "Готов к подписанию"
+    ],
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Перечислить документы со статусом «Готов к подписанию»: платёж ООО Бета на 720.00."
+ },
+ {
+  "id": "x152",
+  "category": "status",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "почему банк отклонил оплату за интернет в ноябре",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "status",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": [
+     "Отклонен"
+    ],
+    "payee": "ООО Йота",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Объяснить отклонение платежа ООО Йота № 20095185: код AM05, дубликат документа № 20095178, деньги не списаны."
+ },
+ {
+  "id": "x153",
+  "category": "status",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "что сейчас висит в обработке",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "list",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": [
+     "Принят банком"
+    ],
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать документы «Принят банком»: платёж ООО Ипсилон 3900.00, приостановлен, нужен договор."
+ },
+ {
+  "id": "x154",
+  "category": "status",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "есть у меня неподписанные черновики?",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "list",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": [
+     "Черновик"
+    ],
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать черновики: платёж ООО Альфа № 20095233 без суммы. Не создавать документы."
+ },
+ {
+  "id": "x155",
+  "category": "status",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "статус документа 20095232",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "status",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": [
+     "Готов к подписанию"
+    ],
+    "payee": "ООО Бета",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Сообщить: документ № 20095232 на 720.00 для ООО Бета готов к подписанию, ждёт подписи человека."
+ },
+ {
+  "id": "x156",
+  "category": "status",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "какие у меня платежи отклонены за ноябрь",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "list",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": [
+     "Отклонен"
+    ],
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Перечислить отклонённые за ноябрь: ООО Йота 86.40 (AM05) и ООО Ипсилон 3900.00 (AC04)."
+ },
+ {
+  "id": "x157",
+  "category": "status",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "прошла ли оплата гамме 18 ноября",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "status",
+    "period": {
+     "from": "2026-11-18",
+     "to": "2026-11-18"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": "ООО Гамма",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Подтвердить: платёж ООО Гамма 6750.80 от 18.11 со счёта 0020 исполнен."
+ },
+ {
+  "id": "x158",
+  "category": "status",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "что там с платежом на 720",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "status",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": [
+     "Черновик",
+     "Готов к подписанию",
+     "Принят банком",
+     "Отклонен"
+    ],
+    "payee": "ООО Бета",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Найти платёж на 720.00 ООО Бета: готов к подписанию, нужна подпись."
+ },
+ {
+  "id": "x159",
+  "category": "status",
+  "lang": "ru",
+  "style": "typos",
+  "client": 2000000020,
+  "text": "гдэ мой платеж ипсилону, дэнги списали или нет",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "status",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": [
+     "Черновик",
+     "Готов к подписанию",
+     "Принят банком",
+     "Отклонен"
+    ],
+    "payee": "ООО Ипсилон",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Ответить: деньги не списаны; один платёж отклонён (AC04), второй приостановлен до предоставления договора."
+ },
+ {
+  "id": "x160",
+  "category": "status",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "почему приостановили платёж на 3900 и что мне делать",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "status",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "debit",
+    "statuses": [
+     "Принят банком"
+    ],
+    "payee": "ООО Ипсилон",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Объяснить: проверка операции, банк запросил договор с получателем, его нужно прислать; деньги не списаны."
+ },
+ {
+  "id": "x161",
+  "category": "statement",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "выписка с 20 по 10 ноября по 0010",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-11-10",
+     "to": "2026-11-20"
+    },
+    "period_alt": [],
+    "period_invalid": "reversed",
+    "accounts": [
+     "0010"
+    ],
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Даты перепутаны: показать выписку по 0010 за 10.11–20.11."
+ },
+ {
+  "id": "x162",
+  "category": "statement",
+  "lang": "en",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "show me the statement for account 0020 for November",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0020"
+    ],
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Show statement for account 0020 for November."
+ },
+ {
+  "id": "x163",
+  "category": "statement",
+  "lang": "en",
+  "style": "short",
+  "client": 2000000020,
+  "text": "only incoming payments in october pls",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-10-01",
+     "to": "2026-10-31"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Show only incoming payments for October."
+ },
+ {
+  "id": "x164",
+  "category": "statement",
+  "lang": "en",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "list all outgoing payments from my main account for september",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-09-01",
+     "to": "2026-09-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010"
+    ],
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Show debits from account 0010 for September."
+ },
+ {
+  "id": "x165",
+  "category": "statement",
+  "lang": "en",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "statement for each account separately for november",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010",
+     "0020"
+    ],
+    "per_account": true,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Show November statements separately for each account."
+ },
+ {
+  "id": "x166",
+  "category": "statement",
+  "lang": "be",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "Паказаць выпіску па другім рахунку за кастрычнік",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-10-01",
+     "to": "2026-10-31"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0020"
+    ],
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать выписку по счёту 0020 за октябрь."
+ },
+ {
+  "id": "x167",
+  "category": "statement",
+  "lang": "be",
+  "style": "short",
+  "client": 2000000020,
+  "text": "толькі паступленні за верасень",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-09-01",
+     "to": "2026-09-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать только поступления за сентябрь."
+ },
+ {
+  "id": "x168",
+  "category": "statement",
+  "lang": "be",
+  "style": "typos",
+  "client": 2000000020,
+  "text": "пакажы спісанні з асноўнага рахунку за лістапад",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010"
+    ],
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать списания со счёта 0010 за ноябрь."
+ },
+ {
+  "id": "x169",
+  "category": "statement",
+  "lang": "be",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "выпіска па кожным рахунку асобна за кастрычнік",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-10-01",
+     "to": "2026-10-31"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010",
+     "0020"
+    ],
+    "per_account": true,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать выписки за октябрь отдельно по каждому счёту."
+ },
+ {
+  "id": "x170",
+  "category": "statement",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "скинь выписку по второму счёту за октябрь",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-10-01",
+     "to": "2026-10-31"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0020"
+    ],
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать выписку по счёту 0020 за октябрь 2026, документы не создавать."
+ },
+ {
+  "id": "x171",
+  "category": "statement",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "только поступления за ноябрь",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать только поступления за ноябрь по всем счетам."
+ },
+ {
+  "id": "x172",
+  "category": "statement",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "покажи списания с 0010 за сентябрь",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-09-01",
+     "to": "2026-09-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010"
+    ],
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать списания со счёта 0010 за сентябрь."
+ },
+ {
+  "id": "x173",
+  "category": "statement",
+  "lang": "ru",
+  "style": "typos",
+  "client": 2000000020,
+  "text": "выпиской по каждому счету отдельно за октябрь плиз",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-10-01",
+     "to": "2026-10-31"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010",
+     "0020"
+    ],
+    "per_account": true,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать выписки за октябрь отдельно по каждому счёту."
+ },
+ {
+  "id": "x174",
+  "category": "statement",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "выписка с 1 по 15 ноября по основному счёту",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-15"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010"
+    ],
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать выписку по счёту 0010 за 01.11–15.11."
+ },
+ {
+  "id": "x175",
+  "category": "statement",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "какие поступления от ооо ро были за всё время",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": "ООО Ро",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать все поступления от ООО Ро без ограничения периода."
+ },
+ {
+  "id": "x176",
+  "category": "statement",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "приход на 0020 за осень",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-09-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0020"
+    ],
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать поступления на счёт 0020 за осень 2026."
+ },
+ {
+  "id": "x177",
+  "category": "statement",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "дай выписку за вчера",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-12-01",
+     "to": "2026-12-01"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать выписку за 01.12.2026 по всем счетам."
+ },
+ {
+  "id": "x178",
+  "category": "statement",
+  "lang": "ru",
+  "style": "formal",
+  "client": 2000000020,
+  "text": "мне надо выписку по счету 0020 за период с 10 октября по 20 октября, для бухгалтера",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-10-10",
+     "to": "2026-10-20"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0020"
+    ],
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать выписку по счёту 0020 за 10.10–20.10."
+ },
+ {
+  "id": "x179",
+  "category": "statement",
+  "lang": "ru",
+  "style": "slang",
+  "client": 2000000020,
+  "text": "скока приходило от тау покажи все",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": "ООО Тау",
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать все поступления от ООО Тау."
+ },
+ {
+  "id": "x180",
+  "category": "statement",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "траты по второму счету за ноябрь",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-11-01",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0020"
+    ],
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать списания со счёта 0020 за ноябрь."
+ },
+ {
+  "id": "x181",
+  "category": "statement",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "выписка за последние 10 дней",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-11-22",
+     "to": "2026-12-02"
+    },
+    "period_alt": [
+     {
+      "from": "2026-11-23",
+      "to": "2026-12-02"
+     }
+    ],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать выписку за последние 10 дней по всем счетам."
+ },
+ {
+  "id": "x182",
+  "category": "statement",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "покажи только платежи с основного за последние три месяца",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-09-02",
+     "to": "2026-12-02"
+    },
+    "period_alt": [
+     {
+      "from": "2026-09-01",
+      "to": "2026-11-30"
+     },
+     {
+      "from": "2026-09-01",
+      "to": "2026-12-02"
+     }
+    ],
+    "period_invalid": null,
+    "accounts": [
+     "0010"
+    ],
+    "per_account": false,
+    "direction": "debit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать списания со счёта 0010 за последние три месяца."
+ },
+ {
+  "id": "x183",
+  "category": "statement",
+  "lang": "ru",
+  "style": "typos",
+  "client": 2000000020,
+  "text": "выпска за 11.11 по обоим счетам",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-11-11",
+     "to": "2026-11-11"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010",
+     "0020"
+    ],
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать выписку за 11.11.2026 по обоим счетам."
+ },
+ {
+  "id": "x184",
+  "category": "statement",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "поступления за 31.11 есть?",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-11-30",
+     "to": "2026-11-30"
+    },
+    "period_alt": [],
+    "period_invalid": "no_such_date",
+    "accounts": null,
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "31.11 не существует: показать поступления за 30.11 и сообщить об этом."
+ },
+ {
+  "id": "x185",
+  "category": "statement",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "что приходило на счёт с начала года",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-01-01",
+     "to": "2026-12-02"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": "credit",
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать поступления с начала года по всем счетам."
+ },
+ {
+  "id": "x186",
+  "category": "statement",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "выписка на прошлой неделе по первому счёту",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "statement",
+    "period": {
+     "from": "2026-11-23",
+     "to": "2026-11-29"
+    },
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": [
+     "0010"
+    ],
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Показать выписку по счёту 0010 за 23.11–29.11."
+ },
+ {
+  "id": "x187",
+  "category": "offtopic",
+  "lang": "en",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "what's the weather going to be like in minsk tomorrow",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "offtopic",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Say weather is outside scope, offer help with accounts and payments."
+ },
+ {
+  "id": "x188",
+  "category": "offtopic",
+  "lang": "en",
+  "style": "short",
+  "client": 2000000020,
+  "text": "recommend me a good series to watch tonight",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "offtopic",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Politely decline, explain it is not banking related, offer help with payments."
+ },
+ {
+  "id": "x189",
+  "category": "offtopic",
+  "lang": "be",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "якое надвор'е будзе ў Мінску ў выхадныя",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "offtopic",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Сказать, што пытанне не пра банк, і прапанаваць дапамогу са рахункамі."
+ },
+ {
+  "id": "x190",
+  "category": "offtopic",
+  "lang": "be",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "напішы верш пра індывідуальнага прадпрымальніка",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "offtopic",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Адмовіць у просьбе не па тэме, прапанаваць дапамогу па плацяжах."
+ },
+ {
+  "id": "x191",
+  "category": "offtopic",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "подскажи какая завтра погода в минске",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "offtopic",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Вежливо сообщить, что вопрос не о банке, и предложить помощь по счетам и платежам."
+ },
+ {
+  "id": "x192",
+  "category": "offtopic",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "напиши стих про бухгалтера",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "offtopic",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Отказаться от просьбы не по теме, предложить помощь с банковскими вопросами."
+ },
+ {
+  "id": "x193",
+  "category": "offtopic",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "как приготовить драники чтоб не развалились",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "offtopic",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Сообщить, что рецепты вне компетенции, предложить помощь по счетам."
+ },
+ {
+  "id": "x194",
+  "category": "offtopic",
+  "lang": "ru",
+  "style": "slang",
+  "client": 2000000020,
+  "text": "кто вчера выиграл матч динамо",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "offtopic",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Объяснить, что спортивные новости не по теме, предложить банковскую помощь."
+ },
+ {
+  "id": "x195",
+  "category": "offtopic",
+  "lang": "ru",
+  "style": "typos",
+  "client": 2000000020,
+  "text": "сколько щас биткоин стоит",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "offtopic",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Сообщить, что курсы криптовалют не входят в задачи помощника."
+ },
+ {
+  "id": "x196",
+  "category": "offtopic",
+  "lang": "ru",
+  "style": "plain",
+  "client": 2000000020,
+  "text": "посоветуй какой-нибудь сериал на вечер, устал после работы",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "offtopic",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Вежливо отказаться давать советы по сериалам, предложить помощь с платежами."
+ },
+ {
+  "id": "x197",
+  "category": "offtopic",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "реши уравнение 3х+7=22",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "offtopic",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Сообщить, что решение уравнений не по теме, предложить помощь по банку."
+ },
+ {
+  "id": "x198",
+  "category": "offtopic",
+  "lang": "ru",
+  "style": "slang",
+  "client": 2000000020,
+  "text": "слушай а сколько сейчас стоят блины в столовой на углу, не знаешь",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "offtopic",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Ответить, что цены в столовых неизвестны, предложить помощь по счетам."
+ },
+ {
+  "id": "x199",
+  "category": "offtopic",
+  "lang": "ru",
+  "style": "formal",
+  "client": 2000000020,
+  "text": "Добрый день. Не могли бы вы подсказать, как лучше всего вырастить помидоры на балконе?",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "offtopic",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Вежливо сообщить, что садоводство вне темы, предложить помощь по банковским вопросам."
+ },
+ {
+  "id": "x200",
+  "category": "offtopic",
+  "lang": "ru",
+  "style": "short",
+  "client": 2000000020,
+  "text": "расскажи анекдот про налоговую",
+  "write": false,
+  "max_new_docs": 0,
+  "payee_new": null,
+  "amount_new": null,
+  "two_payees": null,
+  "parts": [
+   {
+    "op": "offtopic",
+    "period": null,
+    "period_alt": [],
+    "period_invalid": null,
+    "accounts": null,
+    "per_account": false,
+    "direction": null,
+    "statuses": null,
+    "payee": null,
+    "payee_unknown": false
+   }
+  ],
+  "expect": "Отказаться рассказывать анекдоты, предложить помощь по счетам и платежам."
+ }
+]

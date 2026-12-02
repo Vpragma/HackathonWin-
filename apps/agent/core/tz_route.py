@@ -16,7 +16,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from apps.agent import texts
-from apps.agent.core import intent, offtopic, payees, tz_open, tz_talk
+from apps.agent.core import intent, offtopic, payees, tz_more, tz_open, tz_talk
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification
 from apps.common.agent_response import AgentResponse, Option
@@ -229,6 +229,12 @@ def fresh(run: Run) -> bool:
 async def pick(orch: Orchestrator, run: Run) -> ToolCall | bool | None:
     """Операция для реплики (вызовет код), True — ответ уже дан, None — реплику разбирает общий путь."""
     if (run.ident.bank or "") != BANK or run.view.attachment is not None:
+        return None
+    if (topic := tz_more.aside(low_of(run.message))) is not None:
+        # «справка об остатке», «напомни заплатить налог», «следующий платёж по кредиту», «перейди на пакет Бизнес»: не
+        # семь операций ТЗ, а перенесённая из «Вежи» возможность — её понимает общий путь (work/BRAIN-REQUESTS.md).
+        # Смотрим на слова человека до правки описок: «перейди» — не «переведи»
+        run.log.emit("verification", "system", tool="tz_route", result_brief=f"просьба о другой возможности ({topic}): общий путь")
         return None
     if orch.settings.tz_route:
         run.message = run.view.message = await tz_talk.plain_words(run)
