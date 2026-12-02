@@ -1,6 +1,7 @@
 // «Как защищены данные» (запись человека 02.12 07:30, блок 2): путь данных простыми словами — что уходит в ИИ и как
 // это выглядит после обезличивания, чего не уходит никогда, где хранится и чем зашифровано, кто видит, сроки хранения.
 // Тот же экран — слайд и ответ жюри. Пример «до / после» — настоящий вывод обезличивания (apps/agent/privacy/labeler.py).
+import { useLocation } from "react-router";
 import { Icon, Page } from "./ui";
 
 const BEFORE = "Заплати Бета Трейд 1250 рублей за аренду склада на счёт BY02 BPSB 3012 1962 7501 3933 0010, директор Иванов Пётр Сергеевич, +375 29 123-45-67";
@@ -32,7 +33,7 @@ const STORE: [string, string][] = [
 
 export function Privacy() {
   return (
-    <Page title="Как защищены данные" back="/tz/info">
+    <Page title="Как защищены данные" back={(useLocation().state as { back?: string } | null)?.back ?? "/tz/info"}>
       <section className="tz-card tz-safe__lead">
         <span className="tz-safe__badge" aria-hidden="true">
           <Icon name="shield" size={28} />

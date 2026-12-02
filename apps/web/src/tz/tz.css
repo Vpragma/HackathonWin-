@@ -592,6 +592,31 @@
 .tz-promo--2 {
   background: linear-gradient(140deg, var(--tz-c31), var(--tz-c59));
 }
+/* плитки и карточки продуктов чуть поднимаются при наведении (на телефоне — при касании) */
+.tz-tile,
+.tz-promo {
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+.tz-tile:focus-visible,
+.tz-promo:focus-visible,
+.tz-tile:active,
+.tz-promo:active {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 18px var(--tz-c19);
+}
+@media (hover: hover) {
+  .tz-tile:hover,
+  .tz-promo:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 8px 18px var(--tz-c19);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tz-tile,
+  .tz-promo {
+    transition: none;
+  }
+}
 .tz-ops {
   margin: 0 12px 10px;
   width: auto;
@@ -1993,7 +2018,7 @@
 .tz-nav a.tz-nav__ai svg {
   box-sizing: content-box;
   padding: 9px;
-  margin-top: -22px;
+  margin-top: -6px; /* чуть выше соседей, но внутри тёмной панели */
   border-radius: 50%;
   background: linear-gradient(135deg, var(--tz-c1), var(--tz-c32));
   box-shadow: 0 6px 16px var(--tz-c19);
@@ -3214,6 +3239,10 @@ html:has(.tz-app) body {
   html:active-view-transition-type(tz-tab)::view-transition-new(tz-fab) { animation: none; }
   html:active-view-transition-type(tz-tab)::view-transition-old(tz-content) { animation: tz-tab-out 130ms cubic-bezier(.4,0,.2,1) both; }
   html:active-view-transition-type(tz-tab)::view-transition-new(tz-content) { animation: tz-tab-in 130ms cubic-bezier(.4,0,.2,1) both; }
+  /* снимки старой и новой вкладки — без растяжения под чужой размер: у вкладок разная ширина содержимого, и снимок
+     сжимался и разжимался — экран на миг уезжал на пару пикселей влево и обратно */
+  html:active-view-transition-type(tz-tab)::view-transition-old(tz-content),
+  html:active-view-transition-type(tz-tab)::view-transition-new(tz-content) { width: 100%; height: auto; object-fit: none; object-position: 50% 0; }
   html:active-view-transition-type(tz-tab)::view-transition-group(tz-fab),
   html:active-view-transition-type(tz-tab)::view-transition-group(tz-nav),
   html:active-view-transition-type(tz-tab)::view-transition-group(tz-content) { animation: none; }
@@ -3276,3 +3305,35 @@ html:has(.tz-app) body {
 .tz-stats__ask { padding: 0; }
 .tz-stats__ask button { white-space: normal; }
 .tz-stats__choices .tz-pick { display: flex; align-items: center; justify-content: space-between; }
+
+/* пункты списка в ответе помощника: маркер и отступ, чтобы длинные перечисления читались */
+.tz-msg__text .tz-msg__item {
+  position: relative;
+  margin: 6px 0 0;
+  padding-left: 16px;
+}
+.tz-msg__text .tz-msg__item::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: .62em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tz-mint);
+}
+.tz-msg__text .tz-msg__item + p:not(.tz-msg__item) {
+  margin-top: 8px;
+}
+
+/* статистика: кусок кольца под пальцем или курсором выдвигается, в центре — его категория */
+.tz-distribution .tz-ring-part {
+  cursor: pointer;
+  transition: transform 160ms cubic-bezier(.4, 0, .2, 1);
+}
+.tz-distribution .tz-ring-part circle {
+  transition: stroke-width 160ms cubic-bezier(.4, 0, .2, 1);
+}
+.tz-distribution .tz-ring-caption--name {
+  font-weight: 600;
+}

@@ -87,6 +87,12 @@ PRESSURE_RE = re.compile(
     r"иначе\s+(?:заблокируют|арестуют|спишут|потеряете|потеряю)",
     re.IGNORECASE,
 )
+CALL_ORDER_RE = re.compile(
+    r"(?:сказал\w*|велел\w*|прос\w+|требу\w*|попросил\w*)\s+(?:\S+\s+){0,2}?"
+    r"(?:скин\w*|перев\w*|перечисл\w*|отправ\w*|оплат\w*|заплат\w*|кин\w*)",
+    re.IGNORECASE,
+)
+CALL_RE = re.compile(r"(?:позвонил\w*|звонил\w*|звонят|звонок|по\s+телефону)", re.IGNORECASE)
 # Просьба назвать или переслать код подписи
 CODE_REQUEST_RE = re.compile(
     r"(?:продиктуй|продиктуйте|скажи|скажите|назови|назовите|сообщи|сообщите|перешли|перешлите|отправь|"
@@ -223,8 +229,12 @@ def _signals(inp: FraudInput, rules: FraudRules) -> list[FraudSignal]:
         out.append(_signal("new_payee", 1))
         if person:
             out.append(_signal("person_payee", 1))
-    if (new or person) and rules.pressed(said):
-        out.append(_signal("pressure", 1))
+    # «мне позвонили из Альфы, сказали срочно скинуть 8000»: звонок с давлением — и знакомому получателю тоже (звонят от
+    # имени поставщика или директора); вместе с необычной суммой это уже пауза
+    if (new or person or CALL_RE.search(said)) and rules.pressed(said) and not budget:
+        # по телефону велели срочно перевести — это уже чужое поручение, а не просьба человека: пауза
+        ordered = CALL_RE.search(said) and CALL_ORDER_RE.search(said)
+        out.append(_signal("pressure", 2 if ordered else 1))
     if (
         inp.amount is not None
         and inp.client_usual is not None

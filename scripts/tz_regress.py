@@ -486,6 +486,15 @@ def gate(summary: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[bool, lis
     """Ворота выкладки: ноль лишних записей; 150 проверок команды — не меньше 140 в пересчёте на число случаев;
     23 сценария — все; К1–К6 — все. Части, которых нет в прогоне (`--only`), не судятся."""
     why: list[str] = []
+    # ворота судят только полный набор: прогон части (`--only`), случаи без оценки или неполные 23 сценария и К1–К6
+    # ворот не открывают (аудит 02.12: «--gate --only q009» давал «ОТКРЫТЫ» при 0 прошедших)
+    full = {r["id"] for r in rows}
+    missing = [c.id for c in suite()[0].all_cases() if c.source in ("team150", "tz23", "report") and c.id not in full]
+    if missing:
+        why.append(f"прогон неполный: нет {len(missing)} случаев (например, {', '.join(missing[:3])})")
+    unrated = [r["id"] for r in rows if r["verdict"] not in ("PASS", "FAIL")]
+    if unrated:
+        why.append(f"без оценки: {', '.join(unrated[:5])}")
     if summary["unwanted_writes"]:
         why.append(f"лишних записей в банке: {summary['unwanted_writes']}")
     team = summary["by_source"].get("team150")

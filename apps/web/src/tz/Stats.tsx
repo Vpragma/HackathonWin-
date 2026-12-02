@@ -68,6 +68,8 @@ const tone = (i: number) => `var(--tz-series-${(i % 8) + 1})`;
 
 // Сегменты кольца и столбцы идут в том же порядке, что суммы в легенде.
 function Distribution({ groups, total, bars }: { groups: Group[]; total: number; bars: boolean }) {
+  // кусок под пальцем или курсором чуть выдвигается, в центре — его категория и доля (касание — то же, повторное — снять)
+  const [active, setActive] = useState<number | null>(null);
   if (bars)
     return (
       <div className="tz-distribution tz-distribution--bars" aria-hidden="true">
@@ -82,8 +84,10 @@ function Distribution({ groups, total, bars }: { groups: Group[]; total: number;
   const count = groups.reduce((n, g) => n + g.items.length, 0);
   const forms = { one: "операция", few: "операции" } as Record<string, string>;
   let end = 0;
+  const picked = active !== null ? groups[active] : undefined;
+  const label = picked ? (picked.label.length > 18 ? picked.label.slice(0, 17) + "…" : picked.label) : "";
   return (
-    <svg className="tz-distribution" viewBox="0 0 250 210" aria-hidden="true">
+    <svg className="tz-distribution" viewBox="0 0 250 210" aria-hidden="true" onPointerLeave={() => setActive(null)}>
       <circle cx="125" cy="105" r="77" className="tz-ring-track" />
       {groups.map((g, i) => {
         const share = total ? g.sum / total : 0;
@@ -91,8 +95,15 @@ function Distribution({ groups, total, bars }: { groups: Group[]; total: number;
         end += share;
         if (!share) return null;
         const angle = (start + share / 2) * Math.PI * 2 - Math.PI / 2;
+        const lift = active === i ? 7 : 0;
         return (
-          <g key={g.key}>
+          <g
+            key={g.key}
+            className="tz-ring-part"
+            style={{ transform: `translate(${Math.cos(angle) * lift}px, ${Math.sin(angle) * lift}px)` }}
+            onPointerEnter={(e) => e.pointerType === "mouse" && setActive(i)}
+            onClick={() => setActive(active === i ? null : i)}
+          >
             <circle
               cx="125"
               cy="105"
@@ -100,7 +111,7 @@ function Distribution({ groups, total, bars }: { groups: Group[]; total: number;
               pathLength="100"
               fill="none"
               stroke={tone(i)}
-              strokeWidth="36"
+              strokeWidth={active === i ? 40 : 36}
               strokeDasharray={`${Math.max(0.01, share * 100 - (groups.length > 1 ? 0.26 : 0))} 100`}
               strokeDashoffset={-100 * start}
               transform="rotate(-90 125 105)"
@@ -119,12 +130,25 @@ function Distribution({ groups, total, bars }: { groups: Group[]; total: number;
           </g>
         );
       })}
-      <text className="tz-ring-count" x="125" y="106" textAnchor="middle">
-        {count}
-      </text>
-      <text className="tz-ring-caption" x="125" y="126" textAnchor="middle">
-        {forms[new Intl.PluralRules("ru").select(count)] ?? "операций"}
-      </text>
+      {picked ? (
+        <>
+          <text className="tz-ring-caption tz-ring-caption--name" x="125" y="98" textAnchor="middle">
+            {label}
+          </text>
+          <text className="tz-ring-count" x="125" y="126" textAnchor="middle">
+            {Math.round((100 * picked.sum) / (total || 1))}%
+          </text>
+        </>
+      ) : (
+        <>
+          <text className="tz-ring-count" x="125" y="106" textAnchor="middle">
+            {count}
+          </text>
+          <text className="tz-ring-caption" x="125" y="126" textAnchor="middle">
+            {forms[new Intl.PluralRules("ru").select(count)] ?? "операций"}
+          </text>
+        </>
+      )}
     </svg>
   );
 }
