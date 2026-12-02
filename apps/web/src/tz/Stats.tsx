@@ -85,7 +85,8 @@ function Distribution({ groups, total, bars }: { groups: Group[]; total: number;
   const forms = { one: "операция", few: "операции" } as Record<string, string>;
   let end = 0;
   const picked = active !== null ? groups[active] : undefined;
-  const label = picked ? (picked.label.length > 18 ? picked.label.slice(0, 17) + "…" : picked.label) : "";
+  // название — в две строки по словам, чтобы уместилось внутри кольца
+  const label = picked ? twoLines(picked.label, 14) : [];
   return (
     <svg className="tz-distribution" viewBox="0 0 250 210" aria-hidden="true" onPointerLeave={() => setActive(null)}>
       <circle cx="125" cy="105" r="77" className="tz-ring-track" />
@@ -132,10 +133,12 @@ function Distribution({ groups, total, bars }: { groups: Group[]; total: number;
       })}
       {picked ? (
         <>
-          <text className="tz-ring-caption tz-ring-caption--name" x="125" y="98" textAnchor="middle">
-            {label}
-          </text>
-          <text className="tz-ring-count" x="125" y="126" textAnchor="middle">
+          {label.map((line, n) => (
+            <text key={n} className="tz-ring-caption tz-ring-caption--name" x="125" y={label.length > 1 ? 84 + n * 15 : 94} textAnchor="middle">
+              {line}
+            </text>
+          ))}
+          <text className="tz-ring-count" x="125" y={label.length > 1 ? 130 : 124} textAnchor="middle">
             {Math.round((100 * picked.sum) / (total || 1))}%
           </text>
         </>
@@ -543,4 +546,21 @@ export function Stats() {
       </div>
     </Page>
   );
+}
+
+/** Подпись в две строки по словам: не длиннее `max` знаков в строке; не влезло — многоточие во второй строке. */
+function twoLines(text: string, max: number): string[] {
+  const words = text.split(/\s+/u);
+  const lines: string[] = [""];
+  for (const w of words) {
+    const cur = lines[lines.length - 1];
+    if (!cur) lines[lines.length - 1] = w;
+    else if ((cur + " " + w).length <= max) lines[lines.length - 1] = cur + " " + w;
+    else if (lines.length < 2) lines.push(w);
+    else {
+      lines[1] = (lines[1] + " " + w).slice(0, max - 1) + "…";
+      break;
+    }
+  }
+  return lines.map((l) => (l.length > max ? l.slice(0, max - 1) + "…" : l));
 }
