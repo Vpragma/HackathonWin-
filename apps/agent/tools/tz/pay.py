@@ -20,7 +20,9 @@ from typing import Any
 
 from pydantic import Field
 
-from apps.agent.tools.context import OpContext, OpResult
+from apps.agent import texts
+from apps.agent.explain.errors import explain_bank_error
+from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.ops.payment import CreatePaymentDraftInput, create_payment_draft
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.tz.common import (
@@ -67,7 +69,33 @@ SERVICE_RES = [
     re.compile(r"[,;.]?\s*" + _W + r"(?:втор\w+|лишн\w+)\s+(?:документ\w*|плат[её]ж\w*|черновик\w*)\s+не\s+нуж\w*.*$", re.I),
     re.compile(r"[,;.]?\s*" + _W + r"(?:остальное|прочее)\s+(?:как\s+сказал\w*|не\s+меняй\w*|оставь\w*).*$", re.I),
     re.compile(r"[,;.]?\s*" + _W + r"(?:этого|этот|в\s+этом)\s+черновик\w*.*$", re.I),
+    # «Получатель либо Альфа, либо Бета, ещё не решил»: выбор получателя — не назначение
+    re.compile(r"[,;.]?\s*" + _W + r"получател\w*\s+(?:\S+\s+)?(?:либо|или|то\s+ли)(?![а-яё]).*$", re.I),
+    re.compile(r"[,;.]?\s*" + _W + r"(?:(?:я\s+)?(?:ещ[её]|пока)\s+не\s+(?:решил\w*|определил\w*|выбрал\w*|знаю|уверен\w*)|не\s+помню).*$", re.I),
+    # «…, на какой из её счетов — не помню»: вопрос о счёте получателя — не назначение
+    re.compile(r"[,;.]\s*(?:на\s+)?(?:как\w+|куда|кому)\s+(?:\S+\s+){0,3}?(?:сч[её]т\w*|получател\w*|реквизит\w*).*$", re.I),
+    # «— это предыдущая задача из заметок»: пояснение к цитате, а не назначение
+    re.compile(r"[»\"]?\s*[—–-]\s*это\s+(?:\S+\s+)?(?:предыдущ|стар|прошл|задач|пример|из\s+заметок)\w*.*$", re.I),
+    # «со счёта 0010», «с первого счёта», «с основного»: счёт списания — не назначение (экзамен D: x056, x057, x061, x065)
+    re.compile(r"[,;.]?\s*" + _W + r"(?:со|с)\s+(?:сч[её]т\w*\s*(?:№\s*)?(?:…|\.{2,3})?\s*\d{3,}|(?:перв|втор|трет|основн|друг|другого|нашего|моего)\w*(?:\s+сч[её]т\w*)?|сч[её]т\w*)(?![а-яё\d])", re.I),
+    # «пожалуйста», «пжлста», «плиз» — вежливость, а не назначение
+    re.compile(r"[,;.]?\s*" + _W + r"(?:пожалуйста|пожалуйсто|пжлст\w*|пжл|плиз|плз|pls|please)(?![а-яё])", re.I),
+    # «243.60», «215 рублей» внутри назначения — сумма платежа, она уже в документе
+    re.compile(r"[,;.]?\s*(?<![№\d/.,-])(?<!договору\s)(?<!договор\s)(?<!№\s)\d[\d\s]*[.,]\d{2}(?![\d.,])\s*(?:byn|бел\w*\s+руб\w*|руб\w*|р\.)", re.I),
+    re.compile(r"[,;.]?\s*(?<![№\d/.,-])\d[\d\s]*\s*(?:byn|бел\w*\s+руб\w*|рубл\w*|руб\.?|р\.)(?![а-яё])", re.I),
+    # «Сумма 200 рублей», «сумма ,» — поле суммы внутри назначения: сумма уже в документе
+    re.compile(r"[,;.]?\s*" + _W + r"сумм\w*\s*[:—-]?\s*\d[\d\s]*(?:[.,]\d{1,2})?\s*(?:byn|бел\w*\s+руб\w*|руб\w*|р\.)?(?![а-яё])", re.I),
+    re.compile(r"[,;.]?\s*" + _W + r"(?:сумм\w*|получател\w*|сч[её]т\w*)\s*(?=[,;.]|$)", re.I),
 ]
+# сумма названа, но не годится: ноль или минус
+ZERO_SAID_RE = re.compile(r"(?<![\d.,])0(?:[.,]0{1,2})?\s*(?:byn|бел\w*\s+руб\w*|руб\w*|р\.)(?![а-яё])|(?<![а-яё])(?:на|в)\s+0(?:[.,]0{1,2})?(?![\d.,])|(?:^|\s)[-−–]\s?\d|(?<![а-яё])минус\s+\d", re.I)
+# у повтора своя сумма: «но сумму поставь 1600», «на этот раз 1600», «только сумма 1600»
+NEW_AMOUNT_RE = re.compile(
+    r"(?<![а-яё])(?:сумм\w*(?:\s+(?:\S+\s+){0,2}?(?:поставь|сделай|измени\w*|замени\w*|поменяй|укажи|пусть\s+будет|будет|на))?\s*[:—–-]?|"
+    r"на\s+этот\s+раз(?:\s+на)?|но\s+(?:уже\s+)?на)\s*(?P<sum>\d[\d\s]*(?:[.,]\d{1,2})?)(?![\d.,])"
+)
+# назначения ещё нет: «назначение пока подбираю», «основание уточню» — это не текст назначения (q131)
+NOT_YET_RE = re.compile(r"^(?:(?:пока|ещ[её]|потом|позже|сейчас)\s+)*(?:не\s+)?(?:подбира\w*|подберу|уточн\w*|думаю|придумаю|не\s+знаю|решу|скажу|сообщу|напишу|дам)(?![а-яё])", re.I)
 LEAD_RE = re.compile(r"^(?:(?:нет|стоп|ладно|короче|ну|хорошо|ок|окей|итак)[\s,.!:—-]+)+", re.I)
 MONTH_FORMS = [
     ("январь", "января", "январе"), ("февраль", "февраля", "феврале"), ("март", "марта", "марте"), ("апрель", "апреля", "апреле"),
@@ -78,14 +106,36 @@ MONTH_ANY_RE = re.compile(_W + r"(" + "|".join(f for forms in MONTH_FORMS for f 
 SWAP_RE = re.compile(_W + r"(?:поменя\w*|замени\w*|измени\w*|исправ\w*|смени\w*|вместо)" + r"(?![а-яё])", re.I)
 
 
-def purpose_core(text: str | None) -> str | None:
+def _without_amount(text: str, amount: Decimal | None) -> str:
+    """«единый налог за январь 215» при платеже 215,00: сумма в назначении — лишняя, она уже в документе. Номер договора,
+    счёта и количество («по договору 45», «№ 215», «за 3 коробки») не трогаем."""
+    if amount is None or amount <= 0:
+        return text
+    forms = {f"{amount:.2f}", f"{amount:.2f}".replace(".", ",")} | ({str(int(amount))} if amount == amount.to_integral_value() else set())
+    # только «голая» сумма: в конце, перед знаком или перед «со счёта» / «руб.»; «3 коробки» — количество, не сумма
+    pattern = re.compile(r"(?<![\d.,№/])(" + "|".join(re.escape(f) for f in sorted(forms, key=len, reverse=True)) + r")(?![\d.,])"
+                         r"(?=\s*(?:[,;.!]|$|со?\s|byn|бел|руб|р\.))", re.I)
+
+    def drop(m: re.Match[str]) -> str:
+        before = text[max(0, m.start() - 14) : m.start()].lower()
+        return m.group(0) if re.search(r"(?:договор\w*|сч[её]т\w*|акт\w*|накладн\w*|№)\s*$", before) else ""
+
+    return pattern.sub(drop, text)
+
+
+def purpose_core(text: str | None, amount: Decimal | None = None) -> str | None:
     """Назначение без служебных слов и обрывков просьбы: «за расходники, получателя уточню» → «за расходники»."""
     if not text:
         return text
     out = LEAD_RE.sub("", text.strip())
+    if NOT_YET_RE.match(out):
+        return None
     for rx in SERVICE_RES:
         out = rx.sub("", out)
-    out = out.strip(" ,;.—-")
+    out = _without_amount(out, amount)
+    out = re.sub(r"\s*([,;.])\s*[,;.]+", r"\1", out)  # «за аренду. , номер договора» → «за аренду, номер договора»
+    out = re.sub(r"\.\s+(?=[а-яё])", ", ", out)  # оборванная фраза после точки — продолжение назначения
+    out = re.sub(r"\s{2,}", " ", out).strip(" ,;.—-")
     return out or None
 
 
@@ -116,6 +166,14 @@ def swap_month(purpose: str | None, message: str) -> str | None:
     return MONTH_ANY_RE.sub(put, purpose)
 
 
+def _in_words(purpose: str, session: Any) -> bool:
+    """Назначение сказал сам человек: его слова есть в репликах разговора (а не пересказ модели)."""
+    said = " ".join([str(getattr(session, "message", "") or ""), *[str(x) for x in (getattr(session, "human_messages", None) or [])]])
+    words = [w for w in re.findall(r"[а-яёa-z0-9]{3,}", purpose.lower().replace("ё", "е"))]
+    low = said.lower().replace("ё", "е")
+    return bool(words) and sum(w[:5] in low for w in words) >= max(1, (len(words) * 2 + 2) // 3)
+
+
 def _norm(text: str | None) -> str:
     return " ".join((text or "").lower().replace("ё", "е").split()).strip(" .,«»\"")
 
@@ -144,6 +202,10 @@ async def same_waiting(ctx: OpContext, payee_id: str, payee_iban: str, amount: D
 
 def _variant_label(v: dict[str, Any]) -> str:
     if v["source"] == "directory":
+        paid = [str(x) for x in (v.get("document_ids") or []) if x]
+        if paid and v.get("last_paid"):
+            # счёт из справочника, по которому уже платили: обе пометки — откуда счёт и каким платежом он подтверждён
+            return texts.t("tz.write.option_directory_paid", acc=payee_tail(v["iban"]), number=paid[0], date=format_date(v["last_paid"]))
         return T("ask.payee_account.option_directory", acc=payee_tail(v["iban"]))
     paid = format_date(v["last_paid"]) if v.get("last_paid") else ""
     number = (v["document_ids"] or [""])[0]
@@ -168,6 +230,118 @@ def _source(found: list[Purse], chosen: str | None, usual: str | None, repeat: b
     if habit is not None and habit.listed and habit.balance is not None:
         return habit
     return (sorted(known, key=lambda p: p.balance or 0, reverse=True) or own or found or [None])[0]
+
+
+async def _replacing(ctx: OpContext) -> Any | None:
+    """Черновик, который этим ходом поправляют («давай всё-таки Альфе», «поправь сумму этого черновика»). В банке из ТЗ
+    его правят на месте — тот же номер, второго документа нет: отмены в API нет, отменённый остался бы пустым черновиком."""
+    for doc_id in reversed(ctx.session.replacing):
+        try:
+            doc = await ctx.gw.get_document(doc_id)
+        except BankError:
+            continue
+        if doc.status in EDITABLE_STATUSES and doc.fields is not None and doc.type == "payment_order":
+            return doc
+    return None
+
+
+class _InPlace:
+    """Тот же шлюз банка, только «создать платёж» правит черновик поправки: те же проверки общей операции платежа, тот же
+    номер документа, новые поля. Остальные вызовы — как есть."""
+
+    def __init__(self, gw: Any, doc: Any, state: dict[str, Any]) -> None:
+        self._gw, self._doc, self._state = gw, doc, state
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._gw, name)
+
+    async def create_payment_draft(self, draft: Any, *, idempotency_key: str) -> Any:
+        old, f = self._doc, self._doc.fields
+        patch: dict[str, Any] = {}
+        if f.counterparty_id != draft.counterparty_id:
+            patch["counterparty_id"] = draft.counterparty_id
+        if old.amount != draft.amount:
+            patch["amount"] = f"{draft.amount:.2f}"
+        if (f.purpose or "") != (draft.purpose or ""):
+            patch["purpose"] = draft.purpose
+        if f.from_account_id != draft.from_account_id:
+            patch["from_account_id"] = draft.from_account_id
+        self._state["changed"] = list(patch)
+        doc = old if not patch else await self._gw.update_draft(old.id, patch, idempotency_key=idempotency_key, expected_fingerprint=old.fingerprint)
+        self._state["patched"] = doc
+        return doc
+
+
+class _Phases:
+    """Шаги операции заново берут вид шлюза для каждого шага: правка на месте должна пережить и их."""
+
+    def __init__(self, inner: Any, wrap: Any) -> None:
+        self._inner, self._wrap = inner, wrap
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+    async def begin(self, ctx: OpContext, key: str) -> None:
+        await self._inner.begin(ctx, key)
+        ctx.gw = self._wrap(ctx.gw)
+
+    async def end(self, ctx: OpContext, brief: str, status: str = "ok") -> None:
+        await self._inner.end(ctx, brief, status)
+        ctx.gw = self._wrap(ctx.gw)
+
+
+async def _in_place(ctx: OpContext, target: Any, draft_args: CreatePaymentDraftInput) -> tuple[OpResult, dict[str, Any]]:
+    """Общая операция платежа, но документ поправки правится, а не создаётся заново."""
+    state: dict[str, Any] = {}
+
+    def wrap(gw: Any) -> Any:
+        return gw if isinstance(gw, _InPlace) else _InPlace(gw, target, state)
+
+    real_phases = ctx.phases
+    ctx.gw = wrap(ctx.gw)
+    if real_phases is not None:
+        ctx.phases = _Phases(real_phases, wrap)
+    try:
+        made = await create_payment_draft(ctx, draft_args)
+    finally:
+        ctx.phases = real_phases
+        if isinstance(ctx.gw, _InPlace):
+            ctx.gw = ctx.gw._gw
+    return made, state
+
+
+def _not_filled(doc: Any) -> Any | None:
+    """Банк создал документ, но не заполнил его (сбой на заполнении, s21 fill/500): ни суммы, ни получателя, статус не
+    «к подписи». Такой документ — не черновик платежа: подписывать нечего."""
+    if doc is None:
+        return None
+    if doc.status in EDITABLE_STATUSES and doc.amount is not None and doc.amount > 0 and doc.payee is not None:
+        return None
+    return doc
+
+
+def _empty_draft(ctx: OpContext, doc: Any, result: OpResult) -> OpResult:
+    """Честно: банк не заполнил документ — «черновик подготовлен» не говорим, карточку подписи не показываем."""
+    err = BankError(BankErrorCode.BANK_UNAVAILABLE, "Банк не заполнил документ", details={"document_id": doc.id})
+    info = explain_bank_error(err, stage="draft")
+    note = texts.t("tz.write.not_filled", number=doc.number)
+    info = info.model_copy(update={"why": f"{info.why} {note}".strip()})
+    ctx.facts.text(texts.label("doc_number"), doc.number, step=ctx.step_id, event=ctx.gw.last_event_id)
+    out = OpResult(status="error", error=info, brief=note)
+    out.assumptions = result.assumptions
+    return out
+
+
+def _account_line(found: list[Purse], purse: Purse, named: str | None, last: Any, payee: str, repeat: bool) -> str:
+    """Счёт списания и почему он: выбран человеком, с него шёл образец или прошлый платёж этому получателю, на нём хватает
+    денег. Счёт помощник не выбирает молча (отчёт команды: «счёт …0020 выбран без указания и не объяснён»)."""
+    others = [p for p in found if p.listed and p.acc.id != purse.acc.id]
+    if named or not others:
+        return T("pay.from_account", acc=purse.name)
+    if last is not None and last.account_id == purse.acc.id and last.document_id:
+        key = "account_sample" if repeat else "account_habit"
+        return texts.t(f"tz.write.{key}", acc=purse.name, counterparty=payee, number=last.document_id)
+    return texts.t("tz.write.account_enough", acc=purse.name, other=", ".join(p.name for p in others))
 
 
 async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
@@ -225,10 +399,25 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
         return OpResult(summary_lines=[line], summary_key="answer", keep_template=True, brief=line)
     # сумма и назначение: из просьбы или из ответа человека на вопрос (его записывает код разговора в `resolved`)
     named = args.amount or str(ctx.session.resolved.get("amount") or "")
+    if not named and args.repeat and (m := NEW_AMOUNT_RE.search((ctx.session.message or "").lower().replace("ё", "е"))) is not None:
+        named = m.group("sum")  # «повтори платёж № 20095192, но сумму поставь 1600»: сумма — новая, остальное — из образца (x064)
     said = parse_amount(named) if named else None
+    if not args.repeat and (said is None or said <= 0) and ZERO_SAID_RE.search(ctx.session.message or ""):
+        # «на 0,00 BYN», «на минус 300»: сумму называет человек — прошлую «как в прошлый раз» не подсовываем (q092)
+        line = texts.t("write_guard.zero")
+        await ctx.end_phase(line, "clarification")
+        return OpResult(status="clarification", brief=line, clarification=Clarification(
+            topic="amount", question=line, reason=texts.t("tz.write.which_amount_why"), options=[], operation=NAME))  # fmt: skip
     amount: Decimal | None = said if said is not None else (last.amount if args.repeat and last is not None else None)
-    purpose = purpose_core(args.purpose) or (last.purpose if args.repeat and last is not None else None)
-    if args.repeat and last is not None and not args.purpose:
+    told = purpose_core(args.purpose, said)
+    explicit = re.search(r"(?<![а-яё])(?:назначени|основани)", (ctx.session.message or "").lower())
+    if told and args.repeat and last is not None and not (explicit and _in_words(told, ctx.session)):
+        # повтор: назначение — из платежа-образца; «за аренду» в «повтори платёж Лямбде за аренду» — какой платёж, а не
+        # новое назначение, а пересказ моделью («Оплата аренды за декабрь») теряет «по договору аренды № 7» (С4).
+        # Своё назначение у повтора — только словом «назначение» / «основание»
+        told = None
+    purpose = told or (last.purpose if args.repeat and last is not None else None)
+    if args.repeat and last is not None and not told:
         purpose = swap_month(purpose, ctx.session.message)  # «только поменяй месяц на декабрь»
     if args.repeat and last is not None:
         notes.append(T("pay.sample", number=last.document_id or "", date=format_date(last.booked_at.date()),
@@ -240,7 +429,10 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
     # сначала деньги: если на счёте не хватает, спрашивать про счёт получателя незачем
     await ctx.begin_phase("tz_account")
     found = await purses(ctx)
+    target = await _replacing(ctx)  # поправка черновика: правим его, а не создаём второй
     named_account = args.from_account_id or str(ctx.session.resolved.get("tz_account") or "") or None
+    if target is not None and not named_account:
+        named_account = target.fields.from_account_id  # счёт списания поправка не меняет, если о нём не сказали
     purse = _source(found, named_account, last.account_id if last is not None else None, args.repeat, amount)
     if purse is None:
         line = T("money.no_accounts")
@@ -273,6 +465,12 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
             asked.clarification.question = " ".join([*lines, asked.clarification.question])  # type: ignore[union-attr]
             asked.assumptions = result.assumptions
             return asked
+        rest = [p for p in found if p.listed and p.acc.id != purse.acc.id and p.balance is not None]
+        if rest:
+            # «только если на одном счёте хватит» (q100): на других счетах тоже не хватает — названо, с остатками
+            for p in rest:
+                ctx.facts.money(T("label.balance", acc=p.name), p.balance, step=step, event=p.event)
+            lines.append(texts.t("tz.write.short_everywhere", accounts="; ".join(f"{p.name} — {format_money(p.balance or 0)}" for p in rest)))
         lines.append(T("pay.short_next"))
         short = OpResult(summary_lines=lines, summary_key="answer", keep_template=True, brief=lines[0], keep_lines=len(lines))
         short.assumptions = result.assumptions
@@ -280,7 +478,7 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
     if purse.balance is None:
         notes.append(T("pay.balance_unknown", acc=purse.name))
         gap(result, "no_balance", acc=purse.name)
-    notes.append(T("pay.from_account", acc=purse.name))
+    notes.append(_account_line(found, purse, named_account, last, cp.name, args.repeat))
     await ctx.end_phase(T("pay.from_account", acc=purse.name))
 
     # счёт получателя: один — берём его; несколько — выбирает человек
@@ -307,7 +505,7 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
         notes.append(T("pay.account_from_directory", acc=payee_tail(chosen["iban"])))
     gap(result, "no_fees")
 
-    if not args.allow_duplicate and (twin := await same_waiting(ctx, chosen["counterparty_id"], chosen["iban"], amount, purpose)) is not None:
+    if target is None and not args.allow_duplicate and (twin := await same_waiting(ctx, chosen["counterparty_id"], chosen["iban"], amount, purpose)) is not None:
         # такой документ уже ждёт: показать его, новый не создавать; второй — только по явному «создать ещё один»
         status = STATUS_WORDS.get(str(getattr(twin.status, "value", twin.status)), "ждёт подписи")
         line = T("pay.duplicate", number=twin.number, amount=format_money(twin.amount or 0, twin.currency),
@@ -323,6 +521,20 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
         ctx.session.resolved["duplicate_of"] = twin.id
         return asked
 
+    limited = tuple(getattr(ctx.session, "write_limited", ()) or ())
+    if limited and target is None:
+        # без модели (встроенные правила) понято не всё: документ — только по нажатию, понятое — в кнопке (запись 11:45, п. 4.3)
+        line = texts.t("write_guard.limited", words=", ".join(f"«{w}»" for w in limited))
+        await ctx.end_phase(line, "clarification")
+        options = [call_option(1, texts.t("guard.go"), NAME, **{**mine, "counterparty_id": chosen["counterparty_id"], "query": None,
+                                                              "amount": f"{amount:.2f}" if amount is not None else None,
+                                                              "from_account_id": purse.acc.id}),
+                   Option(id="cancel", label=texts.t("guard.no"), payload={"action": "cancel"})]  # fmt: skip
+        asked = OpResult(status="clarification", brief=line, clarification=Clarification(
+            topic="not_understood", question=line, reason=texts.t("write_guard.why.limited"), options=options, operation=NAME))  # fmt: skip
+        asked.assumptions = result.assumptions
+        return asked
+
     # дальше — общая операция платежа: проверки, документ в банке, карточка подписи
     ctx.session.resolved["counterparty_id"] = chosen["counterparty_id"]
     ctx.session.resolved["from_account_id"] = purse.acc.id
@@ -332,15 +544,26 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
             ctx.session.resolved["purpose_exact"] = (purpose or last.purpose or "")[:210]
         if said is None:
             ctx.session.resolved["amount"] = f"{last.amount:.2f}"
-    made = await create_payment_draft(
-        ctx,
-        CreatePaymentDraftInput(
-            counterparty_id=chosen["counterparty_id"],
-            amount=f"{amount:.2f}" if amount is not None else None,
-            purpose=purpose,
-            from_account_id=purse.acc.id,
-        ),
+    draft_args = CreatePaymentDraftInput(
+        counterparty_id=chosen["counterparty_id"],
+        amount=f"{amount:.2f}" if amount is not None else None,
+        purpose=purpose,
+        from_account_id=purse.acc.id,
     )
+    if target is None:
+        made = await create_payment_draft(ctx, draft_args)
+        if (empty := _not_filled(made.document)) is not None:
+            return _empty_draft(ctx, empty, result)
+    else:
+        made, fixer = await _in_place(ctx, target, draft_args)
+        if made.document is not None and made.document.id == target.id:
+            # тот же документ: прежний не отменяется (отменять нечего), о повторе «такой же уже ждёт» — не о нём
+            ctx.session.resolved["patched_in_place"] = [*ctx.session.resolved.get("patched_in_place", []), target.id]
+            notes.insert(0, texts.t("tz.write.patched", number=target.number))
+            if "counterparty_id" in fixer.get("changed", []) and target.payee is not None:
+                notes.insert(1, texts.t("tz.write.patched_payee", old=target.payee.name))
+            made.summary_lines = [x for x in made.summary_lines if f"№ {target.number}" not in x]
+            made.checks = [c for c in made.checks if f"№ {target.number}" not in (c.text or "")]
     made.assumptions = [*result.assumptions, *made.assumptions]
     if made.clarification is not None and made.clarification.operation == "create_payment_draft":
         # вопрос общей операции («сколько и за что?») остаётся за этой: ответ человека вернётся сюда же, со счётом

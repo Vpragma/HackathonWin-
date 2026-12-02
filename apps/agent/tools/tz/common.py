@@ -132,6 +132,14 @@ async def resolve_payee(ctx: OpContext, operation: str, counterparty_id: str | N
             asked.clarification.question = asked.brief = T("plan.payee_amount", amount=format_money(amount))
         return asked
     matches, _ = await ctx.gw.tracked("search_counterparties", said, 5)
+    if len(matches) == 1 and said_differs(said, matches[0].counterparty.name):
+        # «Эпсилону», а у клиента «ООО Ипсилон»: похожее — не то же самое, получателя не угадываем (q086, Р-09)
+        close = matches[0].counterparty
+        picked = [call_option(1, close.name, operation, **{**args, "counterparty_id": close.id, "query": None})]
+        asked = choose(operation, "payee_unknown", picked, name=said, names=", ".join(c.name for c in book))
+        if asked.clarification is not None:
+            asked.clarification.question = asked.brief = T("answer.payee_close", said=said, name=close.name)
+        return asked
     if len(matches) == 1:
         return matches[0].counterparty
     if len(matches) > 1:
@@ -167,6 +175,67 @@ async def all_payments(ctx: OpContext, date_from: date, date_to: date) -> list[t
         found, ev = await ctx.gw.tracked("list_transactions", acc.id, date_from, date_to, direction="debit", limit=500)
         rows += [(t, acc, ev) for t in found]
     return sorted(rows, key=lambda r: r[0].booked_at, reverse=True)
+
+
+async def incoming(ctx: OpContext, date_from: date, date_to: date) -> list[tuple[Transaction, Account, str | None]]:
+    """Поступления на счета клиента за период (в своём наборе данных они есть), новые первыми."""
+    accounts, _ = await ctx.gw.tracked("list_accounts")
+    rows: list[tuple[Transaction, Account, str | None]] = []
+    for acc in accounts:
+        found, ev = await ctx.gw.tracked("list_transactions", acc.id, date_from, date_to, direction="credit", limit=500)
+        rows += [(t, acc, ev) for t in found]
+    return sorted(rows, key=lambda r: r[0].booked_at, reverse=True)
+
+
+def doc_no(t: Transaction) -> str:
+    """Номер документа строки выписки: у поступления его нет в поле документа — он в номере строки."""
+    return t.document_id or (t.id[3:] if t.id.startswith("tx_") else t.id)
+
+
+def own_of(found: list[Purse], tails: list[str] | None, account_id: str | None = None) -> tuple[list[Purse], list[str]]:
+    """Счета, о которых спросили: по хвостам («0020») и по номеру счёта. Второе — названные хвосты, которых у клиента нет.
+    Ничего не названо — пусто: значит, все счета."""
+    picked = [p for p in found if account_id and p.acc.id == account_id]
+    missing: list[str] = []
+    for said in tails or []:
+        tail_ = str(said).strip()[-4:]
+        hit = [p for p in found if p.acc.iban.endswith(tail_)]
+        if not hit:
+            missing.append(tail_)
+        picked += [p for p in hit if p not in picked]
+    return picked, missing
+
+
+def no_account_line(found: list[Purse], missing: list[str]) -> str:
+    names = ", ".join(p.name for p in found if p.listed) or "—"
+    return T("answer.no_account", said=", …".join(missing), names=names)
+
+
+LEGAL = frozenset("ооо оао зао одо ип уп чуп чтуп куп руп ао пао".split())
+
+
+def _stem_of(word: str) -> str:
+    base = word.lower().replace("ё", "е")
+    for _ in range(2):
+        if len(base) > 4 and base[-1] in "аяоеиыуюйь":
+            base = base[:-1]
+    return base
+
+
+def said_differs(said: str, name: str) -> bool:
+    """Человек назвал получателя не так, как он записан у банка («Эпсилону» — «ООО Ипсилон»), а не просто в другом падеже
+    («Гамме» — «ООО Гамма»). Тогда в ответе прямо: «Эпсилона среди ваших контрагентов нет — ближе всего Ипсилон»."""
+    import re
+
+    from apps.agent.tools.payee_match import role_alias
+
+    if role_alias(said) or re.search(r"налог|имнс|фсзн|взнос|аренд|связ|интернет|бюджет|соцзащ|инспекц", said.lower()):
+        return False  # «налоговой», «арендодателю» — роль получателя, а не его название
+    words = [w for w in re.findall(r"[а-яёa-z]{3,}", said.lower()) if w not in LEGAL]
+    names = {_stem_of(w) for w in re.findall(r"[а-яёa-z]{3,}", name.lower()) if w not in LEGAL}
+    if not words or not names:
+        return False
+    return not all(any(_stem_of(w).startswith(n[: max(3, len(n) - 1)]) or n.startswith(_stem_of(w)) for n in names) for w in words)
 
 
 def payment_line(t: Transaction) -> str:

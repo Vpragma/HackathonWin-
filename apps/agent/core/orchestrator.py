@@ -30,6 +30,7 @@ from apps.agent.admin.code_guard import hide_codes
 from apps.agent.admin.controls import Controls
 from apps.agent.core import (
     again,
+    answer_check,
     answers,
     bank_caps,
     bank_rules,
@@ -63,6 +64,7 @@ from apps.agent.core import (
     typos,
     tz_route,
     tz_talk,
+    understand,
     undo,
     wishes,
     write_guard,
@@ -75,6 +77,7 @@ from apps.agent.core.prompt import (
     wrap_bank_data,
 )
 from apps.agent.core.sessions import Identity, LastAsk, PendingClarification, Session, Store
+from apps.agent.core.understand import Understanding
 from apps.agent.explain import answer_rules, balance_words
 from apps.agent.explain.errors import explain_agent_error, explain_bank_error
 from apps.agent.explain.numbers import (
@@ -443,6 +446,9 @@ class Run:
     clock_today: Any = None  # сегодня по часам сервиса
     tz_picked: ToolCall | None = None  # банк из ТЗ: что код уже понял в просьбе, которую передал модели целиком
     tz_rest: list[str] = field(default_factory=list)  # и какие слова остались неузнанными
+    # разбор просьбы моделью в структуру (core/understand.py, запись 02.12 11:45, п. 4.1): маршрут кода, защита записи и
+    # проверщик ответа сверяются с ним; без модели — None
+    understood: Understanding | None = None
     suspended: PendingClarification | None = None  # вопрос, посреди которого человек спросил о другом
     replaced: Document | None = None  # прежний документ, который заменяет новый (apps/agent/core/again.py)
     dropped: list[str] = field(default_factory=list)  # прежние документы, которые сторож отменил, когда новый был готов
@@ -872,6 +878,8 @@ class Orchestrator:
         m = undo.NOT_PAY_RE.search(low)
         if m is None or "?" in text or wishes.pay_clause(low[: m.start()] + " . " + low[m.end() :]):
             return False
+        if (run.ident.bank or "") == tz_talk.BANK and tz_route.ASKS_RE.search(low[m.end() :]):
+            return False  # «не плати Бете, лучше покажи, сколько я ей перевёл»: на вопрос отвечает маршрут (экзамен D: x081)
         if "set_assistant_rule" in intent.allowed_drafts(text):
             return False  # «никогда не плати ПромСнабу» — правило на будущее, а не отмена того, что ждёт подписи
         try:
@@ -1125,6 +1133,9 @@ class Orchestrator:
             if tz_talk.mine(run) and offtopic.answer(run):
                 self._log_user_message(run)
                 return  # «как готовить пельмени», «привет»: ни банка, ни модели, ни документов
+            if tz_talk.mine(run) and understand.enabled(self, run):
+                # разбор просьбы моделью в структуру (запись 02.12 11:45, п. 4.1): маршрут, запись и проверщик сверяются с ним
+                run.understood = await understand.parse(self, run)
             if (picked := await tz_route.pick(self, run)) is not None:
                 # банк из ТЗ: просьбу понял код — операцию вызывает он же, тем же путём, что и модель
                 if isinstance(picked, ToolCall):
@@ -1137,6 +1148,8 @@ class Orchestrator:
                 if isinstance(picked, ToolCall):
                     await self._loop(run)
                     self._notes(run)
+                elif isinstance(picked, list):  # несколько частей по разбору: вызовы по очереди, ответ на каждую по порядку
+                    await understand.execute(self, run, picked)
                 return
             if intent.asks_after(intent.spoken(run.message)):
                 # «рассчитаться с Ковалёвым, 800, и скажи, хватит ли потом на подоходный»: просьба разбирается без вопроса, а
@@ -1233,6 +1246,11 @@ class Orchestrator:
                 run.session.last_allowed_drafts = set(run.allowed_drafts)
             if not run.allowed_drafts and expected.verbless_reference(run):
                 run.allowed_drafts |= {"create_payment_draft"}  # «этим ребятам 503 плиты»
+            if run.allowed_drafts and understand.reads_only(run.understood):
+                # разбор модели: в реплике вопрос и ни одного поручения («повтори причину отказа проще») — документов не готовим
+                run.log.emit("policy_check", "policy", tool="understand", status="warning", error_code="NOT_A_WRITE",
+                             result_brief=f"по разбору поручения нет: операции записи этого хода закрыты ({', '.join(sorted(run.allowed_drafts))})")  # fmt: skip
+                run.allowed_drafts = set()
             run.root_message = run.message
             if undo.keeps(run.message):
                 run.allowed_drafts = run.allowed_drafts - {"cancel_document"}  # «не надо отменять»
@@ -3861,7 +3879,38 @@ class Orchestrator:
             bank_rules.block(run, why, op.name)
             return reply("error", {"error": why.code, "what": run.error.what if run.error else ""}, error=True), True
         shows = op.name in run.list_only and expected.only_shows(call)  # «какие у меня напоминания»: показ, не создание
-        if op.risk is RiskClass.DRAFT and op.name not in run.allowed_drafts and not shows:
+        if op.name == "cancel_document" and str(call.id).startswith("fix_cancel_") and (
+            lab.unmask_text(str(call.arguments.get("document_id") or "")) in run.view.resolved.get("patched_in_place", ())
+        ):
+            # банк из ТЗ: черновик поправки исправлен на месте (apps/agent/tools/tz/pay.py) — отменять нечего
+            return reply("ok", {"note": "документ исправлен на месте, второго документа нет"}), False
+        if op.name == "cancel_document" and (verdict := write_guard.cancel_check(run, call)) is not None:
+            # отмена без явной просьбы: «стоп, передумал» после карточки — «оставить или удалить?»; чужое — не трогаем
+            run.log.emit("policy_check", "policy", tool=op.name, status="warning", error_code=f"CANCEL_NOT_ASKED_{verdict.upper()}",
+                         input=call.arguments, result_brief="документ без явной просьбы не отменяется")  # fmt: skip
+            picked = run.tz_picked
+            if verdict == "nothing" and picked is not None and self._risk(picked.name) is RiskClass.READ:
+                # «посчитай, хватит ли Бете на 50 000. Черновик создавать не нужно»: отменять нечего — ответ на вопрос,
+                # который код уже понял (q062)
+                run.tz_picked = None
+                return await self._op(run, picked.model_copy(update={"id": f"code_{run.turn}"}))
+            if await write_guard.cancel_ask(run, call, verdict):
+                return reply("clarification" if run.clarification else "ok", {"question": run.clarification.question if run.clarification else ""}), True
+        tz_paying = (run.ident.bank or "") == tz_talk.BANK and getattr(run.tz_picked, "name", "") == "tz_payment"
+        # явная просьба о платеже словами человека («сделай черновик по образцу…», «повтори платёж Бете»): модель вправе
+        # его подготовить, даже если общий разбор намерения её не узнал (q050); запреты записи — те же, ниже
+        tz_ordered = (run.ident.bank or "") == tz_talk.BANK and write_guard.order_said(run.raw_message or run.message)
+        if tz_paying and op.name == "find_counterparty" and not run.drafts and run.clarification is None:
+            # банк из ТЗ: платёж код уже понял (получатель найден), модель взялась искать получателя заново — ход
+            # успевал кончиться на поиске («Нашёл контрагента…», черновика нет: q042, q137). Вместо поиска — сам платёж,
+            # с теми же запретами записи
+            picked, run.tz_picked = run.tz_picked, None
+            run.allowed_drafts |= {"tz_payment", "create_payment_draft"}
+            run.log.emit("verification", "system", tool="tz_route", result_brief="платёж понят кодом: вместо поиска получателя — сам платёж")
+            return await self._op(run, picked.model_copy(update={"id": call.id}))  # type: ignore[union-attr]
+        if tz_paying or tz_ordered:
+            run.draft_tried = True  # ход о документе, а не чтение: предел ожидания чтения к нему не относится
+        if op.risk is RiskClass.DRAFT and op.name not in run.allowed_drafts and not shows and not ((tz_paying or tz_ordered) and op.name in ("tz_payment", "create_payment_draft")):
             # Р-19: черновик в этом ходе человек не просил — ни данные банка, ни модель его не добавят
             run.log.emit(
                 "tool_call",
@@ -3875,7 +3924,12 @@ class Orchestrator:
             return reply(
                 "error", {"error": "Эта операция недоступна: человек не просил об этом в этом сообщении"}, error=True
             ), False
-        if op.risk is RiskClass.DRAFT and not shows and (ban := await write_guard.ban(run, op.name, call)) is not None:
+        ban = await write_guard.ban(run, op.name, call, rules=self._is_rules(run.provider or self.provider)) if op.risk is RiskClass.DRAFT and not shows else None
+        if ban is not None and ban.code == "LIMITED" and op.name == "tz_payment":
+            # без модели и понято не всё: операция спросит перед самой записью — дубль, нехватка и выбор счёта сначала
+            setattr(run.view, "write_limited", ban.words)  # noqa: B010 — вид хода живёт один ход
+            ban = None
+        if ban is not None:
             # запись 02.12 11:45, п. 2: отрицание, вопрос-расчёт, пример, правка текста, два получателя — документа нет
             run.log.emit("policy_check", "policy", tool=op.name, status="error", error_code=f"WRITE_BANNED_{ban.code}",
                          input=call.arguments, result_brief=f"документ не создаётся: {ban.code}")  # fmt: skip
@@ -4072,6 +4126,7 @@ class Orchestrator:
             if result.status == "ok" and result.document is not None:
                 await self._fraud_check(run, ctx, result)
                 await again.drop_replaced(run, ctx, result)
+            write_guard.no_nudge(run, result)  # «похоже на обман»: без «вы уже платили этому получателю N раз» (сценарий 18)
             msg, stop = self._absorb(run, op.name, step_id, record, result, reply, dict(call.arguments))
             if result.status == "error" and result.error is not None:
                 error_code = result.error.code
@@ -4440,6 +4495,7 @@ class Orchestrator:
         await self._state(run, RequestState.VERIFYING)
         offtopic.finish(self, run)
         bank_caps.finish(self, run)
+        await answer_check.check(self, run)  # проверщик ответа (запись 11:45, п. 4.2): сверка с вопросом и данными хода
         lab = run.session.labeler
         facts = run.facts.facts
         rounds = run.rounds

@@ -66,6 +66,11 @@ FIX_ON = re.compile(
     r"(?:на\s+|будет\s+)?(?P<y>\d[\d\s]*(?:[.,]\d{1,2})?)"
 )
 MUST_BE = re.compile(r"(?:нужно|надо|должно)\s+(?:было|быть)?\s*(?:\S+\s+){0,3}?(?P<y>\d[\d\s]*(?:[.,]\d{1,2})?)")
+# «замени Альфу на Бету», «Альфу замени на Бету», «поменяй получателя с Альфы на Бету» — новый получатель после «на»
+# (q141+142: раньше получателем становилось «Альфу на бету в этом черновике» — то есть прежний)
+SWAP_XY = re.compile(r"(?:замени\w*|поменя\w*|измени\w*|исправ\w*)\s+(?:получател\w*\s+)?(?:с\s+)?(?P<x>[а-яё«»\"-]{3,40}?)\s+на\s+(?P<y>[^.!?;]{2,60})")
+XY_SWAP = re.compile(r"(?P<x>[а-яё-]{3,40})\s+(?:замени\w*|поменя\w*|измени\w*)\s+на\s+(?P<y>[^.!?;]{2,60})")
+NOT_PAYEE_X = re.compile(r"(?:сумм|назначени|основани|дат|сч[её]т|месяц|период|текст|коммент|срок|получател|счет)")
 RECIPIENT_HEAD = re.compile(
     r"(?:получател\w*|адресат\w*)\s+(?:\S+\s+){0,3}?(?:поменя\w*|измен\w*|исправ\w*|замен\w*|другой|должен\s+быть|нужен|на|—|-|:)\s*(?:на\s+)?"
     r"(?P<y>[^.!?;,]{2,60})"
@@ -162,11 +167,16 @@ def _amount_fix(text: str, current: Decimal | None) -> Decimal | None:
 
 def _recipient_fix(text: str) -> str:
     low = spoken(text).replace("«", "").replace("»", "").replace('"', "")
-    for rx in (NOT_X_A_Y, Y_A_NE_X, RECIPIENT_HEAD):
+    for rx in (SWAP_XY, XY_SWAP, NOT_X_A_Y, Y_A_NE_X, RECIPIENT_HEAD):
         # поправился на ходу («не стройдреву, а Олегу… нет, не так: не Связь, а Алексей») — верна последняя поправка
         for m in reversed(list(rx.finditer(low))):
             y = re.sub(r"\d[\d\s.,]*(?:byn|руб\w*|р\.?|коп\w*)?", " ", m.group("y")).strip(" ,.-")
             x = (m.groupdict().get("x") or "").strip(" ,.-")
+            if rx in (SWAP_XY, XY_SWAP):
+                if NOT_PAYEE_X.match(x):
+                    continue  # «замени сумму на 300», «поменяй назначение на …» — не получатель
+                # «на Бету в этом черновике»: хвост о документе — не часть имени
+                y = re.split(r"[,]|\s+(?:в|у)\s+(?:этом|данном|том|моём|моем)?\s*(?:черновик|документ|плат[её]ж|платежк)", y)[0].strip()
             if rx is Y_A_NE_X:
                 y = y.split(" ", 12)[-1] if False else y
             y = re.sub(
@@ -219,8 +229,12 @@ def _purpose_fix(text: str) -> str:
     return purposes.guard(found) if found else ""
 
 
+# «назначение этого черновика на …»: ссылка на документ — не часть нового назначения (q139+140: «этого черновика на»)
+_THIS_DOC = re.compile(r"(?<![а-яё])(?:у\s+|в\s+)?(?:этого|этот|эту|этой|этом|этому)\s+(?:черновик\w*|документ\w*|плат[её]ж\w*|платежк\w*|поручени\w*)\s*", re.I)
+
+
 def _purpose_said(text: str) -> str:
-    text = re.sub(r"\s+", " ", _POLITE.sub(" ", text)).replace(" :", ":")
+    text = re.sub(r"\s+", " ", _POLITE.sub(" ", _THIS_DOC.sub(" ", text))).replace(" :", ":")
     low = spoken(text)
     for rx in PURPOSE_RES:
         m = rx.search(low)

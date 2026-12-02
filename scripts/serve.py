@@ -355,7 +355,10 @@ def create_app(
     def limited(code: str, key: str, status: int = 429, **values: Any) -> JSONResponse:
         message = phrases.get(key, PUBLIC_FALLBACK.get(key, "")).format_map(defaultdict(str, values))
         headers = {"Retry-After": "60"} if status == 429 else {}
-        return JSONResponse({"error": {"code": code, "message": message}}, status_code=status, headers=headers)
+        # «what» — то же, что «message»: экран чата показывает error.what, иначе вместо «Сообщение слишком длинное»
+        # видна ложная причина «Помощник сейчас не подключён» (отчёт 11:39, С8)
+        body = {"error": {"code": code, "message": message, "what": message}}
+        return JSONResponse(body, status_code=status, headers=headers)
 
     def client_ip(request: Request) -> str:
         if limits.trust_forwarded:
