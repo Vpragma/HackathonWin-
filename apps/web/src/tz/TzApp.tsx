@@ -140,15 +140,21 @@ const TABS: [string, string, string][] = [
   ["/tz/documents", "docs", "Документы"],
   ["/tz/assistant", "spark", "Помощник"],
   ["/tz/create", "plus", "Создать"],
-  ["/tz/products", "grid", "Продукты"],
-  ["/tz/info", "info", "Инфо"],
+  // «Ещё» — продукты и инфо одной вкладкой: меню симметрично, два — помощник — два (запись 02.12 09:40)
+  ["/tz/info", "grid", "Ещё"],
 ];
 
 function BottomNav() {
+  const { pathname } = useLocation();
   return (
     <nav className="tz-nav" aria-label="Разделы">
       {TABS.map(([to, icon, title]) => (
-        <NavLink key={to} to={to} end={to === "/tz"} className={({ isActive }) => `${isActive ? "is-on" : ""}${icon === "spark" ? " tz-nav__ai" : ""}`}>
+        <NavLink
+          key={to}
+          to={to}
+          end={to === "/tz"}
+          className={({ isActive }) => `${isActive || (to === "/tz/info" && pathname === "/tz/products") ? "is-on" : ""}${icon === "spark" ? " tz-nav__ai" : ""}`}
+        >
           <Icon name={icon} size={24} />
           <span>{title}</span>
           {/* метка «Новое» — до первого открытия помощника (запись 02.12 07:40, В) */}

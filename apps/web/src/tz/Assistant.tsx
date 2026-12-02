@@ -409,7 +409,7 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
             <span className="tz-chat__spark" aria-hidden="true">
               <Icon name="spark" size={28} />
             </span>
-            <h2>{greeting(tz.client?.contacts?.chiefName)}</h2>
+            <h2>{greeting(firstName(tz.client))}</h2>
             <p>Спросите про деньги или поручите платёж — подготовлю, вы подпишете своим кодом.</p>
             <div className="tz-tiles2">
               {tiles(tz.docs.filter((d) => statusKind(d) === "ready").length).map(([label, icon, phrase]) => (
@@ -707,12 +707,21 @@ function BotMessage({ m, last, busy, onOption, onWhy, onSign, leave }: BotProps)
   );
 }
 
-/** «Добрый день, Александр»: имя руководителя из сведений о клиенте; нет — без имени. */
-function greeting(chief: string | null | undefined): string {
+/** Имя для приветствия (запись 02.12 09:30, п. 4). У ИП — из названия: «ИП ВАСИН АЛЕКСАНДР СЕРГЕЕВИЧ» → «Александр»
+ *  (руководитель в данных банка у ИП бывает чужой). У организации — имя руководителя. Имени нет — пусто. */
+export function firstName(client: { name?: string; type?: { nameShort?: string | null; description?: string | null } | null; contacts?: { chiefName?: string | null } | null } | null | undefined): string {
+  if (!client) return "";
+  const name = (client.name ?? "").trim();
+  const ip = /^(ИП|ИНДИВИДУАЛЬНЫЙ ПРЕДПРИНИМАТЕЛЬ)\s/i.test(name) || /^ИП$/i.test(client.type?.nameShort ?? "");
+  const person = ip ? name.replace(/^(ИП|ИНДИВИДУАЛЬНЫЙ ПРЕДПРИНИМАТЕЛЬ)\s+/i, "") : (client.contacts?.chiefName ?? "");
+  const word = person.trim().split(/\s+/)[1] ?? "";
+  return /^[А-ЯЁа-яё-]{2,}$/.test(word) ? word[0].toUpperCase() + word.slice(1).toLowerCase() : "";
+}
+
+/** «Добрый день, Александр»; имени нет — без имени. */
+function greeting(name: string): string {
   const h = new Date().getHours();
   const part = h < 5 ? "Доброй ночи" : h < 12 ? "Доброе утро" : h < 18 ? "Добрый день" : "Добрый вечер";
-  const first = (chief ?? "").trim().split(/\s+/)[1] ?? "";
-  const name = first ? first[0].toUpperCase() + first.slice(1).toLowerCase() : "";
   return name ? `${part}, ${name}` : part;
 }
 
@@ -899,39 +908,60 @@ function DocRow({ doc, onOpen }: { doc: Doc; onOpen: () => void }) {
 }
 
 /** «Почему ты так решил?» — лист из трёх частей; запросы к банку короткими строками, полный путь — по нажатию. */
+/** «Счета получателя: У ООО Бета счетов: 1» → «У ООО Бета счетов: 1»: шаг словами, без служебной рубрики. */
+function humanStep(line: string): string {
+  const m = /^([А-ЯЁ][^:]{2,28}):\s+(.+)$/.exec(line);
+  return m && /^[А-ЯЁA-Z«]/.test(m[2]) ? m[2] : line;
+}
+
 function WhySheet({ why, onClose }: { why: Why; onClose: () => void }) {
   const [open, setOpen] = useState<string | null>(null);
+  const calls = why.got.filter((line) => requestLine(line));
+  const facts = why.got.filter((line) => !requestLine(line));
   return (
     <Sheet title="Почему я так решил" onClose={onClose}>
       <p className="tz-why__about">{why.about}</p>
-      <h3 className="tz-why__head">Что получил из банка</h3>
-      <ul className="tz-why__list">
-        {why.got.map((line) => {
-          const call = requestLine(line);
-          return call ? (
-            <li key={line}>
-              <button type="button" className="tz-why__call" aria-expanded={open === line} onClick={() => setOpen(open === line ? null : line)}>
-                {call.short}
-              </button>
-              {open === line ? <code>{call.full}</code> : null}
-            </li>
-          ) : (
-            <li key={line}>{line}</li>
-          );
-        })}
-      </ul>
-      <h3 className="tz-why__head">Что вывел</h3>
-      <ul className="tz-why__list">
+      {/* шагами по-человечески (запись 02.12 07:30, блок 3, п. 5); запросы к банку — свёрнуты */}
+      <h3 className="tz-why__head">Как я решал</h3>
+      <ol className="tz-why__steps">
         {why.derived.map((line) => (
-          <li key={line}>{line}</li>
+          <li key={line}>{humanStep(line)}</li>
         ))}
-      </ul>
+      </ol>
+      {facts.length > 0 ? (
+        <>
+          <h3 className="tz-why__head">Что взял из банка</h3>
+          <ul className="tz-why__list">
+            {facts.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </>
+      ) : null}
       <h3 className="tz-why__head">Что предположил и чего нет в данных</h3>
       <ul className="tz-why__list">
         {[...why.assumed, ...why.tail].map((line) => (
           <li key={line}>{line}</li>
         ))}
       </ul>
+      {calls.length > 0 ? (
+        <details className="tz-why__calls">
+          <summary>Показать запросы к банку: {calls.length}</summary>
+          <ul className="tz-why__list">
+            {calls.map((line) => {
+              const call = requestLine(line);
+              return (
+                <li key={line}>
+                  <button type="button" className="tz-why__call" aria-expanded={open === line} onClick={() => setOpen(open === line ? null : line)}>
+                    {call?.short}
+                  </button>
+                  {open === line ? <code>{call?.full}</code> : null}
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      ) : null}
     </Sheet>
   );
 }

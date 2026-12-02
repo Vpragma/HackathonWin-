@@ -256,13 +256,13 @@ test("все десять клиентов открываются: без сче
 
 test("продукты и инфо: заглушка честная, профиль и журнал действий — живые", async ({ page }) => {
   await login(page);
-  await page.getByRole("link", { name: "Продукты" }).click();
+  await page.getByRole("link", { name: "Ещё" }).click();
   await noOverflow(page, "продукты");
   if (test.info().project.name === "tz-390") await page.screenshot({ path: path.join(SHOTS, "09-products.png") });
   await page.getByRole("button", { name: "Депозиты" }).click();
   await expect(page.getByRole("alertdialog")).toContainText("В прототипе не подключено");
   await page.getByRole("button", { name: "ОК" }).click();
-  await page.getByRole("link", { name: "Инфо" }).click();
+  await page.getByRole("link", { name: "Ещё" }).click();
   await noOverflow(page, "инфо");
   if (test.info().project.name === "tz-390") await page.screenshot({ path: path.join(SHOTS, "10-info.png") });
   await page.getByRole("button", { name: "Профиль организации" }).click();
@@ -279,7 +279,7 @@ test("продукты и инфо: заглушка честная, профи�
   await page.getByLabel("Сообщение помощнику").fill("Сколько у меня денег?");
   await page.getByRole("button", { name: "Отправить", exact: true }).click();
   await expect(page.locator(".tz-msg--bot").last()).not.toHaveText("Думаю…");
-  await page.getByRole("link", { name: "Инфо" }).click();
+  await page.getByRole("link", { name: "Ещё" }).click();
   // выход возвращает к выбору клиента
   await page.getByRole("button", { name: /Выйти/ }).click();
   await expect(page.locator(".tz-login__row")).toHaveCount(10);

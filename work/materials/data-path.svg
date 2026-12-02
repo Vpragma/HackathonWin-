@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" font-family="Inter, Segoe UI, Arial, sans-serif">
+  <title>Путь данных: что уходит в ИИ и что остаётся в банке</title>
+  <rect width="1200" height="600" fill="#f5f8f9"/>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 10 5 0 10z" fill="#145e5a"/></marker>
+  </defs>
+  <text x="40" y="52" font-size="28" font-weight="700" fill="#17212b">Ваши данные остаются в банке</text>
+  <!-- граница банка -->
+  <rect x="300" y="90" width="560" height="400" rx="24" fill="#e0f4f1" stroke="#1f8a83" stroke-width="2" stroke-dasharray="10 8"/>
+  <text x="320" y="122" font-size="17" font-weight="700" fill="#145e5a">Сервер банка — данные на диске зашифрованы AES-256-GCM</text>
+  <g font-size="18" fill="#17212b">
+    <rect x="40" y="200" width="200" height="90" rx="16" fill="#fff" stroke="#dfe6ea"/>
+    <text x="140" y="240" text-anchor="middle">Вы пишете</text>
+    <text x="140" y="266" text-anchor="middle" font-size="15" fill="#4b5866">HTTPS</text>
+    <rect x="340" y="160" width="230" height="110" rx="16" fill="#fff" stroke="#dfe6ea"/>
+    <text x="455" y="200" text-anchor="middle" font-weight="700">Помощник</text>
+    <text x="455" y="226" text-anchor="middle" font-size="15" fill="#4b5866">ставит метки вместо</text>
+    <text x="455" y="248" text-anchor="middle" font-size="15" fill="#4b5866">имён, УНП, счетов, телефонов</text>
+    <rect x="610" y="160" width="220" height="110" rx="16" fill="#fff" stroke="#dfe6ea"/>
+    <text x="720" y="200" text-anchor="middle" font-weight="700">API банка</text>
+    <text x="720" y="226" text-anchor="middle" font-size="15" fill="#4b5866">счета, документы,</text>
+    <text x="720" y="248" text-anchor="middle" font-size="15" fill="#4b5866">справочник</text>
+    <rect x="340" y="320" width="490" height="140" rx="16" fill="#fff" stroke="#dfe6ea"/>
+    <text x="360" y="352" font-weight="700">Остаётся в банке</text>
+    <text x="360" y="380" font-size="16">• таблица «метка → значение»   • код подтверждения и пароль</text>
+    <text x="360" y="406" font-size="16">• журнал разговоров (зашифрован)   • данные гостей — 24 часа</text>
+    <text x="360" y="432" font-size="16">• файл счёта — удаляется сразу после разбора</text>
+    <rect x="930" y="160" width="230" height="110" rx="16" fill="#fff" stroke="#dfe6ea"/>
+    <text x="1045" y="200" text-anchor="middle" font-weight="700">ИИ</text>
+    <text x="1045" y="226" text-anchor="middle" font-size="15" fill="#4b5866">видит только метки</text>
+    <text x="1045" y="248" text-anchor="middle" font-size="15" fill="#4b5866">HTTPS, не обучается</text>
+  </g>
+  <g stroke="#145e5a" stroke-width="3" fill="none" marker-end="url(#a)">
+    <path d="M240 245 340 230"/><path d="M570 215 610 215"/><path d="M860 215 930 215"/>
+  </g>
+  <rect x="40" y="515" width="1120" height="60" rx="14" fill="#fff" stroke="#dfe6ea"/>
+  <text x="60" y="542" font-size="17" fill="#17212b">Было: «Заплати Бета Трейд 1250 рублей … на счёт BY02 BPSB … директор Иванов Пётр Сергеевич, +375 29 …»</text>
+  <text x="60" y="566" font-size="17" fill="#145e5a">В ИИ: «Заплати [КОНТРАГЕНТ_1] 1250 рублей … на счёт [СЧЁТ_1], директор [ЛИЦО_1], [ТЕЛЕФОН_1]»</text>
+</svg>

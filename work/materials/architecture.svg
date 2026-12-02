@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" font-family="Inter, Segoe UI, Arial, sans-serif">
+  <title>Архитектура: одно ядро помощника, переходники банков</title>
+  <rect width="1200" height="560" fill="#f5f8f9"/>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 10 5 0 10z" fill="#145e5a"/></marker>
+  </defs>
+  <text x="40" y="52" font-size="28" font-weight="700" fill="#17212b">Одно ядро помощника — любой банк через переходник</text>
+  <!-- каналы -->
+  <g font-size="18" fill="#17212b">
+    <rect x="40" y="110" width="220" height="70" rx="16" fill="#fff" stroke="#dfe6ea"/>
+    <text x="150" y="152" text-anchor="middle">Приложение банка</text>
+    <rect x="40" y="200" width="220" height="70" rx="16" fill="#fff" stroke="#dfe6ea"/>
+    <text x="150" y="242" text-anchor="middle">Telegram</text>
+    <rect x="40" y="290" width="220" height="70" rx="16" fill="#fff" stroke="#dfe6ea"/>
+    <text x="150" y="332" text-anchor="middle">Пульт сотрудника</text>
+  </g>
+  <!-- ядро -->
+  <rect x="330" y="100" width="420" height="300" rx="22" fill="#145e5a"/>
+  <text x="540" y="140" text-anchor="middle" font-size="22" font-weight="700" fill="#fff">Помощник — ядро</text>
+  <g font-size="17" fill="#fff">
+    <text x="360" y="182">• разбор просьбы: код, затем модель</text>
+    <text x="360" y="214">• операции: только чтение и черновики</text>
+    <text x="360" y="246">• проверки: деньги, получатель, обман</text>
+    <text x="360" y="278">• числа — из фактов банка, Decimal</text>
+    <text x="360" y="310">• «Почему так?» и журнал с цепочкой</text>
+    <text x="360" y="342">• обезличивание перед моделью</text>
+    <text x="360" y="374">• подписи нет: подписывает человек</text>
+  </g>
+  <!-- модель -->
+  <rect x="380" y="450" width="320" height="70" rx="16" fill="#fff" stroke="#dfe6ea"/>
+  <text x="540" y="482" text-anchor="middle" font-size="17" fill="#17212b">ИИ: только метки вместо</text>
+  <text x="540" y="504" text-anchor="middle" font-size="17" fill="#17212b">имён, УНП и счетов</text>
+  <!-- переходники -->
+  <g font-size="17" fill="#17212b">
+    <rect x="820" y="100" width="340" height="80" rx="16" fill="#fff" stroke="#1f8a83" stroke-width="2"/>
+    <text x="840" y="134" font-weight="700">Банк из ТЗ</text>
+    <text x="840" y="160" fill="#4b5866">переходник по API организаторов</text>
+    <rect x="820" y="210" width="340" height="80" rx="16" fill="#fff" stroke="#dfe6ea"/>
+    <text x="840" y="244" font-weight="700">Банк Вежа</text>
+    <text x="840" y="270" fill="#4b5866">свой формат API</text>
+    <rect x="820" y="320" width="340" height="80" rx="16" fill="#fff" stroke="#dfe6ea"/>
+    <text x="840" y="354" font-weight="700">Банк Брама</text>
+    <text x="840" y="380" fill="#4b5866">39 строк + описание формата</text>
+    <rect x="820" y="430" width="340" height="80" rx="16" fill="#eef4f3" stroke="#dfe6ea" stroke-dasharray="6 6"/>
+    <text x="840" y="464" font-weight="700">Ваш банк</text>
+    <text x="840" y="490" fill="#4b5866">заготовка по OpenAPI за минуты</text>
+  </g>
+  <g stroke="#145e5a" stroke-width="3" fill="none" marker-end="url(#a)">
+    <path d="M260 145 330 190"/><path d="M260 235 330 250"/><path d="M260 325 330 310"/>
+    <path d="M750 180 820 140"/><path d="M750 250 820 250"/><path d="M750 320 820 360"/><path d="M750 360 820 470"/>
+    <path d="M540 400 540 450"/>
+  </g>
+  <text x="40" y="540" font-size="15" fill="#4b5866">Подпись — отдельный модуль банка: его запускает только действие человека. Ключ шифрования данных — у банка.</text>
+</svg>

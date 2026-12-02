@@ -22,7 +22,7 @@ async function login(page: Page) {
 }
 
 async function openCheck(page: Page) {
-  await page.getByRole("link", { name: "Инфо" }).click();
+  await page.getByRole("link", { name: "Ещё" }).click();
   await page.getByRole("button", { name: "Проверка по ТЗ" }).first().click();
   await expect(page.getByRole("heading", { name: "Проверка по ТЗ" })).toBeVisible();
 }
@@ -98,7 +98,7 @@ test("проверка по ТЗ: 23 строки, фраза уходит по�
 
 test("сбои на экране: «пусто» и «500» видны в самом приложении, соседнему клиенту не мешают; строка другого клиента входит от его имени", async ({ page }) => {
   await login(page);
-  await page.getByRole("link", { name: "Инфо" }).click();
+  await page.getByRole("link", { name: "Ещё" }).click();
   await page.getByRole("button", { name: "Сбои банка" }).click();
   await page.getByRole("tablist", { name: "Сбой: Документы (поиск операций)" }).getByRole("tab", { name: "Пусто" }).click();
   await page.getByRole("button", { name: "Назад" }).click();
@@ -108,7 +108,7 @@ test("сбои на экране: «пусто» и «500» видны в сам
   await expect(page.getByText("Документы не найдены")).toBeVisible();
 
   // строка рубрики для клиента без денег: приложение входит от его имени, сбой прежнего клиента его не касается
-  await page.getByRole("link", { name: "Инфо" }).click();
+  await page.getByRole("link", { name: "Ещё" }).click();
   await page.getByRole("button", { name: "Проверка по ТЗ" }).first().click();
   await page.getByRole("button", { name: "«Повтори платёж Дзете»" }).click();
   await expect(page.getByRole("region", { name: "Помощник" })).toBeVisible();
@@ -121,7 +121,7 @@ test("сбои на экране: «пусто» и «500» видны в сам
 
 test("мёртвых кнопок нет: каждый переключатель сбоя и каждая кнопка-переход на «Проверке по ТЗ» работают", async ({ page }) => {
   await login(page);
-  await page.getByRole("link", { name: "Инфо" }).click();
+  await page.getByRole("link", { name: "Ещё" }).click();
   await page.getByRole("button", { name: "Сбои банка" }).click();
   const groups = page.locator(".tz-fault");
   await expect(groups).toHaveCount(7);

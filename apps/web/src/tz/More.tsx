@@ -1,4 +1,4 @@
-// «Продукты и сервисы» и «Инфо» оболочки банка из ТЗ (кадры 052–084). Живое: профиль организации, журнал действий,
+// «Продукты и сервисы» и «Инфо» оболочки банка из ТЗ (кадры 052–084); во вкладке «Ещё» — вместе (запись 02.12 09:40). Живое: профиль организации, журнал действий,
 // реквизиты банка, «О приложении». Остальное — плитка на месте, по нажатию «В прототипе не подключено».
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
@@ -18,8 +18,6 @@ const BUSINESS: [string, string, string][] = [
 ];
 
 export function Products() {
-  const tz = useTz();
-  const off = (title: string) => tz.stub(`«${title}» в прототипе не подключено: в API банка этого раздела нет.`);
   return (
     <div className="tz-products">
       <header className="tz-top tz-top--flat tz-top--solo">
@@ -27,6 +25,17 @@ export function Products() {
           <h1>Продукты и сервисы</h1>
         </div>
       </header>
+      <ProductsBody />
+    </div>
+  );
+}
+
+/** Плитки продуктов — и на своём экране, и внутри «Ещё» (запись 02.12 09:40: меню симметрично, всё — в два нажатия). */
+function ProductsBody() {
+  const tz = useTz();
+  const off = (title: string) => tz.stub(`«${title}» в прототипе не подключено: в API банка этого раздела нет.`);
+  return (
+    <>
       <section className="tz-card">
         <h2 className="tz-cap">Финансы</h2>
         <div className="tz-grid tz-grid--2">
@@ -62,7 +71,7 @@ export function Products() {
           </span>
         </button>
       ))}
-    </div>
+    </>
   );
 }
 
@@ -132,16 +141,25 @@ export function Info() {
         <strong>Проверка по ТЗ</strong>
         <span>Все сценарии оценки — по одной фразе на каждый</span>
       </button>
-      {groups.map(([title, links]) => (
-        <section key={title} className="tz-card tz-menu">
-          <h2 className="tz-cap">{title}</h2>
-          {links.map((link) => (
-            <button key={link[0]} type="button" onClick={() => open(link)}>
-              <Icon name={link[1]} />
-              <span>{link[0]}</span>
-            </button>
-          ))}
-        </section>
+      {groups.map(([title, links], i) => (
+        <div key={title}>
+          <section className="tz-card tz-menu">
+            <h2 className="tz-cap">{title}</h2>
+            {links.map((link) => (
+              <button key={link[0]} type="button" onClick={() => open(link)}>
+                <Icon name={link[1]} />
+                <span>{link[0]}</span>
+              </button>
+            ))}
+          </section>
+          {i === 1 ? (
+            // «Ещё» (запись 02.12 09:40): продукты и сервисы — здесь же, не дальше двух нажатий
+            <section className="tz-more__products" aria-label="Продукты и сервисы">
+              <h2 className="tz-cap tz-cap--out">Продукты и сервисы</h2>
+              <ProductsBody />
+            </section>
+          ) : null}
+        </div>
       ))}
       <p className="tz-muted tz-center">{BRAND_NOTE}</p>
     </div>

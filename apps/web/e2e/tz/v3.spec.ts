@@ -111,4 +111,20 @@ test("окно в приложение: деньги, документы, пла
   await expect(lastBot(page).locator(".tz-win")).toHaveCount(0);
   await expect(lastBot(page)).toContainText("Пельмени варить не научу");
   await shot(page, "after-08-offtopic.png");
+  // нижнее меню симметрично (запись 09:40): два — помощник — два; «Ещё» — продукты и инфо; на 320 подписи целиком
+  await page.getByRole("link", { name: "Ещё" }).click();
+  await expect(page.getByRole("button", { name: "Как защищены данные" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Депозиты" })).toBeVisible();
+  await shot(page, "after-12-more.png");
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.waitForTimeout(300);
+  const nav = page.getByRole("navigation", { name: "Разделы" });
+  await expect(nav.getByRole("link")).toHaveText(["Главная", "Документы", /Помощник/, "Создать", "Ещё"]);
+  const cut = await nav.locator("a span").evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
+  expect(cut, "подписи меню обрезаны на 320").toEqual([]);
+  await shot(page, "after-13-nav-320.png");
+  // на компьютере — приложение в рамке телефона по центру (под проектор)
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(500);
+  await shot(page, "after-11-desktop.png");
 });

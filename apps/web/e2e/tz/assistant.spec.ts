@@ -75,7 +75,7 @@ test("остаток: шаги видны сразу, строка о модел
   await shot(page, "12-assistant-money.png");
   await page.getByRole("button", { name: "Почему ты так решил?" }).click();
   const why = page.getByRole("dialog", { name: "Почему я так решил" });
-  await expect(why).toContainText("Что получил из банка");
+  await expect(why).toContainText("Как я решал");
   await expect(why).toContainText("Что предположил и чего нет в данных");
   await expect(why).toContainText("Остаток по счёту · 200");
   await shot(page, "13-assistant-why.png");

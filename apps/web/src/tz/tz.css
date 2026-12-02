@@ -2893,3 +2893,25 @@ details.tz-pill[open] > ol {
 .tz-win__inner .tz-fab {
   display: none;
 }
+
+/* «Почему так» шагами (запись 02.12 07:30, блок 3, п. 5) */
+.tz-why__steps {
+  margin: 0 0 8px !important;
+  padding-left: 22px !important;
+  list-style: decimal !important;
+  font-size: 16px;
+}
+.tz-why__steps li {
+  margin: 6px 0;
+}
+.tz-why__calls {
+  margin-top: 14px;
+}
+.tz-why__calls > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: var(--tz-teal-d);
+  font-weight: 600;
+  cursor: pointer;
+}
