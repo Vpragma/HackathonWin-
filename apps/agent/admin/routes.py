@@ -183,7 +183,7 @@ async def login(body: LoginBody, request: Request):
             return _fail("LOGIN_CLOSED", 403)
         if gate.wait_s(body.staff_id, addr):
             return _fail("LOGIN_PAUSE", 429)
-        if not same(body.password, secret):
+        if not same(body.password.strip(), secret):  # пробел при вставке пароля — не повод отказать: у сервера пароль тоже без пробелов по краям
             gate.failed(body.staff_id, addr)
             svc.log(known, "login_failed")
             return _fail("LOGIN_FAILED", 401)
