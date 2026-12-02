@@ -188,6 +188,9 @@ class JournaledGateway:
         self.caps: BankCapabilities | None = None  # возможности банка: ставит ход (core/bank_caps.py)
         self.filler: Any = None  # заполняет обязательные поля платежа; у прямых вызовов его нет
         self.guard: Any = None  # второй документ о том же — только по слову человека (core/again.py)
+        # документы этого разговора: отменить или очистить можно только их (банк из ТЗ, запись человека 02.12 13:35).
+        # None — проверки нет (свои банки ведут её операцией отмены и её вопросами)
+        self.owned: Callable[[], set[str]] | None = None
 
     def for_step(self, step: str | None, parent_id: str | None) -> JournaledGateway:
         """Отдельный вид на тот же банк для одного шага: параллельные шаги не путают свои события."""
@@ -201,7 +204,7 @@ class JournaledGateway:
             calls=self.calls,
             event_ids=self.event_ids,
         )
-        view.caps, view.filler, view.guard = self.caps, self.filler, self.guard
+        view.caps, view.filler, view.guard, view.owned = self.caps, self.filler, self.guard, self.owned
         return view
 
     async def tracked(self, name: str, *args: Any, **kwargs: Any) -> tuple[Any, str | None]:
@@ -275,6 +278,15 @@ class JournaledGateway:
         holder: dict[str, str | None] | None = None,
         learn: bool = True,
     ) -> Any:
+        if name == "cancel_draft" and self.owned is not None:
+            target = str(args[0] if args else kwargs.get("document_id", ""))
+            if target not in self.owned():
+                # чужой или исходный документ (как № 20095233 из данных банка) помощник не трогает никогда
+                self._log.emit("policy_check", "policy", tool="cancel_draft", step=self.step, status="error",
+                               error_code="NOT_THIS_TALK", input={"document_id": target},
+                               result_brief="документ не из этого разговора: отмена и очистка запрещены")  # fmt: skip
+                raise BankError(BankErrorCode.ACCESS_DENIED, "Документ создан не в этом разговоре",
+                                details={"reason": "not_this_talk", "document_id": target})  # fmt: skip
         guard = self.guard if name in CREATES and args else None
         if guard is not None:
             await guard.before(name, args[0], self)

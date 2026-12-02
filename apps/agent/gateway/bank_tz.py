@@ -991,14 +991,16 @@ class BankTzGateway(TzProducts, LocalReports, Fallbacks, MappedHttpBank):
             return await self.ext_cancel(document_id, idempotency_key)  # заявку банк отменяет сам
         doc = await self.get_document(document_id)
         if doc.status is DocStatus.CANCELLED:
-            return doc
+            return doc.model_copy(update={"details": {**doc.details, "cleared": True}})
         if doc.status not in EDITABLE_STATUSES:
             raise BankError(
                 E.ALREADY_PROCESSED,
                 "Документ уже нельзя отменить",
                 details={"document_id": doc.id, "status": doc.status.value},
             )
-        return await self._patch(document_id, dict.fromkeys(CLEARED))
+        done = await self._patch(document_id, dict.fromkeys(CLEARED))
+        # пометка для ответа: документ не отменён, а очищен — пустая запись в банке осталась (запись 02.12 13:35)
+        return done.model_copy(update={"details": {**done.details, "cleared": True}})
 
     async def hold_for_fraud(self, document_id: str, signals: list[str], *, idempotency_key: str) -> Document:  # noqa: ARG002
         """Пауза «похоже на обман»: внутренняя точка банка (в семи запросах из описания её нет). До конца паузы банк
