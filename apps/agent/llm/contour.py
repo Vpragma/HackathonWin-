@@ -75,36 +75,39 @@ PROVIDER_PREFIX = re.compile(r"^(?:claude|gigachat|openai_compat|local):")
 MODEL_TITLE = re.compile(r"^claude-([a-z]+)-(\d+)-(\d+)$")
 
 
+RULES = "встроенные правила"
+
+
 def title(model: str | None) -> str:
-    """Имя модели для человека: «Claude Haiku 5.5», «GigaChat», «встроенные правила»; незнакомое — как есть."""
+    """Кто отвечает — для клиента: «ИИ» или «встроенные правила». Название модели и её поставщика клиент не видит
+    (запись 07:30, блок 1); оно есть только в пульте сотрудника (`admin.controls.model_title`)."""
     name = PROVIDER_PREFIX.sub("", (model or "stub-rules").strip())  # «claude:claude-haiku-5-5» → без вида провайдера
-    if name.startswith(("stub", "replay", "record")):
-        return "встроенные правила"
-    found = MODEL_TITLE.match(name)
-    if found is not None:
-        return f"Claude {found.group(1).capitalize()} {found.group(2)}.{found.group(3)}"
-    return "GigaChat" if name.lower().startswith("gigachat") else name
+    return RULES if name.startswith(("stub", "replay", "record")) else "ИИ"
+
+
+def reads_photo(model: str | None) -> bool:
+    """Фото счёта читает модель с распознаванием картинок (сейчас — только из семейства claude-*)."""
+    name = PROVIDER_PREFIX.sub("", (model or "").strip())
+    return MODEL_TITLE.match(name) is not None
 
 
 def model_line(settings: Settings, bank: str | None, model: str | None, rules: bool = False) -> str | None:
-    """Строка «Модель: …» на экране банка из ТЗ — всегда: кто отвечает сейчас и что уходит за пределы банка.
+    """Строка на экране банка из ТЗ — всегда: кто отвечает сейчас и что уходит за пределы банка.
     `rules` — модель настроена, но сейчас отвечают правила (исчерпан предел расхода)."""
     if (bank or "") not in CLOSED_BANKS:
         return None
     if closed(settings, bank):
         return line(settings, bank, model)
-    shown = "встроенные правила" if rules else title(model)
-    if shown == "встроенные правила":
-        return "Модель: встроенные правила. Данные банка наружу не уходят."
-    # фото счёта читает только Claude, и уходит оно целиком: имена и счета на снимке метками не заменить
-    photo = ", кроме фото счёта: его модель читает целиком" if shown.startswith("Claude") else ""
-    return f"Модель: {shown}. В модель уходят метки вместо имён, УНП и счетов{photo}."
+    if rules or title(model) == RULES:
+        return "Отвечают встроенные правила. Данные банка наружу не уходят."
+    # фото счёта уходит целиком: имена и счета на снимке метками не заменить
+    photo = ", кроме фото счёта: его ИИ читает целиком" if reads_photo(model) else ""
+    return f"Отвечает ИИ. В него уходят метки вместо имён, УНП и счетов{photo}."
 
 
 def line(settings: Settings, bank: str | None, model: str | None) -> str | None:
-    """Строка для экрана банка с закрытым контуром: какая модель отвечает и что данные остаются внутри."""
+    """Строка для экрана банка с закрытым контуром: кто отвечает и что данные остаются внутри."""
     if not closed(settings, bank):
         return None
-    name = model or "stub-rules"
-    shown = "встроенные правила" if name.startswith("stub") else name
-    return f"Модель: {shown}. Данные банка не покидают контур."
+    who = "Отвечают встроенные правила" if title(model) == RULES else "Отвечает ИИ внутри банка"
+    return f"{who}. Данные банка не покидают контур."

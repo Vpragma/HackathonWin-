@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Any
 
 from apps.agent import texts
 from apps.agent.core import intent, offtopic, payees, tz_talk
-from apps.agent.llm import contour
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification
 from apps.common.agent_response import AgentResponse, Option
@@ -423,7 +422,7 @@ def explain(orch: Orchestrator, run: Run) -> None:
         lines.append(T("why.got_nothing"))
     lines.append(T("why.derived"))
     name = str(r.model or "")
-    lines.append(T("why.by_code") if not name or name.startswith(("stub", "replay")) else T("why.by_model", model=contour.title(name)))
+    lines.append(T("why.by_code") if not name or name.startswith(("stub", "replay")) else T("why.by_model"))
     derived = 0
     for s in r.steps:
         if s.brief and s.status in ("ok", "clarification", "error"):

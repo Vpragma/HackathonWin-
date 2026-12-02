@@ -196,6 +196,16 @@ def two_phrases(said: str) -> bool:
     return len(re.findall(r"[.!?…](?=\s|$)", head)) <= 2
 
 
+@pytest.mark.parametrize("phrase", ["какая ты модель?", "на какой модели ты работаешь", "ты Claude?", "ты chatgpt?", "что за нейросеть", "кто тебя создал"])
+def test_which_model_is_answered_without_a_name(site, phrase):
+    """Запись 07:30, блок 1: на «какая ты модель?» — честно и без названия модели и поставщика."""
+    r = site.chat(phrase)
+    said = text(r)
+    assert r["kind"] == "answer" and said.startswith("Я помощник банка; работаю на языковой модели"), said
+    assert not any(n in said.lower() for n in ("claude", "haiku", "sonnet", "anthropic", "gigachat", "gpt")), said
+    assert not ops(r)
+
+
 def test_there_are_forty_phrases():
     assert len(PHRASES) >= 40 and len(OFF_TOPIC) == 6
 

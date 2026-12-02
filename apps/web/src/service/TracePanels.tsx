@@ -344,7 +344,8 @@ export function ModelView({ traceId, said }: { traceId: string; said?: string })
                 </p>
               ) : null}
               <p className="model-view__meta">
-                {t("model_view.model", { model: x.model })}
+                {/* клиенту — без названия модели и поставщика (запись 07:30, блок 1); название — только в пульте */}
+                {t("model_view.model", { model: /^(stub|replay|record)/.test(x.model ?? "") ? "встроенные правила" : "ИИ" })}
                 {x.tokens_in != null ? `, ${t("model_view.tokens", { tokens_in: String(x.tokens_in), tokens_out: String(x.tokens_out ?? 0) })}` : ""}
               </p>
               {(x.messages ?? [])

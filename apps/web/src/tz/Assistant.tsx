@@ -79,13 +79,10 @@ const PATHS: [RegExp, string][] = [
   [/^GET .*\/clients\/\d+$/, "Данные клиента"],
 ];
 
-/** «claude-haiku-5-5» → «Claude Haiku 5.5»; правила и записи — не модель. */
+/** Клиенту — «ИИ», без названия модели и её поставщика (запись 07:30, блок 1); правила и записи — не модель. */
 export function modelTitle(name: string | null | undefined): string {
   name = (name ?? "").replace(/^(claude|gigachat|openai_compat|local):/, "");
-  if (!name || /^(stub|replay|record)/.test(name)) return "";
-  const m = /^claude-([a-z]+)-(\d+)-(\d+)$/.exec(name);
-  if (m) return `Claude ${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}.${m[3]}`;
-  return /^gigachat/i.test(name) ? "GigaChat" : name;
+  return !name || /^(stub|replay|record)/.test(name) ? "" : "ИИ";
 }
 
 /** Фото .webp и .heic — в JPEG прямо в браузере: их читает не всякая модель. null — браузер такое фото не открывает. */
@@ -462,8 +459,8 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
       {file && file.type.startsWith("image/") && mode && !mode.rules_only ? (
         <p className="tz-chat__note" role="note">
           {mode.models?.some((m) => m.id === "gigachat" && m.active)
-            ? "Фото счёта читает только Claude: выберите её в шапке или приложите PDF."
-            : "Фото счёта прочитает модель целиком: имена, УНП и счета на снимке не скрываются. PDF читает код, в модель он не уходит."}
+            ? "Фото счёта этот ИИ не читает: выберите в шапке «ИИ» или приложите PDF."
+            : "Фото счёта прочитает ИИ целиком: имена, УНП и счета на снимке не скрываются. PDF читает код, в ИИ он не уходит."}
         </p>
       ) : null}
       {fileNote ? (

@@ -239,7 +239,7 @@ def test_cloud_model_is_never_called_for_this_bank(tmp_path):
             r = site.chat(phrase)
             assert r["model"] in (None, "stub-rules"), r["model"]
         mode = site.http.get("/v1/assistant/mode", headers=site.head()).json()
-        assert mode["contour"] == "Модель: встроенные правила. Данные банка не покидают контур."
+        assert mode["contour"] == "Отвечают встроенные правила. Данные банка не покидают контур."
     assert Cloud.calls == 0
     assert "контур банка закрыт" in site.journal_text()
 
@@ -401,7 +401,7 @@ def test_invoice_file_with_a_payee_outside_the_directory(site):
 
 
 def test_model_line_follows_the_switch(tmp_path):
-    """Организаторы разрешили модель (HW_TZ_CLOUD_MODEL=1): на экране «Модель: Claude …», фразу, которую код не узнаёт,
+    """Организаторы разрешили модель (HW_TZ_CLOUD_MODEL=1): на экране «Отвечает ИИ…» (без названия модели), фразу, которую код не узнаёт,
     разбирает модель — и получает метки вместо названия и счёта. Переключили на правила (пульт) — строка меняется."""
     from apps.agent.llm.stub import StubProvider
 
@@ -419,7 +419,7 @@ def test_model_line_follows_the_switch(tmp_path):
     site = TzSite(tmp_path, provider=Cloud(), HW_TZ_CLOUD_MODEL=True)
     with site.http:
         mode = site.http.get("/v1/assistant/mode", headers=site.head()).json()
-        assert mode["model_line"] == "Модель: Claude Haiku 5.5. В модель уходят метки вместо имён, УНП и счетов, кроме фото счёта: его модель читает целиком."
+        assert mode["model_line"] == "Отвечает ИИ. В него уходят метки вместо имён, УНП и счетов, кроме фото счёта: его ИИ читает целиком."
         assert "contour" not in mode
         known = site.chat("Сколько у меня денег?")  # знакомую просьбу разбирает код: быстро и одинаково каждый раз
         assert "44 780,00" in text(known) and not Cloud.seen
@@ -430,7 +430,7 @@ def test_model_line_follows_the_switch(tmp_path):
         assert "ООО Альфа" not in sent and "BY02BPSB30121962750139330000" not in sent and "791006979" not in sent
         site.app.state.agent.orchestrator.provider = StubProvider()  # то же делает переключатель модели в пульте
         mode = site.http.get("/v1/assistant/mode", headers=site.head()).json()
-        assert mode["model_line"] == "Модель: встроенные правила. Данные банка наружу не уходят."
+        assert mode["model_line"] == "Отвечают встроенные правила. Данные банка наружу не уходят."
 
 
 def test_payee_from_an_invoice_is_known_only_to_that_login(site):
