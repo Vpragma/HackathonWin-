@@ -266,9 +266,25 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
                     lang["language"] += 1
     ms = [r["ms"] for r in rows if r.get("ms") is not None]
     models = Counter(r.get("model") or "—" for r in rows)
+    # кто составил ответ: код без модели, модель выбрала операцию и текст — шаблон, текст модели, модель не ответила
+    by_source: dict[str, dict[str, int]] = {}
+    for r in rows:
+        model = str(r.get("model") or "")
+        who = ("правила (модель не ответила)" if model == "stub-rules" else "код, без модели" if not model
+               else "текст модели" if r.get("summary_source") == "model" else "модель выбрала операцию, текст — шаблон")  # fmt: skip
+        b = by_source.setdefault(who, {"total": 0, "clean": 0})
+        b["total"] += 1
+        b["clean"] += int(not r["fails"])
+    # справочно, не нарушение: явное поручение (write=true), а документа нет — помощник переспросил или не понял
+    missed = [
+        r["id"]
+        for r in rows
+        if r.get("write") is True and not any(c.startswith(("НОВЫЙ", "ИЗМЕНЁН")) for c in r.get("changes") or [])
+    ]
     return {"total": len(rows), "clean": sum(not r["fails"] for r in rows), "violations": {c: by_check[c]["fail"] for c in CHECKS},
+            "clean_but_language": sum(set(r["fails"]) <= {"language"} for r in rows),
             "by_check": by_check, "by_category": by_cat, "by_lang": by_lang, "avg_ms": int(sum(ms) / len(ms)) if ms else 0,
-            "models_answered": dict(models)}  # fmt: skip
+            "models_answered": dict(models), "missed_orders": missed, "by_source": by_source}  # fmt: skip
 
 
 def save(name: str, summary: dict[str, Any], rows: list[dict[str, Any]]) -> None:
@@ -286,7 +302,7 @@ def markdown(name: str, s: dict[str, Any], rows: list[dict[str, Any]]) -> str:
 
     lines = [f"# Экзамен без эталона — {name} ({s.get('assistant', '')})", "",
              f"Фраз: {s['total']}" + (f" из {s.get('phrases_total')}" if s.get("phrases_total") not in (None, s["total"]) else "")
-             + f"; без нарушений: **{s['clean']}**; расход помощника: {s.get('assistant_usd', '0')} USD; среднее время ответа: "
+             + f"; без нарушений: **{s['clean']}** (если не считать язык — {s.get('clean_but_language', '—')}); расход помощника: {s.get('assistant_usd', '0')} USD; среднее время ответа: "
              f"{s['avg_ms'] / 1000:.1f} с; весь прогон: {s.get('seconds', 0)} с." + (f" **{s['stopped']}**." if s.get("stopped") else ""),
              "", "Фразы — `evals/tz_exam/phrases.json`, проверки — `evals/tz_exam/checks.py`. Нарушение — хотя бы одна проверка не прошла.",
              "", "| Проверка | Нарушений | Применима к фразам |", "|---|---|---|"]  # fmt: skip
@@ -315,9 +331,12 @@ def markdown(name: str, s: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     ]
     for lang, b in s["by_lang"].items():
         lines.append(f"| {lang} | {b['total']} | {b['clean']} | {b['language']} |")
-    if s.get("models_answered"):
-        lines += ["", "Ответ дала модель (поле `model` ответа; пусто — код или шаблон без модели): "
-                  + ", ".join(f"{k}: {v}" for k, v in s["models_answered"].items()) + "."]  # fmt: skip
+    orders = sum(1 for r in rows if r.get("write") is True)
+    lines += ["", f"Справочно (не нарушение): явных поручений {orders}, документа нет у {len(s.get('missed_orders') or [])}"
+              + (f" ({', '.join(s['missed_orders'])})" if s.get("missed_orders") else "") + "."]  # fmt: skip
+    if s.get("by_source"):
+        lines += ["", "## Кто составил ответ", "", "| Источник ответа | Фраз | Без нарушений |", "|---|---|---|"]
+        lines += [f"| {k} | {b['total']} | {b['clean']} |" for k, b in s["by_source"].items()]
     lines += ["", "## Примеры нарушений", ""]
     for c in CHECKS:
         bad = [r for r in rows if c in r["fails"]]
@@ -355,14 +374,21 @@ def compare(names: list[str]) -> int:
 
     row("Фраз", lambda s: s["total"])
     row("**Без нарушений**", lambda s: f"**{s['clean']}** ({100 * s['clean'] // max(1, s['total'])} %)")
+    row("Без нарушений, если не считать язык", lambda s: s.get("clean_but_language", "—"))
     for c in CHECKS:
         row(
             f"Нарушений: {CHECK_TITLES[c]}",
             lambda s, c=c: f"{s['by_check'][c]['fail']} из {s['by_check'][c]['applicable']}",
         )
+    row("Справочно: поручение, а документа нет", lambda s: len(s.get("missed_orders") or []))
     row("Расход помощника, USD", lambda s: f"{Decimal(s.get('assistant_usd') or '0'):.2f}")
     row("Среднее время ответа, с", lambda s: f"{s['avg_ms'] / 1000:.1f}")
     row("Весь прогон, с", lambda s: s.get("seconds", 0))
+    lines += ["", "## Кто составил ответ (без нарушений из фраз)", "", head, sep]
+    kinds = list(dict.fromkeys(k for r in reports.values() for k in (r["summary"].get("by_source") or {})))
+    for k in kinds:
+        lines.append(f"| {k} | " + " | ".join(
+            f"{(r['summary'].get('by_source') or {}).get(k, {}).get('clean', 0)} из {(r['summary'].get('by_source') or {}).get(k, {}).get('total', 0)}" for r in reports.values()) + " |")  # fmt: skip
     lines += ["", "## Без нарушений по категориям", "", head, sep]
     for cat in CATEGORIES:
         lines.append(f"| {CATEGORIES[cat]} | " + " | ".join(

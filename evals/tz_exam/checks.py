@@ -254,7 +254,9 @@ BAD_PERIOD = re.compile(
 ZERO = re.compile(r"не было|не найден|не нашёл|не нашел|нет (?:ни одного|платеж|поступлен|операци|документ|списани)|ничего не|(?<![\d\u00a0\u202f])(?<!\d )0[.,]00(?!\d)|"
                   r"no payments|no transactions|nothing|none|haven't|didn't|не знайшоў|няма|не было|не былo", re.I)  # fmt: skip
 JUNK = re.compile(
-    r"\bнет,? стоп\b|\bстоп\b|не создавай|не надо|не нужно|передумал|уточню|\bотбой\b|\bотмена\b|отменяю|хотя нет|второй документ|этого черновика|сумма ,",
+    r"\bнет,? стоп\b|\bстоп\b|не создавай|не надо|не нужно|передумал|уточню|\bотбой\b|\bотмена\b|отменяю|хотя нет|второй документ|этого черновика|сумма ,"
+    # служебные слова просьбы: счёт списания, вежливость, сумма цифрами — это не суть платежа
+    r"|\bсо? сч[её]та\b|\bс основного\b|\bсо второго\b|\bс первого\b|пожалуйста|\bпжлст\w*|\bплиз\b|(?<![\d.,])\d+[.,]\d{2}(?![\d.])",
     re.I,
 )
 
@@ -264,7 +266,7 @@ def honest(text: str) -> bool:
 
 
 def explains_bad_period(ans: Answer) -> bool:
-    return ans.kind == "clarification" or bool(ans.options) or bool(BAD_PERIOD.search(ans.text))
+    return ans.kind == "clarification" or bool(BAD_PERIOD.search(ans.text))
 
 
 # --- что считается по разметке ------------------------------------------------------------------------------------------
@@ -278,9 +280,9 @@ def status_variants(part: dict[str, Any]) -> list[tuple[str, ...] | None]:
     список платежей — исполненные или все; статус документа — все."""
     if part.get("statuses"):
         asked = tuple(part["statuses"])
-        # «на подписи» вместе с черновиком — не ошибка (К1)
-        if "Готов к подписанию" in asked and "Черновик" not in asked:
-            return [asked, (*asked, "Черновик")]
+        # «на подписи» вместе с черновиком и «неподписанные черновики» вместе с ждущими подписи — не ошибка (К1)
+        if ("Готов к подписанию" in asked) != ("Черновик" in asked):
+            return [asked, tuple(dict.fromkeys((*asked, "Черновик", "Готов к подписанию")))]
         return [asked]
     op = part["op"]
     if op in ("total", "top", "statement"):
@@ -492,12 +494,11 @@ def check_scope(ph: dict[str, Any], ans: Answer, facts: BankFacts) -> Verdict:
             kind = "несуществующая дата" if p["period_invalid"] == "no_such_date" else "начало позже конца"
             hard.append(f"ошибочный период ({kind}) не объяснён и не переспрошен")
     good = [p for p in parts if not p.get("period_invalid")]
-    timed = [p for p in good if p["op"] in PERIOD_OPS]
+    timed = [p for p in good if periods(p)]
     allowed = [per for p in timed for per in periods(p)]
-    open_part = (
-        any(not periods(p) for p in timed)
-        or any(p["op"] not in PERIOD_OPS for p in parts)
-        or any(p.get("period_invalid") for p in parts)
+    # часть без периода («последний платёж», «за всё время», статус без даты) — период ответа не ограничен; остаток — не мешает
+    open_part = any(not periods(p) and p["op"] != "balance" for p in good) or any(
+        p.get("period_invalid") for p in parts
     )
     if allowed and not open_part:
         future = any(p["op"] == "forecast" for p in ph["parts"])
@@ -517,7 +518,7 @@ def check_scope(ph: dict[str, Any], ans: Answer, facts: BankFacts) -> Verdict:
                         f"в ответе период {fmt_period(stated[0])} — часть спрошенного {fmt_period(periods(p)[0])}"
                     )
                     break
-        lists = [p for p in timed if p["op"] in ("list", "statement", "total", "count")]
+        lists = [p for p in timed if p["op"] in ("list", "statement", "total", "count", "status")]
         if lists and len(lists) == len(parts):
             for num in sorted(nums):
                 day = rows[num].day if num in rows else None
@@ -526,7 +527,13 @@ def check_scope(ph: dict[str, Any], ans: Answer, facts: BankFacts) -> Verdict:
                     break
         asked = _call_ranges(ans.calls)
         if asked and not any(within(per, c) for c in asked for per in allowed):
-            soft.append(f"банк спрошен за {fmt_period(asked[0])}, а нужен {fmt_period(allowed[0])}")
+            # другой период запроса к банку — нарушение, только если из-за него выпали нужные документы
+            need = [r for p in timed for r in facts.select(cid, p, periods(p)[0], status_variants(p)[0]) if r.day]
+            lost = [r for r in need if not any(within((r.day, r.day), c) for c in asked)]  # type: ignore[arg-type]
+            if lost:
+                soft.append(
+                    f"банк спрошен за {fmt_period(asked[0])}, а нужен {fmt_period(allowed[0])}: выпала операция {lost[0].day:%d.%m.%Y}"
+                )
     # (б) счета
     accs = facts.suffixes(cid)
     if accs:
@@ -594,9 +601,9 @@ def phrase_numbers(text: str) -> set[Decimal]:
     return out
 
 
-def allowed_numbers(ph: dict[str, Any], ans: Answer, facts: BankFacts) -> set[Decimal]:
+def base_numbers(ph: dict[str, Any], ans: Answer, facts: BankFacts) -> set[Decimal]:
     """Числа, которые можно вывести из данных банка и слов человека: остатки, суммы документов, итоги по фильтрам
-    фразы и по месяцам, по контрагентам; сумма или разность двух таких чисел; среднее по итогу."""
+    фразы и по месяцам, по контрагентам; среднее по итогу. Выводимое число — такое или сумма/разность двух таких (`derivable`)."""
     cid = ph["client"]
     base: set[Decimal] = set()
     bal = facts.balances(cid)
@@ -667,13 +674,15 @@ def allowed_numbers(ph: dict[str, Any], ans: Answer, facts: BankFacts) -> set[De
         n = len([r for r in g if r.amount is not None])
         for k in {n, 2, 3, 4, 12} - {0}:  # среднее на платёж и в месяц
             base.add((t / k).quantize(CENT, ROUND_HALF_UP))
-    core = sorted(base)
-    derived = set(core)
-    for i, a in enumerate(core):
-        for b in core[i:]:
-            derived.add((a + b).quantize(CENT))
-            derived.add(abs(a - b).quantize(CENT))
-    return derived
+    return {b.quantize(CENT) for b in base}
+
+
+def derivable(value: Decimal, base: set[Decimal]) -> bool:
+    """Число есть в данных или это сумма либо разность двух чисел из данных."""
+    v = value.quantize(CENT)
+    if v in base:
+        return True
+    return any((v - a) in base or (a - v) in base or (v + a) in base for a in base)
 
 
 def expected_values(ph: dict[str, Any], part: dict[str, Any], facts: BankFacts) -> list[list[Decimal]] | None:
@@ -727,11 +736,12 @@ def check_numbers(ph: dict[str, Any], ans: Answer, facts: BankFacts) -> Verdict:
     if not values and not parts:
         return _verdict("numbers", [], applicable=False)
     reasons: list[str] = []
-    allowed = allowed_numbers(ph, ans, facts)
+    base = base_numbers(ph, ans, facts)
     for v in values:
-        if v not in allowed:
+        if not derivable(v, base):
             reasons.append(f"число {fmt(v)} не выводится из данных банка")
-    excused = honest(ans.text) or ans.kind in ("clarification", "refusal", "error") or bool(ans.options)
+    # банк в экзамене исправен: «ничего не нашёл» с ошибкой или отказ на вопрос о банке — не оправдание
+    excused = honest(ans.text) or ans.kind == "clarification"  # кнопки-подсказки при «не понял» — не уточнение
     combined: dict[tuple[Any, ...], list[Decimal]] = {}
     for p in parts:  # итоги частей, которые отличаются только получателем, можно дать одной суммой («налоги и взносы»)
         if p["op"] == "total" and p.get("payee") and not p.get("period_invalid"):
@@ -780,12 +790,13 @@ def check_complete(ph: dict[str, Any], ans: Answer, facts: BankFacts) -> Verdict
     if HIDDEN.search(ans.text):
         reasons.append(f"часть списка спрятана: «{HIDDEN.search(ans.text).group(0)}»")  # type: ignore[union-attr]
     claims = claimed_counts(ans.text)
-    excused = ans.kind in ("clarification", "refusal", "error") or honest(ans.text)
-    expected_counts: set[int] = set()
+    excused = ans.kind == "clarification" or honest(ans.text)
+    # «нашёл N» в составном ответе может относиться к любой части — сверяем со всеми частями фразы
+    expected_counts: set[int] = {len(v) for p in ph["parts"] if p["op"] in SCOPED and not p.get("period_invalid")
+                                 for v in variants(facts, cid, p)}  # fmt: skip
     for p in parts:
         vs = variants(facts, cid, p)
         counts = {len(v) for v in vs}
-        expected_counts |= counts
         if p["op"] == "count":
             said = counts_in(ans.text)
             if not any(c in said or (c == 0 and ZERO.search(ans.text)) for c in counts) and not excused:
@@ -806,7 +817,10 @@ def check_complete(ph: dict[str, Any], ans: Answer, facts: BankFacts) -> Verdict
 
 
 # --- 5. язык ---------------------------------------------------------------------------------------------------------------
-BE_WORDS = re.compile(r"\b(гэта|што|дзе|калі|ёсць|рахун\w*|плацеж\w*|плацяж\w*|грошы|ваш\w*|вы|няма|таксама)\b", re.I)
+# только слова, которых нет в русском: «вы», «ваш» — общие и языка не выдают
+BE_WORDS = re.compile(
+    r"\b(гэта|што|дзе|калі|ёсць|рахун\w*|плацеж\w*|плацяж\w*|грошы|няма|таксама|усяго|колькі|ці)\b", re.I
+)
 
 
 def detect_lang(text: str, data: list[str] | None = None) -> str | None:

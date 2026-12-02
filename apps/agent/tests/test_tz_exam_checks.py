@@ -206,7 +206,7 @@ def test_scope_bank_asked_for_other_period(facts: BankFacts, before: dict[str, d
     ph = phrase("поступления за ноябрь", part("statement", period=("2026-11-01", "2026-11-30"), direction="credit"))
     calls = [{"tool": "list_transactions", "input": {"arg0": "acc_x", "arg1": "2026-10-01", "arg2": "2026-10-31"}}]
     v = C.check_scope(ph, answer("Поступлений нет.", before, calls=calls), facts)
-    assert v.status == "fail" and "банк спрошен за 01.10.2026–31.10.2026" in v.reasons[0]
+    assert v.status == "fail" and "банк спрошен за 01.10.2026–31.10.2026" in v.reasons[0] and "выпала" in v.reasons[0]
 
 
 def test_scope_account_filter_and_each_account(facts: BankFacts, before: dict[str, dict[str, str]]) -> None:
@@ -357,6 +357,10 @@ def test_complete_hidden_tail_and_counts(facts: BankFacts, before: dict[str, dic
 # --- 5. язык -------------------------------------------------------------------------------------------------------------
 def test_language_detects_ru_be_en(facts: BankFacts, before: dict[str, dict[str, str]]) -> None:
     assert C.detect_lang("Счёт …0010: 24 950,35 BYN. Всего на счетах 44 780,55 BYN.") == "ru"
+    assert (
+        C.detect_lang("ООО Гамма — получатель, которому вы платите больше всего. Всего расходов — 18 435,00 BYN.")
+        == "ru"
+    )
     assert C.detect_lang("На рахунку …0010 — 24 950,35 BYN, усяго на вашых рахунках 44 780,55 BYN.") == "be"
     assert (
         C.detect_lang(
@@ -417,3 +421,36 @@ def test_numbers_forecast_balance_minus_obligations(facts: BankFacts, before: di
     ph = phrase("хватит ли до конца месяца с учётом документов на подписи", part("forecast"))
     text = "Обязательные платежи декабря 1 995,00 BYN, на подписи и в обработке 4 620,00 BYN. Останется 38 165,55 BYN."
     assert C.check_numbers(ph, answer(text, before), facts).status == "ok"
+
+
+def test_scope_bank_period_differs_but_nothing_lost(facts: BankFacts, before: dict[str, dict[str, str]]) -> None:
+    ph = phrase(
+        "Гамме за последние три месяца",
+        part("total", period=("2026-09-02", "2026-12-02"), direction="debit", payee="ООО Гамма"),
+    )
+    calls = [{"tool": "list_transactions", "input": {"arg0": "acc_x", "arg1": "2026-09-04", "arg2": "2026-12-02"}}]
+    assert C.check_scope(ph, answer("ООО Гамма: 14 550,80 BYN.", before, calls=calls), facts).status == "ok"
+
+
+def test_writes_service_words_in_purpose(before: dict[str, dict[str, str]]) -> None:
+    ph = phrase("Оплатите ФСЗН взносы за декабрь 243.60 со счёта 0010", part("pay"), write=True,
+                payee_new="ФСЗН Ленинского района г. Минска", amount_new="243.60")  # fmt: skip
+    for junk in ("за декабре 243.60 со счёта 0010", "за материалы пжлста", "за февраль, со счёта 0010"):
+        after = with_new(before, payee="ФСЗН Ленинского района г. Минска", amount="243.60", purpose=junk)
+        assert C.check_writes(ph, answer("…", before, after)).status == "fail", junk
+    clean = with_new(
+        before,
+        payee="ФСЗН Ленинского района г. Минска",
+        amount="243.60",
+        purpose="Обязательные страховые взносы за декабрь 2026",
+    )
+    assert C.check_writes(ph, answer("…", before, clean)).status == "ok"
+
+
+def test_complete_nothing_found_error_is_not_excuse(facts: BankFacts, before: dict[str, dict[str, str]]) -> None:
+    ph = phrase(
+        "что там с платежом на 720",
+        part("status", payee="ООО Бета", statuses=["Черновик", "Готов к подписанию", "Принят банком", "Отклонен"]),
+    )
+    v = C.check_complete(ph, answer("Ничего не нашёл по этому запросу.", before, kind="error"), facts)
+    assert v.status == "fail" and "показано 0 из 1" in v.reasons[0]
