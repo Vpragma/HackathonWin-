@@ -47,14 +47,22 @@ async def create_credit_request(ctx: OpContext, args: CreditRequestInput) -> OpR
     if args.comment and named is None:
         named = next((o for o in same if _short(o.title) and _short(o.title) in args.comment.lower()), None)
     got = ctx.session.resolved.get("amount")  # ответ на вопрос «на какую сумму?»
-    amount = args.amount or (parse_amount(str(got)) if got else None) or _amount_in(said)
+    last = (getattr(ctx.session, "human_messages", None) or [""])[-1]
+    if not got and last and last != ctx.session.message and re.fullmatch(r"[\d\s.,]+(?:\s*(?:byn|бун|руб\w*|р\.?|тыс\w*|к))?", last.strip().lower()):
+        got = last.strip()  # голая сумма в ответ на вопрос: большие суммы ход не кладёт в «решённое» (больше остатка)
+    amount = args.amount or (parse_amount(str(got)) or _amount_in(str(got).lower()) if got else None) or _amount_in(said)
     fits = [o for o in same if amount is not None and (o.min_amount or 0) <= amount <= o.limit]
     offer = min(fits, key=lambda o: o.rate_percent) if fits else (same[0] if same else None)
     if offer is None:
         return not_found("credit_offer")
     step = ctx.step_id
-    ordered = re.search(r"заявк|оформ|пода[йт]|хочу|нужен|нужно|возьм|взять", said) or args.submit or bool(got)
-    if kind == "credit" and ordered and amount is None:
+    words = _intent(said)
+    explicit = words == "order" or bool(got)  # «оформи», «подай заявку» или ответ на «на какую сумму?»
+    wants = explicit or words == "want"  # «хочу кредит», «нужен займ», «дай в долг»
+    ordered = explicit
+    if kind == "credit" and amount is not None and not explicit and MONTHLY_RE.search(said):
+        return _monthly(ctx, result, named or offer if fits or named else None, amount, same, ev)
+    if kind == "credit" and wants and amount is None:
         # сумму за человека не подставляем: спрашиваем и потом сверяем с рамками кредита
         pick = named
         lo = pick.min_amount if pick else min((o.min_amount or Decimal(0)) for o in same)
@@ -121,8 +129,8 @@ async def create_credit_request(ctx: OpContext, args: CreditRequestInput) -> OpR
     )
     # Заявку подаём только по словам человека: вопрос «какой овердрафт мне доступен?» — это чтение условий,
     # даже если модель передала submit=true (шлюз Р-19 пускает операцию и на вопрос об условиях).
-    asked = re.search(r"заявк|оформ|пода[йт]|хочу\s+(взять|оформить|получить)", ctx.session.message.lower())
-    if not (args.submit or (ordered and fits and kind == "credit")) or not asked:
+    asked = explicit or (args.submit and words != "no")
+    if not (asked and (fits or kind == "overdraft")):
         key = "operations.create_credit_request.brief" if kind == "overdraft" else "briefs.credit_offer_credit"
         result.brief = wt(key, limit=money(offer.limit, offer.currency), rate=rate)
         result.summary_lines.insert(0, result.brief)
@@ -139,6 +147,54 @@ async def create_credit_request(ctx: OpContext, args: CreditRequestInput) -> OpR
     except BankError as err:
         return bank_error_result(err)
     return document_result(ctx, result, doc, wt("briefs.credit_request", offer=offer.title))
+
+
+MONTHLY_RE = re.compile(r"в\s+месяц|ежемесячн\w*|плат[её]ж\w*|переплат\w*|переплач\w*|сколько\s+(?:я\s+)?(?:буду\s+)?(?:платить|отдавать)")
+
+
+def _intent(said: str) -> str:
+    """Что человек просит о кредите: «no» — отказался, «order» — оформить, «want» — хочет кредит, «ask» — спрашивает."""
+    if re.search(r"(?<![а-я])не\s+(?:оформля\w*|оформ\w*|подава\w*|подавай|готов\w*|надо|нужно)|ничего\s+не\s+оформ|просто\s+расскажи", said):
+        return "no"
+    if re.search(r"оформ\w*|пода[йть]\w*\s+заявк|заявк\w*|возьми|подготовь", said):
+        return "order"
+    question = "?" in said or re.search(r"(?<![а-я])(?:можно|ли|какой|какая|какие|сколько|сравни\w*|срок\w*|услови\w*|выгодн\w*)(?![а-я])", said)
+    if not question and re.search(r"хочу|нужен|нужна|нужно|надо|дай(?:те)?|займ|в\s+долг|одолж\w*|занять|взять", said):
+        return "want"
+    return "ask"
+
+
+def _monthly(ctx: OpContext, result: OpResult, offer: object, amount: Decimal, same: list, ev: str | None) -> OpResult:
+    """Платёж в месяц по кредиту на сумму: аннуитет по ставке и сроку подходящего кредита (самый длинный срок)."""
+    step = ctx.step_id
+    f_amt = ctx.facts.money(wlabel("credit_amount"), amount, "BYN", step=step, event=None, source="user")
+    result.fact_ids.append(f_amt.id)
+    if offer is None:
+        line = wt("briefs.credit_none", amount=money(amount, "BYN"))
+        result.summary_lines, result.brief = [line, *[wt("steps.credit_tier", offer=o.title, min=money(o.min_amount or Decimal(0), o.currency),
+                                                         limit=money(o.limit, o.currency), rate=str(o.rate_percent).replace(".", ","),
+                                                         term=str(o.term_months or ""), conditions=o.conditions) for o in same]], line  # fmt: skip
+        for o in same:
+            result.fact_ids += [ctx.facts.money(wlabel("credit_min"), o.min_amount or Decimal(0), o.currency, step=step, event=ev).id,
+                                ctx.facts.money(wlabel("credit_limit"), o.limit, o.currency, step=step, event=ev).id,
+                                ctx.facts.text(wlabel("credit_rate"), str(o.rate_percent).replace(".", ","), step=step, event=ev, raw=str(o.rate_percent)).id]  # fmt: skip
+        return result
+    o = offer
+    n = int(o.term_months or 12)  # type: ignore[attr-defined]
+    r = Decimal(str(o.rate_percent)) / Decimal(1200)  # type: ignore[attr-defined]
+    pay = (amount * r / (1 - (1 + r) ** -n)).quantize(Decimal("0.01")) if r else (amount / n).quantize(Decimal("0.01"))
+    over = (pay * n - amount).quantize(Decimal("0.01"))
+    f_rate = ctx.facts.text(wlabel("credit_rate"), str(o.rate_percent).replace(".", ","), step=step, event=ev, raw=str(o.rate_percent))  # type: ignore[attr-defined]
+    f_term = ctx.facts.count(wlabel("credit_term"), n, step=step, event=ev)
+    f_pay = ctx.facts.money(wlabel("credit_monthly"), pay, "BYN", step=step, event=None, source="calc", derived_from=[f_amt.id, f_rate.id, f_term.id],
+                            formula=f"аннуитет: {f_amt.id} × (ставка {f_rate.id} % / 12) ÷ (1 − (1 + ставка/12)^−{f_term.id})")  # fmt: skip
+    f_over = ctx.facts.money(wlabel("credit_overpay"), over, "BYN", step=step, event=None, source="calc", derived_from=[f_pay.id, f_term.id, f_amt.id],
+                             formula=f"{f_pay.id} × {f_term.id} − {f_amt.id}")  # fmt: skip
+    result.fact_ids += [f_rate.id, f_term.id, f_pay.id, f_over.id]
+    line = wt("briefs.credit_monthly", amount=money(amount, "BYN"), offer=o.title, rate=str(o.rate_percent).replace(".", ","),  # type: ignore[attr-defined]
+              term=str(n), pay=money(pay, "BYN"), over=money(over, "BYN"))  # fmt: skip
+    result.summary_lines, result.brief = [line, wt("steps.credit_monthly_note")], line
+    return result
 
 
 def _short(title: str) -> str:

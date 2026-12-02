@@ -588,8 +588,11 @@ class Orchestrator:
         )
         gw = JournaledGateway(inner, log, backoff_s=self.read_backoff_s)
         await bank_caps.attach(self, gw, inner, ident.bank or None)  # что умеет банк — от его переходника
-        raw_message = intent.fix_accounts(intent.redact_codes((req.message or "").strip()))
-        if (ident.bank or "") == tz_talk.BANK:
+        said_now = (req.message or "").strip()
+        sum_asked = session.pending is not None and session.pending.topic == "amount"
+        # ответ на «на какую сумму?»: «240 000» — сумма, а не код из SMS (кредит «Развитие» — до 250 000)
+        raw_message = intent.fix_accounts(said_now if sum_asked and intent.BARE_CODE_RE.fullmatch(said_now) else intent.redact_codes(said_now))
+        if (ident.bank or "") == tz_talk.BANK and not (sum_asked and intent.BARE_CODE_RE.fullmatch(said_now)):
             raw_message = tz_talk.hide_codes(raw_message)  # код, названный в чате, дальше не идёт
         # «pfgkfnb rjdfk`de 300» — русские слова не в той раскладке: читаем их так, как человек их набирал
         if not intent.translit_like(raw_message):
