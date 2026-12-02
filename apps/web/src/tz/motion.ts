@@ -9,13 +9,21 @@ export function reducedMotion(): boolean {
   return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 }
 
-/** Адрес и навигация обновляются сразу. Браузер снимает содержимое вкладок по обе стороны перехода. */
+function level(path: string, tabs: ReadonlySet<string>): number {
+  return tabs.has(path) ? 0 : path.split("/").filter(Boolean).length;
+}
+
+/** Адрес и навигация обновляются сразу. Браузер снимает содержимое экранов по обе стороны перехода:
+ *  между вкладками — сменой без сдвига, вглубь (настройки, карточка, выписка) — наездом справа, назад — обратно. */
 export function useTabTransition(paths: ReadonlySet<string>) {
   const location = useLocation();
   const [shown, setShown] = useState(location);
-  const isTabChange = location.pathname !== shown.pathname && paths.has(location.pathname) && paths.has(shown.pathname);
+  const changed = location.pathname !== shown.pathname;
+  const from = level(shown.pathname, paths);
+  const to = level(location.pathname, paths);
+  const type = to > from ? "tz-push" : to < from ? "tz-pop" : "tz-tab";
   const animate =
-    isTabChange &&
+    changed &&
     Boolean(document.startViewTransition) &&
     CSS.supports("selector(:active-view-transition-type(tz-tab))") &&
     !reducedMotion();
@@ -28,7 +36,7 @@ export function useTabTransition(paths: ReadonlySet<string>) {
     }
     let cancelled = false;
     document.startViewTransition({
-      types: ["tz-tab"],
+      types: [type],
       update: () => {
         if (!cancelled) flushSync(() => setShown(location));
       },
@@ -36,7 +44,7 @@ export function useTabTransition(paths: ReadonlySet<string>) {
     return () => {
       cancelled = true;
     };
-  }, [location, shown, animate]);
+  }, [location, shown, animate, type]);
 
   return animate ? shown : location;
 }

@@ -3212,6 +3212,12 @@ html:has(.tz-app) body {
 @keyframes tz-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes tz-fade-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes tz-enter-detail { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: none; } }
+@keyframes tz-sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes tz-dialog-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes tz-push-in { from { opacity: 0; transform: translateX(32px); } to { opacity: 1; transform: none; } }
+@keyframes tz-push-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(-16px); } }
+@keyframes tz-pop-in { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
+@keyframes tz-pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(32px); } }
 @keyframes tz-tab-in {
   from { opacity: 0; }
   50% { opacity: .5; }
@@ -3223,7 +3229,27 @@ html:has(.tz-app) body {
   to { opacity: 0; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .tz-frame > .tz-page, .tz-sheet, .tz-dialog { animation: tz-enter-detail 225ms cubic-bezier(.4,0,.2,1); }
+  .tz-frame > .tz-page, .tz-dialog { animation: tz-enter-detail 225ms cubic-bezier(.4,0,.2,1); }
+  /* лист снизу выезжает из-под края, подложка темнеет следом */
+  .tz-veil { animation: tz-fade-in 200ms ease-out both; }
+  .tz-veil > .tz-sheet { animation: tz-sheet-up 300ms cubic-bezier(.2,.8,.2,1) both; }
+  .tz-veil--center > .tz-dialog { animation: tz-dialog-in 220ms cubic-bezier(.2,.8,.2,1) both; }
+  /* где браузер умеет переходы экранов, экран въезжает переходом, а не своим подъёмом — иначе движение двойное */
+  @supports selector(:active-view-transition-type(tz-tab)) {
+    .tz-frame > .tz-page { animation: none; }
+  }
+  /* вглубь и назад: содержимое едет, шапка банка и рамка телефона стоят */
+  html:active-view-transition-type(tz-push, tz-pop) .tz-app:not([data-path="/tz/assistant"]) :is(.tz-frame > .tz-page, .tz-screen > .tz-scroll),
+  html:active-view-transition-type(tz-push, tz-pop) .tz-frame > .tz-chat:not([hidden]) { view-transition-name: tz-content; }
+  html:active-view-transition-type(tz-push, tz-pop)::view-transition-old(root),
+  html:active-view-transition-type(tz-push, tz-pop)::view-transition-new(root) { animation-duration: 200ms; }
+  html:active-view-transition-type(tz-push, tz-pop)::view-transition-group(tz-content) { animation: none; overflow: clip; }
+  html:active-view-transition-type(tz-push, tz-pop)::view-transition-old(tz-content),
+  html:active-view-transition-type(tz-push, tz-pop)::view-transition-new(tz-content) { width: 100%; height: auto; object-fit: none; object-position: 50% 0; }
+  html:active-view-transition-type(tz-push)::view-transition-old(tz-content) { animation: tz-push-out 260ms cubic-bezier(.2,.8,.2,1) both; }
+  html:active-view-transition-type(tz-push)::view-transition-new(tz-content) { animation: tz-push-in 260ms cubic-bezier(.2,.8,.2,1) both; }
+  html:active-view-transition-type(tz-pop)::view-transition-old(tz-content) { animation: tz-pop-out 260ms cubic-bezier(.2,.8,.2,1) both; }
+  html:active-view-transition-type(tz-pop)::view-transition-new(tz-content) { animation: tz-pop-in 260ms cubic-bezier(.2,.8,.2,1) both; }
   .tz-loading-list[data-reveal] .tz-loading-list__placeholder { animation: tz-fade-out 180ms ease-out both; }
   .tz-loading-list[data-reveal] .tz-loading-list__content { animation: tz-fade-in 180ms ease-out both; }
   html:active-view-transition-type(tz-tab) .tz-app:not([data-path="/tz/assistant"]) :is(.tz-frame > .tz-page, .tz-screen > .tz-scroll),
