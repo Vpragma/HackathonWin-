@@ -617,7 +617,7 @@ def test_q089_latest_payment_of_all(site, fake, phrase: str) -> None:
     premise = "no_history" if "пустая" in phrase else None
     r = say(site, fake, phrase, [{"ask": "payments", "latest": True, "statuses": ["executed"], "premise": premise}])
     got = text_of(r)
-    assert "20095228" in got and "215,00" in got and "Ваши платежи" not in got, got
+    assert "20095229" in got and "380,00" in got and "Ваши платежи" not in got, got
     assert ("не пустая" in got) == bool(premise), got
 
 

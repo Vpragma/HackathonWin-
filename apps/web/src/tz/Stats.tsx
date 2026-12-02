@@ -96,7 +96,7 @@ function Distribution({ groups, total, bars }: { groups: Group[]; total: number;
         end += share;
         if (!share) return null;
         const angle = (start + share / 2) * Math.PI * 2 - Math.PI / 2;
-        const lift = active === i ? 7 : 0;
+        const lift = active === i && share < 0.999 ? 7 : 0;
         return (
           <g
             key={g.key}
@@ -113,8 +113,9 @@ function Distribution({ groups, total, bars }: { groups: Group[]; total: number;
               fill="none"
               stroke={tone(i)}
               strokeWidth={active === i ? 40 : 36}
-              strokeDasharray={`${Math.max(0.01, share * 100 - (groups.length > 1 ? 0.26 : 0))} 100`}
-              strokeDashoffset={-100 * start}
+              // одна категория — сплошное кольцо без штриха: иначе на стыке начала и конца видна тонкая линия
+              strokeDasharray={share >= 0.999 ? undefined : `${Math.max(0.01, share * 100 - (groups.length > 1 ? 0.26 : 0))} 100`}
+              strokeDashoffset={share >= 0.999 ? undefined : -100 * start}
               transform="rotate(-90 125 105)"
             />
             {share >= 0.065 && (
@@ -503,6 +504,15 @@ export function Stats() {
           >
             {panel === "period" && (
               <div className="tz-stats__choices">
+                <RangePick
+                  from={period.from}
+                  to={period.to}
+                  onPick={(from, to) => {
+                    setParams({ from, to }, { replace: true });
+                    setOpen(null);
+                    setPanel(null);
+                  }}
+                />
                 {months
                   .slice()
                   .reverse()
@@ -563,4 +573,38 @@ function twoLines(text: string, max: number): string[] {
     }
   }
   return lines.map((l) => (l.length > max ? l.slice(0, max - 1) + "…" : l));
+}
+
+/** Свой период: с дня по день, не длиннее трёх месяцев и не в будущем. */
+function RangePick({ from, to, onPick }: { from: string; to: string; onPick: (from: string, to: string) => void }) {
+  const [a, setA] = useState(from);
+  const [b, setB] = useState(to);
+  const today = new Date();
+  const max = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const limit = (() => {
+    if (!a) return max;
+    const d = new Date(a + "T00:00:00");
+    d.setMonth(d.getMonth() + 3);
+    const s = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    return s < max ? s : max;
+  })();
+  const problem = !a || !b ? "Выберите обе даты." : a > b ? "Начало позже конца." : b > limit ? "Не больше трёх месяцев." : "";
+  return (
+    <div className="tz-range">
+      <div className="tz-range__row">
+        <label>
+          <span>С</span>
+          <input type="date" value={a} max={max} onChange={(e) => setA(e.target.value)} />
+        </label>
+        <label>
+          <span>По</span>
+          <input type="date" value={b} min={a || undefined} max={limit} onChange={(e) => setB(e.target.value)} />
+        </label>
+      </div>
+      {problem && a && b ? <small className="tz-range__bad">{problem}</small> : <small>Период — не больше трёх месяцев.</small>}
+      <button type="button" className="tz-primary" disabled={Boolean(problem)} onClick={() => onPick(a, b)}>
+        Показать
+      </button>
+    </div>
+  );
 }

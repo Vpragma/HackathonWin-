@@ -105,6 +105,10 @@ export type Kind2 = "overdraft" | "credit";
  * Доступный лимит — из данных банка, помощник его не вычисляет
  */
 export type Limit = string;
+/**
+ * Сумма кредита от — чем больше, тем ниже ставка
+ */
+export type MinAmount = string | null;
 export type RatePercent = string;
 export type TermMonths = number | null;
 export type Title3 = string;
@@ -140,7 +144,7 @@ export type EarlyWithdrawal = boolean;
  * dpo_…
  */
 export type Id4 = string;
-export type MinAmount = string;
+export type MinAmount1 = string;
 /**
  * Годовая ставка, %
  */
@@ -443,6 +447,7 @@ export interface CreditOffer {
   id: Id2;
   kind: Kind2;
   limit: Limit;
+  min_amount?: MinAmount;
   rate_percent: RatePercent;
   term_months?: TermMonths;
   title: Title3;
@@ -471,7 +476,7 @@ export interface DepositOffer {
   currency?: Currency4;
   early_withdrawal?: EarlyWithdrawal;
   id: Id4;
-  min_amount: MinAmount;
+  min_amount: MinAmount1;
   rate_percent: RatePercent2;
   term_days: TermDays;
   title: Title5;

@@ -108,6 +108,9 @@ class Fact(Model):
     source_event_id: str | None = Field(default=None, description="Событие bank_response — ответ банка")
     derived_from: list[str] = Field(default_factory=list, description="Для расчёта в коде: факты-аргументы")
     formula: str | None = Field(default=None, description="«f3 − f5 − f6» — для «Почему так?»")
+    request: str | None = Field(default=None, description="Запрос к банку, из ответа которого число: «GET …/balance»")
+    request_id: str | None = Field(default=None, description="X-Request-ID этого запроса")
+    at: str | None = Field(default=None, description="Когда банк ответил (ISO 8601)")
 
 
 CheckResult = Literal["passed", "warning", "failed", "not_checked"]

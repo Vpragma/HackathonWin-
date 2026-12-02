@@ -183,7 +183,7 @@ def test_other_clients(site):
 def test_incoming_payments_are_not_the_clients_documents(site):
     """Поступление — строка выписки, а не документ клиента: в платежи, получатели и счета клиента оно не попадает."""
     r = site.chat("Покажи мои платежи")
-    assert text(r).startswith("Ваши платежи: 23 на 33 926,30 BYN")
+    assert text(r).startswith("Ваши платежи: 24 на 34 306,30 BYN")
     r = site.chat("Сколько у меня денег?")
     assert "не числится" not in text(r) and "запросов: 2" in text(r)  # счета плательщиков не стали «счетами клиента»
     r = site.chat("покажи поступления за ноябрь")
