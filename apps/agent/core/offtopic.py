@@ -70,6 +70,12 @@ ABOUT_HELP_RE = re.compile(
     A + r"(?:чем\s+(?:\S+\s+){0,2}?(?:можешь|сможешь|можете|сможете|будешь|полез\w*)(?:\s+\S+){0,2}?(?:\s+помо\w*)?"
     r"|что\s+(?:\S+\s+)?умее\w*|бизнес\w*|предпринимат\w*|мо(?:ему|ей|им|ими|ё|е|и)\s+(?:\S+\s+)?дел\w*|(?:мо[йяеи]м?|наш\w*)\s+ип)" + Z
 )
+# возражение на только что подготовленный документ: «это не последний», «не тот», «неправильно» — не «не по теме»
+# (снимок 03.12 02:30: «это не последний ну ты ферзь» после черновика — отказ «На общие вопросы не отвечаю»)
+NOT_THAT_RE = re.compile(
+    A + r"(?:не\s+(?:тот|та|то|те|этот|эта|это|туда|тому|так|последн\w*|правильн\w*|верн\w*)|неправильн\w*|неверн\w*|ошиб\w*|"
+    r"перепута\w*|не\s+он[аио]?)" + Z
+)
 MATH_RE = re.compile(r"(?:сколько\s+будет|посчитай|вычисли|реши|чему\s+равно)?[\s:]*(-?\d{1,9}(?:[.,]\d{1,4})?)\s*(\+|-|−|–|\*|×|x|х|/|:|÷|умножить\s+на|разделить\s+на|поделить\s+на|плюс|минус)\s*(-?\d{1,9}(?:[.,]\d{1,4})?)\s*[=?.!]*")
 ADD, SUB, MUL = {"+", "плюс"}, {"-", "−", "–", "минус"}, {"*", "×", "x", "х", "умножить на"}
 WHAT_RE = re.compile(A + r"(?:что\s+(?:такое|значит|означает)|кто\s+так(?:ой|ие)|расшифруй|объясни,?\s+что\s+такое)\s+([а-яa-z][а-яa-z -]{1,30}?)[\s?.!]*$")
@@ -263,6 +269,14 @@ def finish(orch: Orchestrator, run: Run) -> None:
     message = run.raw_message or run.message
     real = bool(model) and not (run.model_name or "stub").startswith(("stub", "replay"))
     about = real and ABOUT_HELP_RE.search(low_of(message)) is not None and kind(message) is None
+    if run.session.drafts and NOT_THAT_RE.search(low_of(message)) and kind(message) in (None, "out", "rude"):
+        # возражение на черновик этого разговора: спросить, что поправить, а не отказывать «не по теме»
+        number = list(run.session.drafts.values())[-1][0]
+        run.model_text = None
+        run.summary_lines = [texts.t("offtopic.not_that", number=number)]
+        run.summary_key, run.keep_template, run.keep_lines = "answer", True, 1
+        run.log.emit("verification", "system", tool="off_topic", result_brief="возражение на черновик разговора: вопрос, что поправить")
+        return
     if not BANK_RE.search(low_of(message)) and not DEED_RE.search(low_of(message)) and not re.search(r"\d", message) and not about:
         # не по теме — чёткий отказ всегда, а не «не понял» (запись 02.12 11:45, п. 2; «сколько стоят блины»)
         run.model_text = None
