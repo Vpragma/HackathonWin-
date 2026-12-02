@@ -19,7 +19,7 @@ interface SessionContextValue {
   endReason: SessionEndReason | null;
   loginDemo(profile: DemoProfile): Promise<void>;
   /** Сайт по ссылке: новый гость без пароля, возвращение того же гостя, готовый клиент по паролю. */
-  loginGuest(): Promise<void>;
+  loginGuest(profile?: string): Promise<void>;
   resumeGuest(bank: BankId): Promise<void>;
   loginPassword(login: string, password: string): Promise<void>;
   logout(): Promise<void>;
@@ -79,8 +79,8 @@ export function SessionProvider({ api, children }: { api: Api; children: ReactNo
     [api, store],
   );
 
-  const loginGuest = useCallback(async () => {
-    const result = await api.bank.guestLogin();
+  const loginGuest = useCallback(async (profile?: string) => {
+    const result = await api.bank.guestLogin(profile);
     saveGuest(currentBank(), result);
     setEndReason(null);
     store(result);

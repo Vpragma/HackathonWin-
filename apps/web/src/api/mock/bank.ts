@@ -203,9 +203,10 @@ export function createMockBankApi(state = new MockBankState()): BankApi {
         ],
       };
     },
-    async guestLogin() {
-      const main = await this.demoLogin("main");
-      return { ...main, client: { ...main.client, id: "cl_guest12", short_name: "Гость 12", name: "Гость 12" } };
+    async guestLogin(profile?: string) {
+      const main = await this.demoLogin(profile === "second" ? "second" : "main");
+      const name = profile ? (main.client.short_name ?? main.client.name) : "Гость 12";
+      return { ...main, client: { ...main.client, id: "cl_guest12", short_name: name, name } };
     },
     async passwordLogin(login) {
       return this.demoLogin(login === "second" ? "second" : "main");

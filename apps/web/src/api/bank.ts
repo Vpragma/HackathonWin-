@@ -34,7 +34,8 @@ export interface LoginOptions {
 export interface BankApi {
   demoLogin(profile: DemoProfile): Promise<LoginResult>;
   loginOptions(): Promise<LoginOptions>;
-  guestLogin(): Promise<LoginResult>;
+  /** Гость сайта; `profile` — кем войти на экране «Войти как»: своя копия данных этого готового клиента. */
+  guestLogin(profile?: string): Promise<LoginResult>;
   passwordLogin(login: string, password: string): Promise<LoginResult>;
   logout(accessToken: string): Promise<void>;
   getClient(accessToken: string): Promise<ClientProfile>;
@@ -96,7 +97,7 @@ export function createHttpBankApi(base: string = config.bankBase): BankApi {
   return {
     demoLogin: (profile) => requestJson<LoginResult>(base, bankPaths.demoLogin, { method: "POST", body: { profile } }),
     loginOptions: () => requestJson<LoginOptions>(base, bankPaths.loginOptions),
-    guestLogin: () => requestJson<LoginResult>(base, bankPaths.guestLogin, { method: "POST", body: {} }),
+    guestLogin: (profile) => requestJson<LoginResult>(base, bankPaths.guestLogin, { method: "POST", body: profile ? { profile } : {} }),
     passwordLogin: (login, password) => requestJson<LoginResult>(base, bankPaths.passwordLogin, { method: "POST", body: { login, password } }),
     logout: (token) => requestJson<void>(base, bankPaths.logout, { method: "POST", token }),
     getClient: (token) => requestJson<ClientProfile>(base, bankPaths.client, { token }),

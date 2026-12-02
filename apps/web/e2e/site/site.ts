@@ -152,7 +152,9 @@ export const test = base.extend<{ problems: string[]; home: Page }, { site: Site
       if (r.status() >= 400) problems.push(`${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`);
     });
     await page.goto(site.url);
-    await page.getByRole("button", { name: "Попробовать как гость" }).click();
+    // корневой адрес — три банка (запись 02.12 07:40, Г): «Вежа» → «Войти как» → первый клиент
+    await page.getByRole("button", { name: /Банк Вежа/ }).click();
+    await page.locator(".login__others .login__client").first().click();
     await expect(page.getByLabel("Сообщение помощнику").last()).toBeVisible({ timeout: 30_000 });
     await use(page);
   },

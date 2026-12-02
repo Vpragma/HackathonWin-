@@ -17,6 +17,7 @@ import { PassportScreen } from "./screens/PassportScreen";
 import { PanelProvider } from "./service/ServicePanel";
 import { Shell } from "./shell/Shell";
 import { StandBoard } from "./screens/StandBoard";
+import { SiteHome } from "./site/SiteHome";
 import { useSite } from "./site/useSite";
 
 /** Пульт банка — отдельная страница со своим входом; клиенту его код не загружается. */
@@ -51,8 +52,12 @@ function RequireSession({ children }: { children: ReactNode }) {
 
 function LoginRoute() {
   const { session } = useSession();
-  const from = (useLocation().state as { from?: string } | null)?.from;
+  const site = useSite();
+  const location = useLocation();
+  const from = (location.state as { from?: string } | null)?.from;
   if (session) return <Navigate to={from ?? "/"} replace />;
+  // сайт по ссылке: пока банк не выбран — три банка отдельными входами (запись 02.12 07:40, Г)
+  if (site.public && !new URLSearchParams(location.search).get("bank")) return <SiteHome />;
   return <LoginScreen />;
 }
 

@@ -62,6 +62,7 @@ export function LoginScreen() {
   const [way, setWay] = useState<Way>(null);
   const [login, setLogin] = useState("main");
   const [password, setPassword] = useState("");
+  const [picked, setPicked] = useState("");
   const guest = savedGuest(bank);
 
   // Второй банк показываем, только если он запущен; не отвечает — входим в первый, как раньше.
@@ -141,7 +142,12 @@ export function LoginScreen() {
           </p>
         ) : null}
 
-        {twoBanks ? (
+        {site.public ? (
+          <a className="login__staff login__back" href="/">
+            ← {t("login.all_banks")}
+          </a>
+        ) : null}
+        {twoBanks && !site.public ? (
           <section className="login__bank" aria-labelledby="bank-title">
             <h2 id="bank-title" className="login__demo-title">
               {t("login.bank_title")}
@@ -170,16 +176,28 @@ export function LoginScreen() {
                 {t("login.guest_resume", { name: guest.client.short_name || guest.client.name })}
               </button>
             ) : null}
-            <button
-              type="button"
-              className={`button ${guest ? "button--secondary" : "button--primary"} button--wide`}
-              aria-busy={busy === "guest"}
-              disabled={busy !== null || options?.guest.open === false}
-              onClick={() => run("guest", loginGuest)}
-            >
-              {t(guest ? "login.guest_new" : "login.guest_button")}
-            </button>
-            <p className="login__hint">{t("login.guest_hint")}</p>
+            {/* «Войти как» (запись 02.12 07:40, Г): как у банка из ТЗ — список клиентов, у посетителя своя копия данных */}
+            <h2 className="login__demo-title">{t("login.as_title")}</h2>
+            <ul className="login__others">
+              {(options?.clients ?? []).map((c) => (
+                <li key={c.login}>
+                  <button
+                    type="button"
+                    className="login__client"
+                    disabled={busy !== null || options?.guest.open === false}
+                    aria-busy={busy === "guest" && picked === c.login}
+                    onClick={() => {
+                      setPicked(c.login);
+                      void run("guest", () => loginGuest(c.login));
+                    }}
+                  >
+                    <span className="login__client-name">{c.name}</span>
+                    {c.about ? <span className="login__client-about">{c.about}</span> : null}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p className="login__hint">{t("login.as_hint")}</p>
               </>
             )}
 

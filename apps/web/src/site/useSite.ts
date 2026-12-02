@@ -14,18 +14,22 @@ const HOME: SiteMode = { public: false, staff: false, ready: true };
 const UNKNOWN: SiteMode = { public: false, staff: false, ready: false };
 let known: SiteMode | null = null;
 
+/** Заглушка для проверок вида: ?site=1 — как на сайте. Известно сразу, без ожидания. */
+function mockMode(): SiteMode {
+  let on = false;
+  try {
+    if (new URLSearchParams(window.location.search).has("site")) sessionStorage.setItem("hw.mock.site", "1");
+    on = sessionStorage.getItem("hw.mock.site") === "1";
+  } catch {
+    on = false;
+  }
+  return on ? { public: true, staff: true, ready: true } : HOME;
+}
+
 async function load(): Promise<SiteMode> {
   if (known) return known;
   if (config.apiMode === "mock") {
-    // заглушка для проверок вида: ?site=1 — как на сайте
-    let on = false;
-    try {
-      if (new URLSearchParams(window.location.search).has("site")) sessionStorage.setItem("hw.mock.site", "1");
-      on = sessionStorage.getItem("hw.mock.site") === "1";
-    } catch {
-      on = false;
-    }
-    known = on ? { public: true, staff: true, ready: true } : HOME;
+    known = mockMode();
     return known;
   }
   try {
@@ -39,7 +43,7 @@ async function load(): Promise<SiteMode> {
 }
 
 export function useSite(): SiteMode {
-  const [mode, setMode] = useState<SiteMode>(known ?? UNKNOWN);
+  const [mode, setMode] = useState<SiteMode>(() => known ?? (config.apiMode === "mock" ? mockMode() : UNKNOWN));
   useEffect(() => {
     let alive = true;
     void load().then((m) => alive && setMode(m));
