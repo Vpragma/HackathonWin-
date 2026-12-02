@@ -200,6 +200,55 @@ def since(low: str, today: date) -> tuple[date, date] | None:
     return start, finish
 
 
+FULL_DATE_RE = re.compile(r"(?<![\d.,])(\d{1,2})[./](\d{1,2})[./](\d{4})(?![\d.,]*\d)")
+PREP_DATE_RE = re.compile(A + r"(?:с|со|по|до|за|от|на)\s+(\d{1,2})[./](\d{1,2})(?![\d.,]*\d)")
+WORD_DATE_RE = re.compile(r"(?<![\d.,])(\d{1,2})\s+(" + MONTH + r")(?:\s+(\d{4}))?")
+
+
+def bad_period(low: str, today: date) -> tuple[str, str] | None:
+    """Период с ошибкой: «с 30.11.2026 по 01.11.2026» — конец раньше начала («reversed»), «за 31 ноября» — такой даты нет
+    («invalid»). Молча менять даты местами или брать весь месяц нельзя (q096 набора команды): сказать прямо."""
+    for m in (*FULL_DATE_RE.finditer(low), *PREP_DATE_RE.finditer(low)):
+        year = int(m.group(3)) if m.re is FULL_DATE_RE else today.year
+        if not 1 <= int(m.group(2)) <= 12 or re.match(r"\s*(?:byn|руб|р\.|бун|бел)", low[m.end() :]):
+            continue  # «на 12.50», «по 30.02 рубля» — это суммы, а не даты
+        try:
+            date(year, int(m.group(2)), int(m.group(1)))
+        except ValueError:
+            return "invalid", m.group(0).strip()
+    for m in WORD_DATE_RE.finditer(low):
+        try:
+            date(int(m.group(3) or today.year), _month(m.group(2)), int(m.group(1)))
+        except ValueError:
+            return "invalid", m.group(0).strip()
+    spread = re.sub(r"(?<![\d.])(\d{1,2})\s*(по|до|-|–)\s*(\d{1,2})\s+(" + MONTH + r")", r"\1 \4 \2 \3 \4", low)
+    m = SINCE_RE.search(spread)
+    if m is None or not m.group(2):
+        return None
+    first, last = _dm(m.group(1)), _dm(m.group(2))
+    if first is None or last is None:
+        return None
+    year_a, year_b = first[2] or last[2] or 0, last[2] or first[2] or 0
+    if (year_a, first[1], first[0]) > (year_b, last[1], last[0]):
+        said = RANGE_SAID_RE.search(low) or SINCE_RE.search(low)
+        return "reversed", (said.group(0) if said else m.group(0)).strip()
+    return None
+
+
+_ONE = r"\d{1,2}(?:[./]\d{1,2}(?:[./]\d{4})?)?(?:\s+" + MONTH + r")?(?:\s+\d{4})?"
+RANGE_SAID_RE = re.compile(A + r"(?:с|со|от)\s+" + _ONE + r"\s*(?:по|до|-|–)\s*" + _ONE)
+
+
+def _dm(words: str) -> tuple[int, int, int | None] | None:
+    """День, месяц и год (если назван): «30.11.2026», «15.11», «20 ноября»."""
+    w = words.strip()
+    if m := re.fullmatch(r"(\d{1,2})[./ ](\d{1,2})(?:[./ ](\d{4}))?", w):
+        return int(m.group(1)), int(m.group(2)), int(m.group(3)) if m.group(3) else None
+    if m := re.fullmatch(r"(\d{1,2})\s+(" + MONTH + r")(?:\s+(\d{4}))?", w):
+        return int(m.group(1)), _month(m.group(2)), int(m.group(3)) if m.group(3) else None
+    return None
+
+
 async def accounts_of(run: Run) -> list[Account]:
     from apps.agent.gateway.bank_tz import FOREIGN_ACCOUNT_TITLE
 
