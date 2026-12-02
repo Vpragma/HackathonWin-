@@ -143,7 +143,7 @@ def digest(doc: dict[str, Any]) -> str:
 
 class TzBank:
     def __init__(self, data_dir: Path, clock: Clock, *, processing_delay_ms: int = 1500, otp_ttl_s: int = 300,
-                 fraud_pause_s: int = 60, ids: TzBank | None = None) -> None:  # fmt: skip
+                 fraud_pause_s: int = 60, ids: TzBank | None = None, seed: TzBank | None = None) -> None:  # fmt: skip
         self.ids = ids  # копия данных посетителя: номера документов выдаёт главный банк, у двух копий они не совпадают
         self.data_dir = data_dir
         self.clock = clock
@@ -152,7 +152,17 @@ class TzBank:
         self.otp_ttl = timedelta(seconds=otp_ttl_s)
         self.requests: deque[dict[str, Any]] = deque(maxlen=500)  # что спросили у банка: для журнала и пульта
         self.faults: dict[str, dict[str, Any]] = {}
-        self.load()
+        if seed is None:
+            self.load()
+        else:
+            # Статические справочники только читаются. Остатки и списки документов свои;
+            # исходный документ копируется перед первым доступом к изменяемой записи.
+            self.clients, self.directory, self.links = seed.clients, seed.directory, seed.links
+            self.balances = seed.balances.copy()
+            self.documents = {cid: list(rows) for cid, rows in seed.documents.items()}
+            self.strict_iban, self.user_id, self.next_id = seed.strict_iban, seed.user_id, seed.next_id
+            self._runtime()
+            self._shared_until = seed.next_id
 
     # --- данные -------------------------------------------------------------------------------------------------
     def _read(self, name: str) -> Any:
@@ -180,7 +190,7 @@ class TzBank:
         self.documents: dict[int, list[dict[str, Any]]] = {cid: [] for cid in self.clients}
         for path in sorted(self.data_dir.glob("documents_*.json")):
             cid = int(path.stem.split("_", 1)[1])
-            self.documents.setdefault(cid, []).extend(copy.deepcopy(self._read(path.name)))
+            self.documents.setdefault(cid, []).extend(self._read(path.name))
         # Контрольные разряды счёта проверяются, если сам набор данных их соблюдает (свой набор — да; в черновом наборе
         # организаторов двенадцать счетов с неверными разрядами, там проверяется только вид счёта).
         every = [a for c in self.clients.values() for a in c.get("accounts") or []]
@@ -191,6 +201,11 @@ class TzBank:
         creators = [int(d["customerCreatorId"]) for docs in self.documents.values() for d in docs]
         # пользователь, от имени которого созданы документы в данных: он же создаёт и подписывает новые
         self.user_id = max(set(creators), key=creators.count) if creators else 30700047
+        self._runtime()
+
+    def _runtime(self) -> None:
+        self._shared_until = 0
+        self._detached: set[int] = set()
         self.created: dict[tuple[int, str], tuple[str, int]] = {}  # (клиент, ключ) → (тело, документ)
         self.signed: dict[tuple[int, str], tuple[int, str]] = {}  # (клиент, ключ) → (документ, тело)
         self.accepted_at: dict[int, datetime] = {}
@@ -301,13 +316,16 @@ class TzBank:
             rows = [
                 d for day, d in dated if day and (not date_from or day >= date_from) and (not date_to or day <= date_to)
             ]
-        return copy.deepcopy(rows[offset : offset + limit])
+        return rows[offset : offset + limit]  # JSONResponse немедленно сериализует срез
 
     def own(self, client_id: int, doc_id: int) -> dict[str, Any]:
         self.client(client_id)
         self.tick()
-        for doc in self.documents.get(client_id, []):
+        for index, doc in enumerate(self.documents.get(client_id, [])):
             if int(doc["id"]) == doc_id:
+                if doc_id < self._shared_until and doc_id not in self._detached:
+                    doc = self.documents[client_id][index] = copy.deepcopy(doc)
+                    self._detached.add(doc_id)
                 return doc
         raise ApiError(404, f"Документ id={doc_id} не найден")
 

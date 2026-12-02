@@ -134,6 +134,8 @@ class Journal:
             self.jsonl_path = None
             db_target = ":memory:"
         self._db = sqlite3.connect(db_target, check_same_thread=False)
+        if directory is not None:
+            self._db.execute("PRAGMA journal_mode=WAL")
         self._db.create_function("dec", 1, self.box.open, deterministic=True)
         self._db.executescript(_SCHEMA)
         have = {row[1] for row in self._db.execute("PRAGMA table_info(events)").fetchall()}

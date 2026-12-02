@@ -54,3 +54,20 @@ def test_faults_of_one_visitor_do_not_reach_another():
     assert bank.http.get("/internal/v1/faults", headers=bank.head(two["accessToken"])).json()["faults"] in ({}, [], None) or all(
         not v for v in bank.http.get("/internal/v1/faults", headers=bank.head(two["accessToken"])).json()["faults"].values()
     )
+
+
+def test_original_documents_are_private_and_full_bank_preserves_current_visitors(monkeypatch):
+    from apps.mockbank_tz import app
+
+    monkeypatch.setattr(app, "MAX_BOXES", 2)
+    bank = Bank(isolated=True)
+    first, second = bank.login("visitor-private-a"), bank.login("visitor-private-b")
+    doc = bank.documents(first)[0]
+    value = not doc["isFavorite"]
+    path = f"/api/v1/clients/{MAIN}/documents/{doc['id']}"
+    bank.http.patch(path, json={"attributes": [], "isFavorite": value}, headers=bank.head(first["accessToken"])).raise_for_status()
+    response = bank.http.post("/internal/v1/login", json={"clientId": MAIN, "visitor": "visitor-private-c"})
+    assert response.status_code == 503
+    for visitor, expected in ((first, value), (second, not value)):
+        found = next(row for row in bank.documents(visitor) if row["id"] == doc["id"])
+        assert found["isFavorite"] is expected

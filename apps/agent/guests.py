@@ -216,6 +216,9 @@ class Guests:
         for token in [t for t, i in list(identities.items()) if i.client_id in gone]:
             identities.pop(token, None)
         with self._lock:
-            for owner in gone:
-                self._rows.pop(owner, None)
+            today = self.clock.today()
+            for key, row in list(self._rows.items()):
+                if key.split("|", 1)[0] in gone or row.day < today:
+                    del self._rows[key]
+            self._checked = {token: at for token, at in self._checked.items() if token in identities}
         return len(old)

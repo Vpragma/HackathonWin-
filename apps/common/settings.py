@@ -172,7 +172,7 @@ class Settings(BaseSettings):
     # Открыт ли вход гостям, пока его не переключили в пульте («Клиенты» → «Гости сайта»). Кнопка пульта главнее.
     guests_open: bool = Field(default=False, validation_alias="HW_GUESTS_OPEN")
     # Пределы гостей
-    guests_max: int = Field(default=60, ge=0, le=500, validation_alias="HW_GUESTS_MAX")
+    guests_max: int = Field(default=150, ge=0, le=500, validation_alias="HW_GUESTS_MAX")
     guest_ttl_h: int = Field(default=24, ge=1, le=240, validation_alias="HW_GUEST_TTL_H")
     guest_messages: int = Field(default=60, ge=0, validation_alias="HW_GUEST_MESSAGES")
     guest_gap_s: float = Field(default=2.0, ge=0, validation_alias="HW_GUEST_GAP_S")
