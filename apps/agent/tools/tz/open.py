@@ -108,8 +108,8 @@ async def _requisites(ctx: OpContext, result: OpResult, pick: Any) -> list[str]:
         return []
     iban = " ".join(pick.acc.iban[i : i + 4] for i in range(0, len(pick.acc.iban), 4))
     result.fact_ids.append(ctx.facts.text("IBAN", pick.acc.iban, step=ctx.step_id, event=None, source="bank").id)
-    name = getattr(profile, "short_name", "") or getattr(profile, "name", "")
-    return [T("answer.requisites_line", acc=tail(pick.acc.iban), iban=iban, name=name, unp=getattr(profile, "unp", "") or "—")]
+    name = getattr(profile, "name", "") or getattr(profile, "short_name", "")
+    return [T("answer.requisites_line", acc=tail(pick.acc.iban), iban=iban, name=name)]
 
 
 async def _statement(ctx: OpContext, result: OpResult, pick: Any, start: date, end: date, direction: str | None) -> list[str]:
@@ -137,7 +137,7 @@ async def _statement(ctx: OpContext, result: OpResult, pick: Any, start: date, e
         for t, _a, _e in rows[:MAX_ROWS]:
             result.fact_ids.append(ctx.facts.text(T("label.document"), doc_no(t), step=step, event=None).id)
             lines.append(T(f"answer.statement_row_{side}", number=doc_no(t), date=format_date(t.booked_at.date()),
-                           amount=format_money(t.amount, t.currency), counterparty=t.counterparty_name))  # fmt: skip
+                           amount=format_money(t.amount, t.currency), counterparty=t.counterparty_name, purpose=t.purpose or "—"))  # fmt: skip
         if len(rows) > MAX_ROWS:
             lines.append(T("answer.income_more" if side == "in" else "payments.more", count=str(len(rows) - MAX_ROWS)))
     if direction:

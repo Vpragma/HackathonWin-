@@ -430,7 +430,9 @@ sign — подписать, отправить; explain — почему ты �
 8. payee — получатель, как в реплике; метки вида [КОНТРАГЕНТ_3] переписывай как есть, слово целиком. Два кандидата («либо Альфе, либо Бете») — оба в payees и флаг two_candidates, payee null.
 9. latest — «последний», «самый свежий», «крайний». document — номер документа (ID), если назван.
 10. Контекст: реплика продолжает прошлый ход («а в октябре?», «а Альфе?», «тому же получателю», «теперь только на счёте 0020», «за тот же месяц») — возьми недостающее (что спрошено, получатель, период, счёт) из прошлого хода и из прошлого разбора.
-11. conditions — условия и ограничения клиента своими словами: «только аренда, налоги и взносы», «без внутренних переводов».
+11. conditions — условия и ограничения клиента своими словами: «только аренда, налоги и взносы», «без внутренних переводов». Поручение с условием («подготовь платёж …, только если хватает денег») — часть create_payment с conditions, а не вопрос об остатке.
+15. Уточнение того же вопроса — не отдельная часть: «покажи ID», «с номерами документов», «строками», «подробно» относятся к соседней части. «Что на подписи и что в обработке» — одна часть track.
+16. «Объясни проще», «повтори другими словами», «что это значит» о прошлом ответе — explain.
 12. flags: question — это вопрос, а не поручение; negation — «не создавай», «стоп», «передумал», «ничего не делай»; example — текст в кавычках как пример или цитата; hypothetical — «если», «хватит ли», «могу ли», «прикинь»; two_candidates; fix_text — исправить текст; change_payee — «давай всё-таки Альфе».
 13. language — язык реплики: ru — русский, be — белорусский, en — английский. Части разбора пиши по смыслу, ask — из списка.
 14. kind: question — только вопросы; instruction — поручение; mixed — и то и другое; smalltalk — приветствие, благодарность; offtopic — не о банке и не о деньгах клиента.
@@ -722,7 +724,7 @@ def _part_calls(run: Run, p: Part, i: int) -> list[ToolCall | str] | None:
         return [_call(run, i, "tz_payments", mode="track", **who)]
     if p.ask == "payments":
         if p.document:
-            return [_call(run, i, "tz_payments", mode="track", document_id=p.document)]
+            return [_call(run, i, "tz_payments", mode="latest", document_id=p.document)]
         if p.direction == "in" and not who:
             return [_call(run, i, "tz_spending", mode="list", accounts=accs, direction="in", **span)]
         mode = "latest" if p.latest else "list"
@@ -744,12 +746,30 @@ def plan(run: Run, u: Understanding | None) -> list[ToolCall | str] | None:
     if any(p.ask not in EXEC_ASKS for p in u.parts):
         return None
     items: list[ToolCall | str] = []
-    for p in u.parts:
+    seen: set[str] = set()
+    for k, p in enumerate(u.parts):
+        if k and _detail(p):
+            continue  # «…, покажи ID документов» — подробность прошлой части, а не новый вопрос
         got = _part_calls(run, p, len(items))
         if got is None:
             return None
-        items += got
+        for item in got:
+            key = (
+                item
+                if isinstance(item, str)
+                else item.name + json.dumps(item.arguments, sort_keys=True, ensure_ascii=False)
+            )
+            if key not in seen:  # «что на подписи и что в обработке» — один и тот же список, не два
+                seen.add(key)
+                items.append(item)
     return items
+
+
+def _detail(p: Part) -> bool:
+    """Часть без своего предмета: «покажи ID», «строками», «с номерами» — уточнение предыдущей части."""
+    return p.ask == "payments" and not (
+        p.payee or p.document or p.period or p.direction or p.accounts or p.latest or p.period_error
+    )
 
 
 def _mode(call: ToolCall) -> str:

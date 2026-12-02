@@ -244,8 +244,8 @@ async def _income(ctx: OpContext, result: OpResult, chosen: list[Any], start: da
                             derived_from=[i for i, _ in items], formula=" + ".join(i for i, _ in items))  # fmt: skip
             lines.append(T("answer.income_account", acc=tail(acc.iban), amount=format_money(value)))
     for t, _acc, _ev in rows[:MAX_ROWS]:
-        lines.append(T("answer.income_row", number=doc_no(t), date=format_date(t.booked_at.date()),
-                       amount=format_money(t.amount, t.currency), counterparty=t.counterparty_name))  # fmt: skip
+        lines.append(T("answer.income_row", number=doc_no(t), date=format_date(t.booked_at.date()), acc=tail(_acc.iban),
+                       amount=format_money(t.amount, t.currency), purpose=t.purpose or "—"))  # fmt: skip
     if len(rows) > MAX_ROWS:
         lines.append(T("answer.income_more", count=str(len(rows) - MAX_ROWS)))
     lines.append(T("answer.income_source"))
@@ -293,7 +293,9 @@ async def _top(ctx: OpContext, result: OpResult, chosen: list[Any], start: date,
         T("answer.top_total", span=span_text, place=place, amount=format_money(total), count=f_count.value),
     ]
     if len(sums) > 1:
-        lines.append(T("answer.top_next", items="; ".join(f"{name} — {format_money(value)}" for name, value in sums[1:5])))
+        lines.append(T("answer.top_next", items="; ".join(f"{name} — {format_money(value)}" for name, value in sums[1:MAX_PAYEES])))
+    if len(sums) > MAX_PAYEES:
+        lines.append(T("spend.more", count=str(len(sums) - MAX_PAYEES)))
     result.summary_lines, result.brief, result.keep_lines = lines, lines[0], len(lines)
     result.view = ResponseView(table_fact_ids=ids, total_fact_id=f_total.id)
     return result

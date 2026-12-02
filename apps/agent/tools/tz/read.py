@@ -24,7 +24,9 @@ from apps.agent.tools.tz.common import (
     assume,
     call_option,
     choose,
+    doc_no,
     gap,
+    incoming,
     no_account_line,
     own_of,
     payee_book,
@@ -434,9 +436,55 @@ async def _track(ctx: OpContext, args: PaymentsInput) -> OpResult:
     return result
 
 
+async def _by_number(ctx: OpContext, args: PaymentsInput) -> OpResult:
+    """«За что был платёж № 20095195?», «покажи платёж 20095193»: сам документ — дата, получатель, сумма, назначение,
+    счёт и статус (не этапы, как у «где мой платёж»). Поступление по номеру — тоже."""
+    step = ctx.step_id
+    wanted = (args.document_id or "").lstrip("№ ").strip()
+    result = OpResult(summary_key="answer", keep_template=True)
+    docs, ev = await ctx.gw.tracked("list_documents", limit=500)
+    doc = next((d for d in docs if wanted in (d.id, d.number)), None)
+    if doc is None:
+        rows = await incoming(ctx, HISTORY_FROM, ctx.today)
+        hit = next((r for r in rows if doc_no(r[0]) == wanted), None)
+        if hit is None:
+            line = T("track.no_document", number=wanted)
+            result.summary_lines, result.brief, result.keep_lines = [line, T("track.source")], line, 2
+            return result
+        t, acc, ev_in = hit
+        number = ctx.facts.text(T("label.document"), wanted, step=step, event=ev_in)
+        amount = ctx.facts.money(T("answer.label_receipt", number=wanted, date=format_date(t.booked_at.date())), t.amount, t.currency,
+                                 step=step, event=ev_in)  # fmt: skip
+        when = ctx.facts.date(T("label.last_date"), t.booked_at.date(), step=step, event=ev_in)
+        result.fact_ids += [number.id, amount.id, when.id]
+        lines = [T("answer.incoming_head", number=wanted, date=format_date(t.booked_at.date()), amount=format_money(t.amount, t.currency),
+                   acc=tail(acc.iban)), T("payments.purpose", purpose=t.purpose or "—"), T("answer.income_source")]  # fmt: skip
+        result.summary_lines, result.brief, result.keep_lines = lines, lines[0], len(lines)
+        return result
+    when_day = doc.created_at.date()
+    number = ctx.facts.text(T("label.document"), doc.number, step=step, event=ev)
+    when = ctx.facts.date(T("label.last_date"), when_day, step=step, event=ev)
+    result.fact_ids += [number.id, when.id]
+    amount_text = T("track.no_amount")
+    if doc.amount is not None:
+        fact = ctx.facts.money(T("label.payment", number=doc.number, date=format_date(when_day)), doc.amount, doc.currency, step=step, event=ev)
+        result.fact_ids.append(fact.id)
+        amount_text = format_money(doc.amount, doc.currency)
+    purpose = (doc.fields.purpose if doc.fields is not None else "") or "—"
+    lines = [T("answer.doc_head", number=doc.number, date=format_date(when_day), counterparty=doc.payee.name if doc.payee else "—",
+               amount=amount_text), T("payments.purpose", purpose=purpose)]  # fmt: skip
+    if doc.payer is not None:
+        lines.append(T("payments.from_account", acc=tail(doc.payer.iban)))
+    lines += [T("answer.doc_status", status=_doc_status(doc)), T("payments.source")]
+    result.summary_lines, result.brief, result.keep_lines = lines, lines[0], len(lines)
+    return result
+
+
 async def tz_payments(ctx: OpContext, args: PaymentsInput) -> OpResult:
     if args.mode == "favorites":
         return await _favorites(ctx)
+    if args.document_id and args.mode in ("latest", "list"):
+        return await _by_number(ctx, args)
     if args.mode == "track":
         return await _track(ctx, args)
     if args.everyone and not args.counterparty_id and not args.query:

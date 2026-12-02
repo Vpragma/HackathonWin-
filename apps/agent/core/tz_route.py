@@ -236,6 +236,12 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] 
         return True
     if not orch.settings.tz_route:
         return None  # круг на другой модели: операции выбирает она
+    if (bad := tz_talk.bad_period(low_of(run.raw_message or run.message), run.clock_today)) is not None and not (PAY_RE.search(low) or CREATE_RE.search(low)):
+        # «с 30.11.2026 по 01.11.2026», «за 31 ноября»: даты местами не меняем и месяц целиком не берём — говорим прямо (q096)
+        tz_talk.simple(run, T(f"parse.period_{bad[0]}", said=bad[1]), offer=False)
+        run.log.emit("verification", "system", tool="tz_route", status="warning", error_code=f"PERIOD_{bad[0].upper()}",
+                     result_brief=f"период с ошибкой ({bad[0]}): спросили, а не подменили")  # fmt: skip
+        return True
     picked, rest = await _route(orch, run, low)
     if run.understood is not None and (decided := await by_understanding(run, picked)) is not None:
         return decided

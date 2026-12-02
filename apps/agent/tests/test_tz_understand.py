@@ -476,3 +476,106 @@ def test_no_write_flags() -> None:
     assert Understanding(kind="instruction", flags=frozenset({"negation"})).no_write
     assert not Understanding(kind="instruction", parts=(Part(ask="create_payment"),)).no_write
     assert Understanding(kind="question").no_write
+
+
+# --- период с ошибкой: и без модели — сказать прямо, а не подменить (q096 набора команды) ---------------------------
+@need_v2
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "Покажи платежи Бете за период с 30.11.2026 по 01.11.2026. Даты специально в обратном порядке",
+        "сколько я потратил с 20 по 15 ноября",
+        "траты с 20.11 по 15.11",
+        "платежи альфе с 30 ноября по 1 ноября",
+        "выписка с 30.11.2026 по 01.11.2026",
+        "скок ушло с 25.11.2026 по 10.11.2026",
+    ],
+)
+def test_reversed_period_is_said_without_model(site, phrase: str) -> None:
+    r = site.chat(phrase)
+    got = text_of(r)
+    assert "обратном порядке" in got and "BYN" not in got, got
+    assert not r.get("pending_action")
+
+
+@need_v2
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "сколько я потратил за 31 ноября",
+        "платежи за 31.11",
+        "траты 30 февраля",
+        "покажи платежи гамме за 31.11.2026",
+        "что ушло 31 ноября",
+    ],
+)
+def test_invalid_date_is_said_without_model(site, phrase: str) -> None:
+    got = text_of(site.chat(phrase))
+    assert "Такой даты нет" in got and "BYN" not in got, got
+
+
+@need_v2
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "сколько я потратил с 15 по 20 ноября",
+        "платежи с 1 декабря по 2 декабря",
+        "заплати Альфе 31.11 рублей за доставку",
+    ],
+)
+def test_good_periods_and_amounts_are_not_errors(site, phrase: str) -> None:
+    got = text_of(site.chat(phrase))
+    assert "обратном порядке" not in got and "Такой даты нет" not in got, got
+
+
+class _Run:
+    turn = 3
+
+
+def test_plan_merges_detail_parts_and_duplicates() -> None:
+    """«Входящие в ноябре, покажи ID документов» — одна часть; «что на подписи и что в обработке» — один список."""
+    nov = Period(date(2026, 11, 1), date(2026, 11, 30))
+    u = Understanding(
+        parts=(Part(ask="income", period=nov, direction="in"), Part(ask="payments", statuses=("executed",)))
+    )
+    items = understand.plan(_Run(), u)  # type: ignore[arg-type]
+    assert items is not None and len(items) == 1 and items[0].arguments["direction"] == "in"
+    twice = Understanding(parts=(Part(ask="track", statuses=("ready",)), Part(ask="track", statuses=("processing",))))
+    items = understand.plan(_Run(), twice)  # type: ignore[arg-type]
+    assert items is not None and len(items) == 1 and items[0].arguments == {"mode": "track"}
+
+
+@pytest.mark.parametrize(
+    "u",
+    [
+        Understanding(parts=(Part(ask="create_payment", payee="Альфа"),)),
+        Understanding(parts=(Part(ask="balance"), Part(ask="repeat_payment"))),
+        Understanding(parts=(Part(ask="forecast"),)),
+        Understanding(kind="smalltalk", parts=(Part(ask="other"),)),
+        Understanding(flags=frozenset({"example"}), parts=(Part(ask="total", payee="Альфа"),)),
+        Understanding(parts=(Part(ask="compare", period=Period(date(2026, 11, 1), date(2026, 11, 30))),)),
+        Understanding(parts=()),
+    ],
+)
+def test_plan_leaves_writes_forecast_and_chat_to_the_old_path(u: Understanding) -> None:
+    assert understand.plan(_Run(), u) is None  # type: ignore[arg-type]
+
+
+@need_v2
+def test_payment_by_number_shows_its_purpose(site, fake) -> None:
+    first = say(
+        site,
+        fake,
+        "Покажи последний исполненный платёж Бете, укажи ID.",
+        [{"ask": "payments", "payee": "Бета", "latest": True}],
+    )
+    assert "20095195" in text_of(first)
+    r = say(site, fake, "За что был этот платёж? Покажи назначение.", [{"ask": "payments", "document": "20095195"}],
+            session_id=first["session_id"])  # fmt: skip
+    got = text_of(r)
+    assert (
+        "Аванс по договору № 45 от 05.11.2026 за услуги" in got
+        and "1 950,00" in got
+        and "Исполнен" in got.title()
+        or "исполнен" in got
+    ), got
