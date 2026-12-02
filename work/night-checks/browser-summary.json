@@ -1,0 +1,69 @@
+{
+  "matrix": 983,
+  "initial": {
+    "passed": 821,
+    "skipped": 161,
+    "failed": 1
+  },
+  "rerun": [
+    {
+      "project": "real-mobile",
+      "location": "e2e/real/admin.spec.ts:117:1",
+      "title": "помощник трижды не понял — разговор сам встал в очередь; после возврата ответы идут ниже разговора с сотрудником",
+      "result": "passed"
+    }
+  ],
+  "final": {
+    "passed": 822,
+    "skipped": 161
+  },
+  "projects": {
+    "desktop": {
+      "passed": 112,
+      "skipped": 39
+    },
+    "desktop-light": {
+      "passed": 93,
+      "skipped": 58
+    },
+    "mobile": {
+      "passed": 130,
+      "skipped": 21
+    },
+    "mobile-light": {
+      "passed": 120,
+      "skipped": 31
+    },
+    "real-desktop": {
+      "passed": 39,
+      "skipped": 1
+    },
+    "real-mobile": {
+      "passed": 38,
+      "skipped": 2
+    },
+    "real-wide": {
+      "passed": 38,
+      "skipped": 2
+    },
+    "site-desktop": {
+      "passed": 84,
+      "skipped": 3
+    },
+    "site-mobile": {
+      "passed": 87
+    },
+    "tz-390": {
+      "passed": 41,
+      "skipped": 1
+    },
+    "tz-430": {
+      "passed": 39,
+      "skipped": 3
+    },
+    "wide": {
+      "passed": 1
+    }
+  },
+  "execution": "Playwright, Chromium. Пять проектов с имитацией API собраны из штатного конфига и запущены с отдельным каталогом сборки и четырьмя исполнителями. Семь проектов с сервисами запущены штатной командой npm run test:e2e последовательно. Повтор упавших — с пересобранным интерфейсом."
+}
