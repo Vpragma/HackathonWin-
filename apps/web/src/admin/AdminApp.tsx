@@ -4,7 +4,6 @@ import { ApiError } from "../api/errors";
 import { Icon, type IconName } from "../components/Icon";
 import { useNarrow } from "../components/useNarrow";
 import { config } from "../config";
-import { ThemeToggle } from "../shell/ThemeToggle";
 import { httpAdminApi, savedToken, saveToken, type AdminApi } from "./api";
 import { ClientsSection, ExamSection, ReportsSection, SecuritySection, StandSection, TextsSection } from "./Check";
 import { ModelSection, OperationsSection, PendingBar, RulesSection, StopSection } from "./Control";
@@ -119,7 +118,7 @@ function StaffLogin({ api, expired, onEnter }: { api: AdminApi; expired: boolean
     <main className="adm-login">
       <header className="adm-login__head">
         <p className="adm-brand">{at("title")}</p>
-        <ThemeToggle />
+
       </header>
       <h1>{at("login.title")}</h1>
       <p className="adm-lead">{expired ? at("login.expired") : at(needPassword ? "login.lead_password" : "login.lead")}</p>
@@ -165,7 +164,7 @@ function StaffLogin({ api, expired, onEnter }: { api: AdminApi; expired: boolean
           </li>
         ))}
       </ul>
-      <a className="adm-login__client" href="/">
+      <a className="adm-login__client" href="/tz">
         {at("login.client")}
       </a>
     </main>
@@ -274,7 +273,7 @@ function DeskShell({ api, onExit }: { api: AdminApi; onExit: (expired: boolean) 
               <span>{at("nav.menu")}</span>
             </button>
             <p className="adm-top__title">{at("title")}</p>
-            <ThemeToggle compact />
+
           </header>
         ) : (
           <aside className="adm-side">
@@ -282,7 +281,7 @@ function DeskShell({ api, onExit }: { api: AdminApi; onExit: (expired: boolean) 
             {nav}
             <div className="adm-side__foot">
               {person}
-              <ThemeToggle />
+
             </div>
           </aside>
         )}

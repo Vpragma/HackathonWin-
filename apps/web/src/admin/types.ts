@@ -184,6 +184,7 @@ export interface HandoffFull extends Handoff {
     at: string;
     /** Из чего экран клиента сложил этот ответ. */
     shown?: ShownAnswer | null;
+    steps?: string[];
     /** Что клиент поставил под ответом и что написал. */
     rating?: { value: "good" | "bad"; comment: string };
   }[];

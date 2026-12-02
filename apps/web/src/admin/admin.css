@@ -1918,6 +1918,7 @@ label.adm-setting > span {
 
 /* ---------- Вход в пульт — в виде банка из ТЗ (светлый, бирюзовый, белые карточки, кнопки-пилюли) ---------- */
 
+.adm,
 .adm-login {
   --color-bg: var(--tz-c13);
   --color-surface: var(--tz-c7);
@@ -1926,6 +1927,8 @@ label.adm-setting > span {
   --color-text: var(--tz-c4);
   --color-text-muted: var(--tz-c5);
   --color-border: var(--tz-c6);
+  --font-sans: "Inter Variable", Inter, system-ui, sans-serif;
+  --font-serif: var(--font-sans);
   --color-accent: var(--tz-c1);
   --color-brand-strong: var(--tz-c2);
   --color-on-brand: var(--tz-c15);
@@ -2093,4 +2096,37 @@ label.adm-setting > span {
   background: var(--tz-c7);
   color: var(--tz-c4);
   border: 1px solid var(--tz-c6);
+}
+
+/* Цвета служебных карточек и навигации заданы в общем наборе банка. */
+.adm {
+  --p7-paper: var(--tz-c7);
+  --p7-tint: var(--tz-c17);
+  --p7-desk: var(--tz-c7);
+  --p7-text: var(--tz-c4);
+  --p7-text2: var(--tz-c5);
+  --p7-ink: var(--tz-c1);
+  --p7-rule: var(--tz-c6);
+  --p7-fill: var(--tz-c1);
+  --p7-fill-deep: var(--tz-c2);
+  --p7-on-fill: var(--tz-c7);
+  --p7-shadow: 0 1px 3px var(--tz-c14);
+  --color-accent-soft: var(--tz-c22);
+  --color-accent-text: var(--tz-c1);
+  background: radial-gradient(ellipse at 98% 0, var(--tz-c12), transparent 40rem), var(--tz-c13);
+}
+.adm .adm-side { border-right: 1px solid var(--tz-c6); }
+.adm .adm-brand { color: var(--tz-c2); }
+.adm .adm-nav__item[aria-current="page"] { color: var(--tz-c2); background: var(--tz-c22); }
+:root[data-theme] .adm :is(.adm-panel, .adm-stat, .adm-list, .adm-sheet, .adm-stop, .adm-attention) {
+  --color-info: #24559b;
+  --color-info-surface: #e8f0fd;
+  --color-warn: #774600;
+  --color-warn-surface: #fff0cf;
+  --color-ok: var(--tz-c2);
+  --color-ok-surface: var(--tz-c22);
+  --color-danger: #9c2542;
+  --color-danger-surface: #ffebee;
+  --color-accent: var(--tz-c1);
+  --color-accent-text: var(--tz-c2);
 }

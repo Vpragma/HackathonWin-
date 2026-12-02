@@ -8,7 +8,7 @@ export interface RequestOptions {
   idempotencyKey?: string;
   signal?: AbortSignal;
   /** В какой банк — явно (экран «Два банка»); обычно — в тот, куда вошёл человек. */
-  bank?: BankId;
+  bank?: BankId | "tz";
 }
 
 /** Ключ идемпотентности для изменяющих запросов: повтор того же нажатия не создаёт второе действие. */

@@ -8,6 +8,8 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 
 import type { Fact, ResponseView } from "../contracts/agent_response";
+import { feedbackApi } from "../api/agent";
+import { AnswerFeedback, HandoffFeed, useHandoff } from "../chat/Feedback";
 import { SseParser } from "../api/sse";
 import { attachProblem, fileSize } from "../chat/Attachment";
 import { t } from "../texts";
@@ -28,7 +30,9 @@ type Step = { id: string; title: string; brief?: string | null; status: string; 
 type Check = { code: string; result: string; text: string };
 type ErrorInfo = { what: string; why?: string | null; next_text?: string | null; next?: Option[] };
 type Reply = {
-  kind: string;
+  trace_id: string;
+  created_at?: string;
+  kind: import("../contracts/agent_response").AgentResponse["kind"];
   session_id: string;
   summary: string;
   model?: string | null;
@@ -51,6 +55,7 @@ type Mine = { who: "me"; text: string; file?: string };
 type Payment = { date: string; payee: string; amount: string; id?: string };
 type PaymentTable = { rows: Payment[]; total: string };
 type Bot = {
+  feedback?: Pick<Reply, "trace_id" | "created_at" | "kind">;
   /** факты ответа: у каждого числа в тексте — источник (запрос к банку или формула) */
   facts?: Fact[];
   payments?: PaymentTable;
@@ -77,6 +82,7 @@ type Message = Mine | Bot;
 type Why = { about: string; got: string[]; derived: string[]; assumed: string[]; tail: string[] };
 
 const AGENT = "/agent/api/v1";
+const feedback = feedbackApi(AGENT, "tz");
 const MODEL_KEY = "tz-model"; // выбор модели этого посетителя: живёт, пока открыта вкладка
 export const WHY = "Почему ты так решил?";
 export const ACCEPTED_NOTE = "принят банком. Это ещё не исполнение: дальше проверки банка и расчёт, статус обновится на «Исполнен».";
@@ -184,6 +190,8 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
   const said = useRef(0);
   const auth = { Authorization: `Bearer ${tz.session.accessToken}`, "X-Bank": "tz" };
   const answers = items.filter((m) => m.who === "bot").length;
+  const lastReply = items.filter((m): m is Bot => m.who === "bot").at(-1)?.feedback;
+  const human = useHandoff(feedback, tz.session.accessToken, sessionId.current, lastReply);
   const voice = useVoice({ field, text, setText, blocked: busy });
 
   useEffect(() => {
@@ -254,6 +262,21 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
     const shown = (o.label ?? message).trim();
     const attached = o.attached ?? null;
     if ((!shown && !attached) || busy) return;
+    if (human.state.status === "active" || human.state.status === "waiting") {
+      if (attached) { setFileNote("Сотруднику можно отправить текстовое сообщение."); return; }
+      if (!shown) return;
+      setBusy(true);
+      try {
+        await human.say(shown);
+        setText("");
+        setFileNote("");
+      } catch {
+        setFileNote("Сообщение не доставлено. Попробуйте ещё раз.");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const dictated = voice.finish();
     push({ who: "me", text: shown, file: attached ? `${attached.name} · ${fileSize(attached.size)}` : undefined });
     setText("");
@@ -301,6 +324,7 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
       push({
         who: "bot",
         text: body,
+        feedback: { trace_id: r.trace_id, created_at: r.created_at, kind: r.kind },
         payments: paymentTable(r, tz.docs),
         facts: r.facts ?? [],
         forecastTotal: r.facts?.find((f) => f.label === "Известные списания" && f.unit === "BYN")?.value,
@@ -445,8 +469,8 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
               {m.file ? <p className="tz-msg__file">Файл: {m.file}</p> : null}
             </div>
           ) : (
+            <div key={i}>
             <BotMessage
-              key={i}
               m={m}
               last={i === lastBot}
               busy={busy}
@@ -455,6 +479,9 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
               onSign={(id) => void openSign(id)}
               leave={leave}
             />
+            {m.feedback && <AnswerFeedback answer={m.feedback} token={tz.session.accessToken} agent={feedback}
+              onCallHuman={i === lastBot && human.state.status !== "waiting" && !human.active ? human.call : undefined} />}
+            </div>
           ),
         )}
         {busy ? (
@@ -477,6 +504,7 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
             )}
           </div>
         ) : null}
+        <HandoffFeed chat={human} />
         <div ref={end} />
       </div>
       {file ? (

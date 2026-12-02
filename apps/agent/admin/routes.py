@@ -155,7 +155,7 @@ def _header(request: Request, staff: Staff) -> dict[str, Any]:
         "bad_ratings": sum(r["status"] == "new" for r in svc.state.ratings(value="bad")),
         "model": svc.controls.get("model.name"),
         "product_name": svc.settings.product_name,
-        "bank_name": svc.settings.bank_name,
+        "bank_name": svc.settings.bank_tz_name if admin.agent.connector.http_tz is not None else svc.settings.bank_name,
         "now": svc.clock.now().isoformat(),
         "public": svc.settings.is_public,  # гости бывают только на сайте: дома пульт о них не спрашивает
     }
@@ -169,7 +169,7 @@ async def staff_list(request: Request):
     settings = svc.settings
     need = settings.staff_password_needed
     shown = [s for s in STAFF if not need or settings.password(s.role.value)]
-    return {"items": [svc.person(s.id) for s in shown], "bank_name": settings.bank_name, "password": need}
+    return {"items": [svc.person(s.id) for s in shown], "bank_name": settings.bank_tz_name if request.app.state.agent.connector.http_tz is not None else settings.bank_name, "password": need}
 
 
 @router.post("/login")
@@ -262,7 +262,7 @@ async def turn(trace_id: str, request: Request, authorization: str | None = Head
         found["seen_by_model"] = [_without_codes(llm_exchange(trace_id, i, e)) for i, e in enumerate(state.llm, start=1)]
     else:
         found["seen_by_model"] = []
-    found["documents"] = await _with_states(admin, _documents(found, state.response if state is not None else None))
+    found["documents"] = await _with_states(admin, _documents(found, state.response if state is not None else None), found.get("client_id", ""))
     found["rating"] = admin.service.state.rating_of(trace_id)
     found["can_reveal"] = staff.can("reveal") and state is not None
     return found
@@ -278,15 +278,17 @@ def _documents(found: dict[str, Any], resp: Any) -> list[dict[str, Any]]:
     return [{"id": "", "number": n, "signed_at": only if len(found["numbers"]) == 1 else None} for n in found["numbers"]]
 
 
-async def _with_states(admin: Any, documents: list[dict[str, Any]]) -> list[dict[str, Any]]:
+async def _with_states(admin: Any, documents: list[dict[str, Any]], owner: str = "") -> list[dict[str, Any]]:
     """К каждому документу — его состояние в банке словами: «отменён», «исполнен», «ждёт подписи»."""
-    states = await admin.document_states([d["id"] for d in documents if d.get("id")])
+    states = await admin.document_states([d["id"] for d in documents if d.get("id")], owner)
     for d in documents:
         found = states.get(d.get("id") or "")
         status = found["status"] if found else ""
         d["status"] = status
         d["status_text"] = texts.t_or(f"doc_status.{status}.label", status).lower() if status else ""
         d["status_at"] = found["at"] if found else None
+        if found and found.get("signed_at"):
+            d["signed_at"] = found["signed_at"]
     return documents
 
 
@@ -320,7 +322,7 @@ async def reveal(trace_id: str, request: Request, authorization: str | None = He
         return _fail("NOT_FOUND", 404)
     admin.service.log(staff, "reveal", trace_id=trace_id)
     # имена — да, код и пароль — никогда, даже если клиент написал их сам
-    return {"question": hide_codes(record.user_message), "answer": record.response.summary if record.response else ""}
+    return {"question": hide_codes(record.user_message), "answer": hide_codes(record.response.summary) if record.response else ""}
 
 
 # --- обращения (оператор) -------------------------------------------------------------------------------------------------
@@ -348,15 +350,25 @@ async def handoff(handoff_id: str, request: Request, authorization: str | None =
     for t in sess.turns if sess is not None else []:
         turn = {"trace_id": t.trace_id, "question": hide_codes(t.user_message), "at": t.created_at.isoformat(),
                 "answer": t.response.summary if t.response else "", "kind": t.response.kind if t.response else "",
+                "steps": [hide_codes(s.title) for s in t.response.steps] if t.response else [],
                 "shown": shown(t.response)}  # fmt: skip
         if (mark := marks.get(t.trace_id)) is not None:
             # что не так — словами клиента: причину он написал под этим ответом, сотруднику она важнее всего (круг 2, 49)
             said = admin.handoffs.reason(t.trace_id) or hide_codes(sess.labeler.unmask_text(mark["comment"] or ""))
             turn["rating"] = {"value": mark["value"], "comment": said}
         talk.append(turn)
-    documents = await _with_states(admin, _session_documents(sess))
+    documents = await _with_states(admin, _session_documents(sess), item.client_id)
     shown_docs = [{k: d[k] for k in ("number", "status", "status_text", "status_at")} for d in documents]
-    return {**handoff_module.view(item), "talk": talk, "documents": shown_docs, "mine": item.operator_id == staff.id}
+    return _safe_talk({**handoff_module.view(item), "talk": talk, "documents": shown_docs, "mine": item.operator_id == staff.id})
+
+
+def _safe_talk(value: Any) -> Any:
+    """Скрыть секреты также в цитатах ответа, подписях карточек и тексте оценки."""
+    if isinstance(value, dict):
+        return {key: _safe_talk(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_safe_talk(item) for item in value]
+    return hide_codes(value) if isinstance(value, str) else value
 
 
 @router.post("/handoffs/{handoff_id}/take")

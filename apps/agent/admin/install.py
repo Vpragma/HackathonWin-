@@ -26,6 +26,7 @@ from apps.agent.admin.service import AdminError, AdminService
 from apps.agent.admin.state import AdminState
 from apps.agent.admin.stats import Stats
 from apps.agent.privacy.labeler import user_label
+from apps.common.bank import BankError
 from apps.common.gate import Gate
 from apps.common.settings import is_testing
 
@@ -51,10 +52,25 @@ class Admin:
     def banks(self) -> list[BankServicePoint]:
         return [self.bank, *self.other_banks]
 
-    async def document_states(self, ids: list[str]) -> dict[str, dict[str, Any]]:
+    async def document_states(self, ids: list[str], owner: str = "") -> dict[str, dict[str, Any]]:
         """Что с документами сейчас — по ответу банка: клиент отменил или подписал их, и помощник об этом не знает. Банк не
         ответил — пусто: сотруднику честнее «статус неизвестен», чем «ждёт подписи» (круг 3 проверяющих, А33)."""
         out: dict[str, dict[str, Any]] = {}
+        if owner.split("~", 1)[0].endswith("-tz"):
+            ident = next((i for i in self.agent.identities.values() if i.client_id == owner and i.bank == "tz"), None)
+            if ident is not None and ids:
+                gw = self.agent.connector.gateway(ident.access_token, bank="tz", channel="admin")
+                for doc_id in dict.fromkeys(ids):
+                    try:
+                        doc = await gw.get_document(doc_id)
+                    except BankError:
+                        continue
+                    status = "AWAITING_SIGNATURE" if doc.status.value == "DRAFT" and doc.details.get("ready_to_sign") else doc.status.value
+                    out[doc_id] = {"id": doc_id, "status": status,
+                                   "at": doc.updated_at.isoformat() if doc.updated_at else None,
+                                   "signed_at": next((step.at.isoformat() for step in doc.status_history
+                                                      if step.status.value in ("SIGNED", "ACCEPTED")), None)}
+            return out
         for bank in self.banks:
             missing = [i for i in ids if i and i not in out]
             if not missing:
@@ -69,6 +85,15 @@ class Admin:
         """«Денег ушло без подписи» — по данным банков, сколько бы их ни было. Ни один не ответил — числа нет: «0» с потолка
         здесь хуже, чем ничего; промолчал один — об этом сказано рядом с числом (пробное жюри 01.12)."""
         total, silent = {"executed": 0, "unsigned_out": 0}, 0
+        tz = self.agent.connector.http_tz
+        if tz is not None:
+            try:
+                response = await tz.get("/_service/signatures", headers={"X-Service-Key": self.agent.settings.service_key or ""})
+                response.raise_for_status()
+                got = response.json()
+                return {**{k: int(got[k]) for k in total}, "silent": 0}
+            except httpx.HTTPError:
+                return None
         for bank in self.banks:
             try:
                 got = await bank.signatures()
@@ -94,11 +119,22 @@ class Admin:
 
     async def clients(self, used: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
         """Клиенты банка: список даёт банк, остальное — журнал и память сервиса. Банк молчит — те, кто уже писал."""
-        try:
-            for c in await self.bank.clients():
-                self._known[user_label(c["id"])] = {"client_id": c["id"], "name": c["name"], "profile": c.get("profile", "")}
-        except BankServiceError:
-            pass
+        tz = self.agent.connector.http_tz
+        if tz is not None:
+            try:
+                response = await tz.get("/internal/v1/clients")
+                response.raise_for_status()
+                for row in response.json():
+                    cid = f"{row['id']}-tz"
+                    self._known[user_label(cid)] = {"client_id": cid, "name": row["name"]}
+            except httpx.HTTPError:
+                pass
+        else:
+            try:
+                for c in await self.bank.clients():
+                    self._known[user_label(c["id"])] = {"client_id": c["id"], "name": c["name"], "profile": c.get("profile", "")}
+            except BankServiceError:
+                pass
         links: dict[str, int] = {}
         telegram = getattr(self.app.state, "telegram", None)
         if telegram is not None:

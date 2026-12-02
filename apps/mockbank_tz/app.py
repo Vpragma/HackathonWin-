@@ -490,6 +490,22 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
                        seconds=float(body.get("seconds") or 8.0))  # fmt: skip
         return JSONResponse({"faults": bank.faults})
 
+    @app.get("/_service/signatures")
+    async def signature_counts(request: Request) -> Response:
+        """Только документы, созданные на этом стенде: исходный набор предшествует журналу подписей."""
+        from apps.mockbank_tz.store import ACCEPTED, EXECUTED
+
+        service(request)
+        executed = unsigned = 0
+        for copy in (bank, *boxes.values()):
+            signed = {did for did, _ in copy.signed.values()}
+            for (cid, _), (_, did) in copy.created.items():
+                doc = copy.own(cid, did)
+                if doc["status"]["id"] in (ACCEPTED, EXECUTED):
+                    executed += 1
+                    unsigned += did not in signed
+        return JSONResponse({"executed": executed, "unsigned_out": unsigned})
+
     @app.get("/_service/requests")
     async def requests(request: Request) -> Response:
         service(request)

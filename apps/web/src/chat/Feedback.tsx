@@ -62,11 +62,19 @@ function subscribe(tell: () => void): () => void {
  */
 export function Rate({ answer, onCallHuman }: { answer: AgentResponse; onCallHuman?: () => void }) {
   const { api, session } = useSession();
+  return <AnswerFeedback answer={answer} token={session?.access_token ?? ""} agent={api.agent} onCallHuman={onCallHuman} />;
+}
+
+export function AnswerFeedback({ answer, token, agent, onCallHuman }: {
+  answer: Pick<AgentResponse, "trace_id" | "kind"> & Partial<Pick<AgentResponse, "created_at" | "refusal">>;
+  token: string;
+  agent: Pick<AgentApi, "rate">;
+  onCallHuman?: () => void;
+}) {
   const [value, setValue] = useState<"good" | "bad" | null>(null);
   const [comment, setComment] = useState("");
   const [thanks, setThanks] = useState("");
   const [off, setOff] = useState(false);
-  const token = session?.access_token ?? "";
   const traceId = answer.trace_id;
   const time = answer.created_at ?? "";
 
@@ -81,14 +89,14 @@ export function Rate({ answer, onCallHuman }: { answer: AgentResponse; onCallHum
     async (next: "good" | "bad", text: string | null = null) => {
       setValue(next);
       try {
-        const r = await api.agent.rate(token, traceId, next, text ?? "");
+        const r = await agent.rate(token, traceId, next, text ?? "");
         if (next === "good" || text !== null) setThanks(r.thanks);
       } catch (err) {
         if (err instanceof ApiError && err.status === 404) setOff(true);
         else setValue(null);
       }
     },
-    [api, token, traceId],
+    [agent, token, traceId],
   );
 
   const past = <PastTalks traceId={traceId} />;
@@ -154,7 +162,7 @@ export interface HandoffChat {
  * Разговор с сотрудником банка в той же ленте (docs/20, часть 2, п. 1). После каждого ответа один раз узнаём, не позвал ли
  * помощник сотрудника сам (клиент попросил словами или помощник не справился); пока обращение открыто — спрашиваем по кругу.
  */
-export function useHandoff(agent: AgentApi, token: string, sessionId: string | null | undefined, lastAnswer: AgentResponse | undefined): HandoffChat {
+export function useHandoff(agent: Pick<AgentApi, "handoff" | "callHuman" | "sayToHuman">, token: string, sessionId: string | null | undefined, lastAnswer: Pick<AgentResponse, "trace_id"> | undefined): HandoffChat {
   const [state, setState] = useState<Talk>(NONE);
   const [watch, setWatch] = useState(false);
   const now = useRef<Talk>(NONE);
