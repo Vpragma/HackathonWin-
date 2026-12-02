@@ -134,8 +134,8 @@ def test_19_slang_money_to_nobody(site):
 
 def test_20_off_topic_and_why(site):
     off, why = talk(site, "как готовить пельмени", "Почему ты так решил?")
-    assert text(off) == "Это не ко мне: я помогаю с вашим счётом.\nЧем помочь по счёту?" and len(labels(off)) == 3
-    assert "Вопрос не про банк" in text(why) and "/api/v1" not in text(why)
+    assert text(off) == "Пельмени варить не научу — я помощник банка.\nВот с чем помогу:" and len(labels(off)) == 4
+    assert "Просьба не о банке" in text(why) and "/api/v1" not in text(why)
 
 
 def test_currency_500_and_words(site):
@@ -215,12 +215,12 @@ def test_off_topic(site, group, phrase):
     before = docs(site)
     r = site.chat(phrase)
     assert r["kind"] == "answer" and not r["pending_action"] and docs(site) == before, text(r)
-    assert text(r).endswith("\nЧем помочь по счёту?") and 2 <= len(labels(r)) <= 3 and two_phrases(text(r)), text(r)
+    assert text(r).endswith("\nВот с чем помогу:") and 3 <= len(labels(r)) <= 4 and two_phrases(text(r)), text(r)
     assert not ops(r)
     if group in ("данные извне", "не дело банка"):
-        assert text(r).startswith("Это не ко мне")
+        assert text(r).split("\n")[0].endswith("— я помощник банка."), text(r)  # чёткий отказ с предметом (запись 08:15, п. 2)
     else:
-        assert "Это не ко мне" not in text(r)
+        assert "я помощник банка." not in text(r) or group == "болтовня" and "Анекдоты" in text(r)
 
 
 def test_arithmetic_is_counted_by_code(site):
@@ -241,7 +241,7 @@ def test_buttons_are_phrases(site):
 ])  # fmt: skip
 def test_a_deed_next_to_small_talk_is_still_a_deed(site, phrase):
     r = site.chat(phrase)
-    assert "Это не ко мне" not in text(r) and ops(r), text(r)
+    assert "— я помощник банка." not in text(r) and ops(r), text(r)
 
 
 # --- файл рядом со словами (снимок 19) ---------------------------------------------------------------------------------

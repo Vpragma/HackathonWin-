@@ -112,7 +112,8 @@ def install_logins(app: FastAPI, core: BankCore, settings: Settings) -> Gate:
         try:
             origin = (body or GuestLogin()).profile
             if origin is not None and origin not in {p["login"] for p in ready_profiles(core)}:
-                raise BankError(E.INVALID_REQUISITES, "Нет такого клиента", field="profile", details={"reason": "format"})
+                raise BankError(E.INVALID_REQUISITES, "Нет такого клиента", field="profile",
+                                details={"reason": "format"})  # fmt: skip
             return entered(guests.enter(core, limit=settings.guests_max, ttl=ttl, origin=origin))
         except guests.GuestsFull:
             return _fail(429, "GUESTS_FULL", "Гостей сейчас слишком много: мест нет", limit=settings.guests_max)

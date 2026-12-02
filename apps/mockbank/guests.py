@@ -61,7 +61,9 @@ def _place(core: BankCore, limit: int) -> None:
             raise GuestsFull
 
 
-def enter(core: BankCore, *, limit: int, ttl: timedelta, origin: str | None = None) -> tuple[Client, dict[str, str], Any]:
+def enter(
+    core: BankCore, *, limit: int, ttl: timedelta, origin: str | None = None
+) -> tuple[Client, dict[str, str], Any]:
     """Новый гость: «Гость N» и его пропуска. Мест нет — `GuestsFull`.
     `origin` — готовый клиент, выбранный на экране «Войти как»: гость получает свою копию его данных под его именем."""
     _place(core, limit)

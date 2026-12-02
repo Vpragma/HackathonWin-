@@ -46,7 +46,9 @@ def server() -> str:
     if have:
         return "Railway: уже есть"
     code, _ = railway("variables", *target(), "--skip-deploys", "--set", f"{NAME}={new_key()}", cwd=ROOT)
-    return "Railway: поставлен (вступит в силу со следующей выкладкой)" if code == 0 else f"Railway: не получилось (код {code})"
+    if code != 0:
+        return f"Railway: не получилось (код {code})"
+    return "Railway: поставлен (вступит в силу со следующей выкладкой)"
 
 
 def main() -> int:

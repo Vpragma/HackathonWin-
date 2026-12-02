@@ -42,4 +42,4 @@ def test_02_what_to_pay_on_a_day(svc):
 def test_off_topic_in_our_bank(svc, phrase):
     r = svc.chat(phrase)
     assert r["kind"] in ("answer", "refusal") and not r["pending_action"] and not r["steps"]
-    assert len(r["options"]) == 3 and len([x for x in text(r).split(". ") if x]) <= 3, text(r)
+    assert len(r["options"]) == 4 and len([x for x in text(r).split(". ") if x]) <= 3, text(r)

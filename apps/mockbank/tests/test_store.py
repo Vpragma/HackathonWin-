@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import json
-
-from apps.common import crypto
 import sqlite3
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
+from apps.common import crypto
 from apps.common.bank import PaymentDraftInput
 from apps.common.clock import FixedClock
 from apps.mockbank.core import BankCore

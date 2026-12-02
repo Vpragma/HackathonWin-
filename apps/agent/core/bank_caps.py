@@ -195,6 +195,21 @@ def _say(orch: Orchestrator, run: Run, missing: list[BankFeature]) -> None:
     )
     note = first.note if first.note and not re.search(r"\d", first.note) else ""
     offers = [f for f in (caps.feature(key) for key in first.instead) if f is not None and f.available and f.offer]
+    if (run.ident.bank or "") == "tz":
+        # банк из ТЗ: «Депозиты в прототипе не подключены.» — первой фразой, дальше «Вот с чем помогу:» и кнопки
+        many = first.title.split()[0][-1:] in ("ы", "и")
+        head = texts.t("bank_caps.absent_tz_many" if many else "bank_caps.absent_tz_one", what=first.title)
+        from apps.agent.core import offtopic
+
+        run.summary_lines = [head, texts.t("offtopic.offer")]
+        run.extra_options = offtopic.buttons(run)
+        run.summary_key, run.keep_template, run.keep_lines, run.absent_said = "answer", True, 2, True
+        run.session.pending = None
+        run.log.emit(
+            "policy_check", "policy", tool="bank_capabilities", status="warning", error_code="NOT_IN_BANK",
+            input={"features": [f.key for f in missing]}, result_brief=f"раздела «{first.title}» в прототипе нет",
+        )  # fmt: skip
+        return
     own_loan = first.key == "credits" and bool(OWN_LOAN_RE.search(english.low_of(run.message)))
     if own_loan:
         # «когда платёж по кредиту?»: сначала ответ на вопрос, потом — что здесь есть вместо

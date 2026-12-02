@@ -43,7 +43,7 @@ from apps.mockbank_tz.store import ENDPOINTS, FAULT_MODES, ApiError, TzBank
 
 API = "/api/v1"
 INTERNAL = "/internal/v1"
-TOKEN_TTL = timedelta(hours=12)
+TOKEN_TTL = timedelta(hours=4)  # пропуск короче рабочего дня (запись 02.12 08:15, п. 3); выход отзывает его сразу
 # пропуск подписи карточку клиента, остаток и справочник не читает — только документ, который подписывает
 SCOPE_ACCESS, SCOPE_SIGN, SCOPE_PHONE = "read docs draft", "docs sign", "phone"
 REASONS = {400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 409: "Conflict",

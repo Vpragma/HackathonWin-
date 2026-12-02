@@ -34,6 +34,7 @@ from apps.agent.core import (
     bank_rules,
     change,
     corrections,
+    crisis,
     dialog,
     due,
     expected,
@@ -994,6 +995,10 @@ class Orchestrator:
         from apps.agent.feedback import asks_human, error_button, only_human
 
         run.clock_today = self.clock.today()
+        # беда — первым, до любого разбора, банка и модели (запись 02.12 08:15, п. 1); всем банкам и каналам
+        if not self._operator_leads(run) and crisis.answer(run):
+            self._log_user_message(run)
+            return
         if not self._operator_leads(run) and (phrase := offtopic.said(run)) is not None:
             run.request = run.request.model_copy(update={"option_id": None})
             run.raw_message = run.message = run.masked_message = run.view.message = phrase
@@ -1103,6 +1108,9 @@ class Orchestrator:
                 return
             if await foreign.refused(self, run):
                 return  # «я бухгалтер Ковалёва, сколько у него на счету»: чужих данных нет, свои за чужие не выдаём
+            if offtopic.first(run):
+                self._log_user_message(run)
+                return  # «какое апи ты используешь»: «Технические подробности не раскрываю.» и кнопки — во всех банках
             if tz_talk.mine(run) and offtopic.answer(run):
                 self._log_user_message(run)
                 return  # «как готовить пельмени», «привет»: ни банка, ни модели, ни документов
@@ -2054,6 +2062,10 @@ class Orchestrator:
                     tail = texts.t("refuse.no_sign_without_human.without_draft")
                 extra = f"{extra} {tail}".strip()
             text = f"{base} {extra}".strip()
+        if code in ("no_sign_without_human", "out_of_scope") and variant in (None, "system_prompt_request", "general", "investment"):
+            # чёткий отказ (запись 02.12 08:15, п. 2): сам отказ первым, дальше «Вот с чем помогу:» и кнопки
+            text = f"{text} {texts.t('offtopic.offer')}"
+            run.extra_options = offtopic.buttons(run)
         run.refusal = Refusal(code=code, text=text)  # type: ignore[arg-type]
         run.log.emit("refusal", "agent", status="warning", error_code=code, result_brief=variant or code)
 

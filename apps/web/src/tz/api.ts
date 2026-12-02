@@ -85,10 +85,12 @@ export function uuid(): string {
 /** Номер посетителя: на сайте у каждого своя копия данных банка, по номеру она находится после перезагрузки. */
 function visitor(): string {
   try {
-    const known = localStorage.getItem("tz.visitor");
+    // номер посетителя — ключ к его копии данных: живёт только во вкладке, как пропуск (запись 02.12 08:15, п. 3)
+    localStorage.removeItem("tz.visitor");
+    const known = sessionStorage.getItem("tz.visitor");
     if (known) return known;
     const made = uuid();
-    localStorage.setItem("tz.visitor", made);
+    sessionStorage.setItem("tz.visitor", made);
     return made;
   } catch {
     return uuid();

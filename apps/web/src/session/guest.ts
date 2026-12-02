@@ -1,8 +1,8 @@
 import type { BankId } from "../bankChoice";
 import type { LoginResult } from "../contracts/bank";
 
-// Гость сайта (docs/21, раздел 1.1): пароля у него нет, поэтому его пропуск живёт в этом браузере сутки от последнего
-// действия — закрыл вкладку, вернулся и продолжил тем же гостем. Пропуск клиента и сотрудника так не хранится.
+// Гость сайта (docs/21, раздел 1.1): пароля у него нет. Его пропуск живёт только в этой вкладке (sessionStorage): закрыл
+// вкладку — пропуск из браузера стёрт (запись 02.12 08:15, п. 3: пропуск — не в постоянном хранилище браузера).
 
 const KEY = "hw.guest.v1";
 const GUEST_ID = /^cl_guest\d+$/;
@@ -13,7 +13,8 @@ export function isGuest(clientId: string | undefined | null): boolean {
 
 export function savedGuest(bank: BankId): LoginResult | null {
   try {
-    const raw = localStorage.getItem(`${KEY}.${bank}`);
+    localStorage.removeItem(`${KEY}.${bank}`); // пропуск, сохранённый прежней сборкой, стирается
+    const raw = sessionStorage.getItem(`${KEY}.${bank}`);
     if (!raw) return null;
     const value = JSON.parse(raw) as LoginResult;
     return isGuest(value.client?.id) ? value : null;
@@ -46,8 +47,8 @@ export function keptTalk(bank: BankId, clientId: string): string | null {
 
 export function saveGuest(bank: BankId, value: LoginResult | null): void {
   try {
-    if (value) localStorage.setItem(`${KEY}.${bank}`, JSON.stringify(value));
-    else localStorage.removeItem(`${KEY}.${bank}`);
+    if (value) sessionStorage.setItem(`${KEY}.${bank}`, JSON.stringify(value));
+    else sessionStorage.removeItem(`${KEY}.${bank}`);
   } catch {
     // хранилища нет — гость живёт до закрытия вкладки
   }
