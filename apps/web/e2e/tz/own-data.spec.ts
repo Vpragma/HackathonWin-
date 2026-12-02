@@ -121,7 +121,7 @@ test("свой набор: прогноз по ежемесячным плате
   await say(page, "Где мой платёж Ипсилону?");
   await expect(lastBot(page)).toContainText("Приостановлен банком");
   await expect(lastBot(page)).toContainText("Код причины AC04");
-  await expect(lastBot(page).getByRole("button", { name: "Показать в документах: 2" })).toBeVisible();
+  await expect(lastBot(page).getByRole("button", { name: /Документы · нашёл 2\. Открыть/ })).toBeVisible();
   await noOverflow(page, "где мой платёж");
   await shot(page, "28-own-track.png");
 });

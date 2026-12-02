@@ -32,6 +32,7 @@ MARKS = (
 OLD_ACCOUNT_RE = re.compile(D + r"3\d{12}(?!\d)")  # белорусский счёт до IBAN: 13 цифр
 OLD_BANK_RE = re.compile(D + r"15\d{7}(?!\d)")  # код банка до IBAN: 9 цифр с 15
 PRESSED = {"fr_iban": "enter", "fr_out": "abroad"}
+IBAN_LENGTH = "28"  # длина белорусского IBAN
 
 
 def detect(text: str | None) -> str | None:
@@ -46,7 +47,7 @@ def detect(text: str | None) -> str | None:
 
 def lines(kind: str) -> list[str]:
     head = texts.t(f"foreign_req.{kind}")
-    return [head, texts.t("foreign_req.only_by")]
+    return [head, texts.t("foreign_req.only_by", length=IBAN_LENGTH)]
 
 
 def options(run: Run) -> list[Option]:
@@ -63,7 +64,7 @@ def answer(run: Run) -> bool:
     chosen = PRESSED.get(run.request.option_id or "")
     if chosen is not None:
         run.request = run.request.model_copy(update={"option_id": None})
-        run.summary_lines = [texts.t(f"foreign_req.pressed_{chosen}")]
+        run.summary_lines = [texts.t(f"foreign_req.pressed_{chosen}", length=IBAN_LENGTH)]
         run.summary_key, run.keep_template, run.keep_lines = "answer", True, 1
         run.money_words, run.assumptions = [], []
         run.log.emit("verification", "system", tool="foreign_requisites", result_brief=f"кнопка «{chosen}»: ответ из текстов")

@@ -144,7 +144,13 @@ async def run_payment_path(stack: Stack) -> tuple[str, list[str]]:
 def journal_lines(tmp_path: Path) -> list[str]:
     files = [f for f in tmp_path.rglob("journal.jsonl") if f.parent.name == "agent"]  # у банка свой журнал запросов
     assert files, "журнал помощника не найден"
-    return [ln for f in files for ln in f.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    # журнал зашифрован при хранении (запись 02.12 07:30, блок 2): проверяем его содержимое, открытое ключом
+    from apps.common import crypto
+
+    for f in files:
+        plain = [ln for ln in f.read_text(encoding="utf-8").splitlines() if ln.lstrip().startswith("{")]
+        assert not plain, "запись журнала на диске открытым текстом"
+    return [ln for f in files for ln in crypto.read_text(f).splitlines() if ln.strip()]
 
 
 async def pii(stack: Stack) -> list[str]:

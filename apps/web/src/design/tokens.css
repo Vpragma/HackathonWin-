@@ -161,3 +161,20 @@
 }
 
 }
+
+/* Корневой адрес сайта: три банка (apps/web/src/site/SiteHome.tsx, запись 02.12 07:40, Г) — своя светлая палитра */
+.sh {
+  --sh-bg: #f5f8f9;
+  --sh-spot-1: #fbe9ef;
+  --sh-spot-2: #e0f4f1;
+  --sh-ink: #17212b;
+  --sh-muted: #4b5866;
+  --sh-line: #dfe6ea;
+  --sh-card: #ffffff;
+  --sh-on-dark: #ffffff;
+  --sh-brand: #145e5a;
+  --sh-brand-2: #1f8a83;
+  --sh-tag: rgba(255, 255, 255, 0.16);
+  --sh-mark-ring: rgba(255, 255, 255, 0.25);
+  --sh-b: #6b3d8f;
+}

@@ -22,6 +22,8 @@ from apps.agent import texts
 if TYPE_CHECKING:
     from apps.agent.core.orchestrator import Run
 
+# номера проверены штабом (work/HUMAN.md, 08:15): не менять и не дописывать другие без проверки
+PHONES = {"ambulance": "103", "rescue": "112", "psychologist": "8 017 352-44-44"}
 A, Z = r"(?<![а-яa-z])", r"(?![а-яa-z])"
 CRISIS_RE = re.compile(
     A
@@ -72,7 +74,7 @@ def answer(run: Run) -> bool:
     run.session.pending = None  # к платежу, который готовили, не возвращаемся сами
     run.session.says = {}
     run.request = run.request.model_copy(update={"option_id": None})
-    run.summary_lines = [texts.t("crisis.answer")]
+    run.summary_lines = [texts.t("crisis.answer", **PHONES)]
     run.summary_key, run.keep_template, run.keep_lines = "answer", True, 1
     run.money_words, run.assumptions, run.extra_options = [], [], []
     run.session.off_topic.add(run.trace_id)

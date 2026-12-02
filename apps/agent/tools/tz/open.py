@@ -22,6 +22,7 @@ from apps.common.money import format_date
 from apps.common.operations import RiskClass
 
 NAME = "tz_open"
+ISO = "ISO 20022"
 Screen = Literal["requisites", "statement", "accounts", "profile", "actions", "bank", "bankday", "privacy", "rejected", "drafts", "iso", "delete"]
 
 
@@ -59,7 +60,7 @@ async def tz_open(ctx: OpContext, args: OpenInput) -> OpResult:
         f_doc = ctx.facts.text(T("open.label_doc"), args.document_id, step=step, event=None, source="user")
         result.fact_ids.append(f_doc.id)
         link = f"/tz/documents/{args.document_id}"
-        line = T(f"open.{args.screen}", number=args.document_id)
+        line = T(f"open.{args.screen}", number=args.document_id, format=ISO)
     else:
         screen = {"iso": "rejected", "delete": "drafts"}.get(args.screen, args.screen) if args.screen in ("iso", "delete") else args.screen
         link = {
@@ -67,7 +68,7 @@ async def tz_open(ctx: OpContext, args: OpenInput) -> OpResult:
             "bankday": "/tz/bank-day", "privacy": "/tz/privacy", "rejected": "/tz/documents?tab=rejected",
             "drafts": "/tz/documents?tab=drafts",
         }[screen]  # fmt: skip
-        line = T(f"open.{args.screen}_any" if args.screen in ("iso", "delete") else f"open.{args.screen}")
+        line = T(f"open.{args.screen}_any" if args.screen in ("iso", "delete") else f"open.{args.screen}", format=ISO)
     result.summary_lines = [line]
     result.brief = line
     result.view = ResponseView(link_url=link)

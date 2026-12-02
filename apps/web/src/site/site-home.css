@@ -7,10 +7,10 @@
   overflow-y: auto;
   padding: 32px max(20px, calc((100% - 720px) / 2)) 40px;
   background:
-    radial-gradient(60% 30% at 0% 30%, #fbe9ef, transparent 70%),
-    radial-gradient(60% 30% at 100% 60%, #e0f4f1, transparent 70%),
-    #f5f8f9;
-  color: #17212b;
+    radial-gradient(60% 30% at 0% 30%, var(--sh-spot-1), transparent 70%),
+    radial-gradient(60% 30% at 100% 60%, var(--sh-spot-2), transparent 70%),
+    var(--sh-bg);
+  color: var(--sh-ink);
   font: 400 16px/1.45 "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
 }
 .sh__head {
@@ -27,7 +27,7 @@
 }
 .sh__head p {
   margin: 4px 0 0;
-  color: #4b5866;
+  color: var(--sh-muted);
   font-size: 15px;
 }
 .sh__mark {
@@ -35,8 +35,8 @@
   width: 48px;
   height: 48px;
   border-radius: 16px;
-  background: linear-gradient(135deg, #1f8a83, #145e5a);
-  box-shadow: inset 0 0 0 3px rgb(255 255 255 / 0.25);
+  background: linear-gradient(135deg, var(--sh-brand-2), var(--sh-brand));
+  box-shadow: inset 0 0 0 3px var(--sh-mark-ring);
 }
 .sh__main,
 .sh__bank {
@@ -52,8 +52,8 @@
 }
 .sh__main {
   padding: 24px 22px;
-  background: #145e5a;
-  color: #fff;
+  background: var(--sh-brand);
+  color: var(--sh-on-dark);
   border: 0;
 }
 .sh__main strong {
@@ -63,13 +63,13 @@
 }
 .sh__main span {
   font-size: 15px;
-  color: #fff;
+  color: var(--sh-on-dark);
 }
 .sh__tag {
   align-self: flex-start;
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.16);
+  background: var(--sh-tag);
   font-size: 13px !important;
   font-weight: 500;
 }
@@ -78,7 +78,7 @@
   font-weight: 600;
 }
 .sh__main .sh__go {
-  color: #fff !important;
+  color: var(--sh-on-dark) !important;
 }
 .sh__cap {
   margin: 28px 0 12px;
@@ -92,9 +92,9 @@
 }
 .sh__bank {
   padding: 18px;
-  background: #fff;
+  background: var(--sh-card);
   color: inherit;
-  border: 1px solid #dfe6ea;
+  border: 1px solid var(--sh-line);
 }
 .sh__bank strong {
   font-size: 20px;
@@ -102,35 +102,35 @@
 }
 .sh__bank span {
   font-size: 15px;
-  color: #4b5866;
+  color: var(--sh-muted);
 }
 .sh__bank .sh__go {
-  color: #145e5a;
+  color: var(--sh-brand);
 }
 .sh__bank[data-bank="b"] .sh__go {
-  color: #6b3d8f;
+  color: var(--sh-b);
 }
 .sh__main:focus-visible,
 .sh__bank:focus-visible,
 .sh__link:focus-visible,
 .sh__staff:focus-visible {
-  outline: 3px solid #1f8a83;
+  outline: 3px solid var(--sh-brand-2);
   outline-offset: 3px;
 }
 .sh__link {
   display: inline-block;
   margin-top: 16px;
   padding: 10px 0;
-  color: #145e5a;
+  color: var(--sh-brand);
   font-weight: 600;
 }
 .sh__foot {
   margin-top: 32px;
   padding-top: 16px;
-  border-top: 1px solid #dfe6ea;
-  color: #4b5866;
+  border-top: 1px solid var(--sh-line);
+  color: var(--sh-muted);
   font-size: 14px;
 }
 .sh__staff {
-  color: #145e5a;
+  color: var(--sh-brand);
 }

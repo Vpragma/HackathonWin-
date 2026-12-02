@@ -260,8 +260,9 @@ def check_tz(s: Site) -> None:
     tz = {"X-Bank": "tz"}
     status, mode, _ = s.call("GET", "/agent/api/v1/assistant/mode", token=token, head=tz)
     line = mode.get("model_line", "") if isinstance(mode, dict) else ""
-    # строка о том, кто отвечает, — без названия модели (запись 02.12 07:30, блок 1): «Отвечает ИИ…» или «Отвечают правила…»
-    s.ok(status == 200 and line.startswith(("Отвечает ", "Отвечают ")), "помощник банка из ТЗ: строка о модели", f"{status} {line}")
+    # кто отвечает — без названия модели (запись 02.12 07:30, блок 1): «Отвечает ИИ…» или «Отвечают правила…»
+    named = line.startswith(("Отвечает ", "Отвечают "))
+    s.ok(status == 200 and named, "помощник банка из ТЗ: строка о модели", f"{status} {line}")
     print(f"       {line}", flush=True)
     status, reply, _ = s.call("POST", "/agent/api/v1/chat", {"message": "Сколько у меня денег?"}, token=token, head=tz)
     said = reply.get("summary", "") if isinstance(reply, dict) else ""

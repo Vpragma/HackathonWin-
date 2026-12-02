@@ -77,7 +77,7 @@ test("проверка по ТЗ: 23 строки, фраза уходит по�
   await page.getByRole("region", { name: "Помощник" }).getByRole("button", { name: "Почему ты так решил?", exact: true }).click();
   await answered(page);
   const sheet = page.getByRole("dialog", { name: "Почему я так решил" });
-  await expect(sheet).toContainText("Что получил из банка");
+  await expect(sheet).toContainText("Как я решал");
   await sheet.getByRole("button", { name: "Закрыть" }).click();
   await page.getByRole("button", { name: "К проверке по ТЗ" }).click();
 

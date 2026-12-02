@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 // Снимки «стало» для утра (запись 02.12 01:15, пункт 6): главная, ответы помощника родными элементами, «Почему» листом и
 // приложение в рамке телефона на компьютере. Сами проверки поведения — в assistant.spec.ts и shell.spec.ts.
 
-const SHOTS = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "../../../../work/screens/tz-app/v2");
+// v2 — снимки ночи 02.12 («было» для v3/compare.html): их не перезаписываем, нынешний вид — в look/
+const SHOTS = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "../../../../work/screens/tz-app/look");
 const BANK = `http://127.0.0.1:${Number(process.env.HW_PORT_BASE ?? 8230) + 4}`;
 
 test.beforeEach(async ({ request }) => {
@@ -44,7 +45,7 @@ test("стало: телефон", async ({ page }) => {
   await say(page, "Найди платежи Бете");
   await shot(page, "after-04-found.png");
   await say(page, "Повтори последний платёж Бете");
-  await expect(page.locator(".tz-draft").last()).toBeVisible();
+  await expect(page.locator(".tz-win--draft").last()).toBeVisible();
   await shot(page, "after-05-draft.png");
   await page.getByRole("button", { name: "Почему ты так решил?" }).click();
   await expect(page.getByRole("dialog", { name: "Почему я так решил" })).toBeVisible();

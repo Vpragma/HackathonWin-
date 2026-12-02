@@ -62,6 +62,19 @@
   --tz-c59: #125e5b;
   --tz-c60: #2aa093;
   --tz-c61: #fbe3e8;
+  /* третий круг вида (записи 02.12 07:30 и 07:40): плашки по смыслу, метка «Новое», свечение окна */
+  --tz-calm-bg: #eef2f4;
+  --tz-calm-line: #8a99a6;
+  --tz-calm-ink: #24303b;
+  --tz-warn-bg: #fff4d6;
+  --tz-warn-line: #c48a00;
+  --tz-warn-ink: #4a3800;
+  --tz-bad-line: #c0392b;
+  --tz-new-bg: #ffd166;
+  --tz-new-ink: #3a2a00;
+  --tz-glow: rgba(24, 122, 117, 0.55);
+  --tz-glow-soft: rgba(24, 122, 117, 0.3);
+  --tz-shadow-pill: rgba(0, 0, 0, 0.18);
   --tz-art-mint: #7fd9c8;
   --tz-art-rose: #d98fb4;
   --tz-art-grey: #eef1f6;

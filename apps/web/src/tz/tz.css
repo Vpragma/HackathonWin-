@@ -2566,11 +2566,11 @@
   background: var(--tz-mint);
 }
 .tz-win__glow {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tz-teal) 55%, transparent), 0 0 24px color-mix(in srgb, var(--tz-teal) 35%, transparent) !important;
+  box-shadow: 0 0 0 3px var(--tz-glow), 0 0 24px var(--tz-glow-soft) !important;
   border-radius: 18px;
 }
 .tz-win__inner .tz-doc.is-found {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tz-teal) 55%, transparent);
+  box-shadow: 0 0 0 3px var(--tz-glow);
 }
 .tz-win__accs {
   display: grid;
@@ -2619,7 +2619,7 @@
   color: var(--tz-c15) !important;
   font-size: 15px !important;
   font-weight: 500;
-  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+  box-shadow: 0 6px 20px var(--tz-shadow-pill);
 }
 @media (prefers-reduced-motion: no-preference) {
   ::view-transition-old(root),
@@ -2728,17 +2728,17 @@ details.tz-pill[open] > ol {
   border-left: 3px solid transparent;
 }
 .tz-chat .tz-warn[data-result="not_checked"] {
-  background: #eef2f4;
-  border-left-color: #8a99a6;
-  color: #24303b;
+  background: var(--tz-calm-bg);
+  border-left-color: var(--tz-calm-line);
+  color: var(--tz-calm-ink);
 }
 .tz-chat .tz-warn[data-result="warning"] {
-  background: #fff4d6;
-  border-left-color: #c48a00;
-  color: #4a3800;
+  background: var(--tz-warn-bg);
+  border-left-color: var(--tz-warn-line);
+  color: var(--tz-warn-ink);
 }
 .tz-chat .tz-warn[data-result="failed"] {
-  border-left-color: #c0392b;
+  border-left-color: var(--tz-bad-line);
 }
 
 /* пустой экран помощника (DESIGN-RESEARCH, решение 4): приветствие по имени и плитки 2×2 со значками */
@@ -2797,8 +2797,8 @@ details.tz-pill[open] > ol {
   transform: translateX(14px);
   padding: 1px 6px;
   border-radius: 999px;
-  background: #ffd166;
-  color: #3a2a00;
+  background: var(--tz-new-bg);
+  color: var(--tz-new-ink);
   font-size: 13px;
   font-style: normal;
   font-weight: 700;
