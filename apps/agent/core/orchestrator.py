@@ -3863,7 +3863,19 @@ class Orchestrator:
             bank_rules.block(run, why, op.name)
             return reply("error", {"error": why.code, "what": run.error.what if run.error else ""}, error=True), True
         shows = op.name in run.list_only and expected.only_shows(call)  # «какие у меня напоминания»: показ, не создание
-        if op.risk is RiskClass.DRAFT and op.name not in run.allowed_drafts and not shows:
+        if op.name == "cancel_document" and str(call.id).startswith("fix_cancel_") and (
+            lab.unmask_text(str(call.arguments.get("document_id") or "")) in run.view.resolved.get("patched_in_place", ())
+        ):
+            # банк из ТЗ: черновик поправки исправлен на месте (apps/agent/tools/tz/pay.py) — отменять нечего
+            return reply("ok", {"note": "документ исправлен на месте, второго документа нет"}), False
+        if op.name == "cancel_document" and (verdict := write_guard.cancel_check(run, call)) is not None:
+            # отмена без явной просьбы: «стоп, передумал» после карточки — «оставить или удалить?»; чужое — не трогаем
+            run.log.emit("policy_check", "policy", tool=op.name, status="warning", error_code=f"CANCEL_NOT_ASKED_{verdict.upper()}",
+                         input=call.arguments, result_brief="документ без явной просьбы не отменяется")  # fmt: skip
+            await write_guard.cancel_ask(run, call, verdict)
+            return reply("clarification" if run.clarification else "ok", {"question": run.clarification.question if run.clarification else ""}), True
+        tz_paying = (run.ident.bank or "") == tz_talk.BANK and getattr(run.tz_picked, "name", "") == "tz_payment"
+        if op.risk is RiskClass.DRAFT and op.name not in run.allowed_drafts and not shows and not (tz_paying and op.name in ("tz_payment", "create_payment_draft")):
             # Р-19: черновик в этом ходе человек не просил — ни данные банка, ни модель его не добавят
             run.log.emit(
                 "tool_call",
@@ -3877,7 +3889,12 @@ class Orchestrator:
             return reply(
                 "error", {"error": "Эта операция недоступна: человек не просил об этом в этом сообщении"}, error=True
             ), False
-        if op.risk is RiskClass.DRAFT and not shows and (ban := await write_guard.ban(run, op.name, call)) is not None:
+        ban = await write_guard.ban(run, op.name, call, rules=self._is_rules(run.provider or self.provider)) if op.risk is RiskClass.DRAFT and not shows else None
+        if ban is not None and ban.code == "LIMITED" and op.name == "tz_payment":
+            # без модели и понято не всё: операция спросит перед самой записью — дубль, нехватка и выбор счёта сначала
+            setattr(run.view, "write_limited", ban.words)  # noqa: B010 — вид хода живёт один ход
+            ban = None
+        if ban is not None:
             # запись 02.12 11:45, п. 2: отрицание, вопрос-расчёт, пример, правка текста, два получателя — документа нет
             run.log.emit("policy_check", "policy", tool=op.name, status="error", error_code=f"WRITE_BANNED_{ban.code}",
                          input=call.arguments, result_brief=f"документ не создаётся: {ban.code}")  # fmt: skip
@@ -4074,6 +4091,8 @@ class Orchestrator:
             if result.status == "ok" and result.document is not None:
                 await self._fraud_check(run, ctx, result)
                 await again.drop_replaced(run, ctx, result)
+            if op.name == "cancel_document" and result.status == "ok" and result.summary_lines and (run.ident.bank or "") == tz_talk.BANK:
+                result.summary_lines.append(texts.t("write_guard.cancel_note"))  # отмена в этом банке — очистка, не удаление
             msg, stop = self._absorb(run, op.name, step_id, record, result, reply, dict(call.arguments))
             if result.status == "error" and result.error is not None:
                 error_code = result.error.code

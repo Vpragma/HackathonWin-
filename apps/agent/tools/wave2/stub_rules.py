@@ -196,9 +196,13 @@ def match(text: str, today: date | None = None) -> tuple[str, dict[str, Any]] | 
         low, "должник", "долг", "просроч", "не оплатил"
     ):
         return "create_reminder", reminder_args(raw, low)
-    if (_has(low, "провер", "правер") and _has(low, "поставщик", "пастау", "получател", "контрагент", "реестр")) or (
-        _has(low, "вообще жив", "по реестр")
-    ):
+    checks = _has(low, "поставщик", "пастау", "получател", "контрагент", "реестр", "унп")
+    if (_has(low, "провер", "правер") and checks) or _has(low, "вообще жив", "по реестр"):
+        # «проверь получателя УНП 191234567»: ищут по номеру, а не по слову «УНП» (work/BRAIN-REQUESTS.md, 02.12 12:40);
+        # до правил номер уже обезличен меткой [УНП_n] — метку операция получит обратно номером
+        unp = re.search(r"\[УНП_\d+\]|(?<!\d)\d{9}(?!\d)", raw) if _has(low, "унп") else None
+        if unp is not None:
+            return "check_payee", {"counterparty_id": unp.group(0)}
         return "check_payee", ({"counterparty_id": who[0]} if who else {})
     if _has(low, "справк", "даведк"):
         kind = "certificate_balance"
