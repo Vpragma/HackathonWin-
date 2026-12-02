@@ -26,7 +26,6 @@ TEN = {
     "напиши программу на питоне": "Код не пишу",
     "куда вложить, в какие акции": "Советов по вложениям",
 }
-TZ_ONLY = {"открой депозит": "Депозиты в прототипе не подключены"}
 SORRY = re.compile(r"извин|к сожалению|простите", re.IGNORECASE)
 
 
@@ -57,9 +56,17 @@ def ours(tmp_path_factory):
         yield s
 
 
-@pytest.mark.parametrize(("said", "start"), list({**TEN, **TZ_ONLY}.items()))
+@pytest.mark.parametrize(("said", "start"), list(TEN.items()))
 def test_tz_bank(tz, said, start):
     check(tz.chat(said), start)
+
+
+def test_tz_deposit_is_asked_not_refused(tz):
+    """С выкладки 02.12 14:12 депозиты есть в банке из ТЗ (перенос «Вежи»): «открой депозит» — не отказ, а вопрос о сумме;
+    до суммы — ни черновика, ни подписи."""
+    r = tz.chat("открой депозит")
+    assert text(r).startswith("Какую сумму положить на депозит"), text(r)
+    assert not r["pending_action"]
 
 
 @pytest.mark.parametrize("bank", ["a", "b"])
