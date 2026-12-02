@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 
-import { A, attr, bank, BankError, definite, type Doc, statusKind, type StatusKind, uuid } from "./api";
+import { A, attr, bank, BankError, type BankRequest, definite, type Doc, statusKind, type StatusKind, uuid } from "./api";
 import { useTz } from "./TzApp";
 import { AskInput, LoadingList, Dialog, Empty, iban, Icon, isoDay, money, Page, Row, Sheet, Skeleton } from "./ui";
 
@@ -152,6 +152,7 @@ export function Documents() {
           </button>
         </div>
       ) : null}
+      {tab === "all" || tab === "processing" || tab === "sign" ? <Requests only={tab === "all" ? null : tab} /> : null}
       <LoadingList loading={tz.state === "loading"}>
         {tz.state === "error" ? (
           <div className="tz-card tz-gap">
@@ -570,5 +571,52 @@ export function DocumentCard() {
         />
       ) : null}
     </Page>
+  );
+}
+
+const REQUEST_STATUS: Record<string, [string, string]> = {
+  AWAITING_SIGNATURE: ["Ждёт отправки", "Отправьте её в банк из разговора с помощником — кодом из сообщения банка."],
+  DRAFT: ["Черновик", "Заявка ещё не отправлена."],
+  SIGNED: ["Отправлена в банк", "Банк рассматривает заявку."],
+  ACCEPTED: ["Отправлена в банк — на рассмотрении", "Банк рассмотрит заявку и сообщит решение. Деньги поступят на счёт только после одобрения."],
+  EXECUTED: ["Одобрена", "Банк одобрил заявку."],
+  REJECTED: ["Отклонена банком", "Банк отказал по заявке."],
+  CANCELLED: ["Отозвана", "Заявка отозвана — банк её не рассматривает."],
+  EXPIRED: ["Истекла", "Заявка не была отправлена вовремя."],
+};
+
+/** Заявки в банк (кредит и другие) — отдельным блоком над документами: у них свой путь — отправить, рассмотрение, решение. */
+function Requests({ only }: { only: "processing" | "sign" | null }) {
+  const tz = useTz();
+  const [rows, setRows] = useState<BankRequest[]>([]);
+  useEffect(() => {
+    const stop = new AbortController();
+    bank
+      .requests(tz.session, stop.signal)
+      .then((all) => setRows(all.filter((r) => r.type === "request" && r.status !== "CANCELLED")))
+      .catch(() => setRows([]));
+    return () => stop.abort();
+  }, [tz.session, tz.docs]);
+  const shown = rows.filter((r) => (only === "sign" ? r.status === "AWAITING_SIGNATURE" : only === "processing" ? r.status === "ACCEPTED" || r.status === "SIGNED" : true));
+  if (!shown.length) return null;
+  return (
+    <section className="tz-daygroup tz-requests">
+      <h3 className="tz-day">Заявки в банк</h3>
+      {shown.map((r) => {
+        const [label, note] = REQUEST_STATUS[r.status] ?? [r.status, ""];
+        return (
+          <div key={r.id} className="tz-card tz-doc tz-request">
+            <span className="tz-doc__top">
+              <span className={`tz-request__status is-${r.status.toLowerCase()}`}>{label}</span>
+            </span>
+            <strong>{r.title || "Заявка"}</strong>
+            <small>
+              № {r.number} · {r.created_at.slice(0, 10).split("-").reverse().join(".")}
+            </small>
+            <small>{note}</small>
+          </div>
+        );
+      })}
+    </section>
   );
 }

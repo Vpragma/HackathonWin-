@@ -59,6 +59,15 @@ export type Action = {
   payee?: string | null;
   hash?: string;
 };
+export type BankRequest = {
+  id: string;
+  number: string;
+  type: string;
+  title: string;
+  status: "DRAFT" | "AWAITING_SIGNATURE" | "SIGNED" | "ACCEPTED" | "EXECUTED" | "REJECTED" | "CANCELLED" | "EXPIRED";
+  details?: Record<string, unknown>;
+  created_at: string;
+};
 export type CreditOffer = {
   id: string;
   kind: "overdraft" | "credit";
@@ -176,6 +185,9 @@ export const bank = {
   /** Категории документов — своё дополнение к API организаторов (apps/mockbank_tz/ext.py), для статистики. */
   categories: (s: Session, signal?: AbortSignal) =>
     call<{ document_id: string; category: string; reason: string }[]>("GET", `${API}/clients/${s.clientId}/ext/categories`, { token: s.accessToken, signal }),
+  /** Заявки в банк (кредит, депозит, карта, справка) — своё дополнение к API организаторов: видны в «Документах». */
+  requests: (s: Session, signal?: AbortSignal) =>
+    call<BankRequest[]>("GET", `${API}/clients/${s.clientId}/ext/documents`, { token: s.accessToken, signal }),
   /** Кредиты банка — своё дополнение к API организаторов (apps/mockbank_tz/ext.py): чем больше сумма, тем ниже ставка. */
   creditOffers: (s: Session, signal?: AbortSignal) =>
     call<CreditOffer[]>("GET", `${API}/clients/${s.clientId}/ext/credit-offers`, { token: s.accessToken, signal }),

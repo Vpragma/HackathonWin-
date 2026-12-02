@@ -582,7 +582,7 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
           doc={asking}
           onClose={() => setAsking(null)}
           onDone={() => {
-            push(plain(`Заявка № ${asking.number} принята банком. Ответ банка придёт в «Документы» и на учебный телефон.`));
+            push(plain(`Заявка № ${asking.number} отправлена в банк. Банк рассмотрит её и сообщит решение — она видна в «Документах». Деньги поступят на счёт только после одобрения.`));
             setAsking(null);
           }}
         />

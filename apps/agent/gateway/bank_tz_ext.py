@@ -272,6 +272,10 @@ class TzProducts:
                     raise BankError(BankErrorCode.INVALID_REQUISITES, "Этот пакет услуг уже подключён", field="details.plan_id",
                                     details={"reason": "state"})  # fmt: skip
                 details |= {"title": plan.title, "monthly_fee": f"{plan.monthly_fee:.2f}"}
+            elif kind in ("credit", "overdraft"):
+                offer = next((o for o in await self.list_credit_offers() if o.id == details.get("offer_id")), None)
+                if offer is not None:
+                    title = f"Заявка на {offer.title[:1].lower()}{offer.title[1:]}"  # «Заявка на кредит «Оборот»» — так в «Документах»
             elif kind in ("certificate_balance", "certificate_account"):
                 details |= {"language": details.get("language") or "ru", "as_of": details.get("as_of") or self.clock.today().isoformat(),
                             "fee": "5.00"}  # fmt: skip
