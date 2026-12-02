@@ -2000,8 +2000,9 @@
   color: var(--tz-c15);
 }
 .tz-nav a.tz-nav__ai.is-on svg {
-  outline: 3px solid var(--tz-mint);
-  outline-offset: 2px;
+  /* кольцо вплотную к кругу: с outline-offset между ними просвечивала тёмная полоса */
+  outline: none;
+  box-shadow: 0 0 0 3px var(--tz-mint), 0 6px 16px var(--tz-c19);
 }
 .tz-nav a.tz-nav__ai span {
   color: var(--tz-c18);
