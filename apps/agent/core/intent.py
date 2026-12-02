@@ -433,7 +433,19 @@ def _allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
         keep = STORY_KEEP | ({"create_counterparty"} if NEW_IBAN_RE.search(re.sub(r"\s+", "", text).upper()) else set())
         story = _story_drafts(text)
         allowed = allowed & (keep | story) | (story - FEE_CLOSED)  # деньги из отдельного предложения сами не открываются
+    if "create_reminder" in allowed and REMIND_PAY_RE.search(low):
+        # «напомни заплатить налог 20 декабря»: глагол платежа — о чём напомнить, а не просьба заплатить
+        # (work/BRAIN-REQUESTS.md, 02.12 12:40); иначе рядом с напоминанием — «платежей в бюджет в этом банке нет»
+        allowed -= FEE_CLOSED | {"issue_invoice"}
+    if {"change_tariff_plan", "create_payment_batch"} <= allowed and not BATCH_WORDS_RE.search(low):
+        allowed.discard("create_payment_batch")  # «смени пакет на Бизнес» — пакет услуг, а не пакет платежей
     return allowed
+
+
+REMIND_PAY_RE = re.compile(
+    r"(?<![а-я])(?:напомн\w*|напоминани\w*|нагадай\w*)\s+(?:\S+\s+){0,2}?(?:(?:за|о|у)?плат\w*|перевест\w*|перечисл\w*|отправ\w*|внест\w*|погас\w*|сдать|подать)"
+)
+BATCH_WORDS_RE = re.compile(r"(?<![а-я])(?:пакет\w*|пачк\w*)\s+(?:\S+\s+)?(?:плат[её]ж\w*|оплат\w*|перевод\w*)|ведомост\w*|по\s+таблиц\w*|списк\w*\s+плат")
 
 
 # длинная реплика — рассказ с просьбой внутри: «закупка, зарплата ребятам, аренда», «если нужны справки — скажите», «каждый
