@@ -3300,3 +3300,15 @@ html:has(.tz-app) body {
 .tz-msg__text .tz-msg__item + p:not(.tz-msg__item) {
   margin-top: 8px;
 }
+
+/* статистика: кусок кольца под пальцем или курсором выдвигается, в центре — его категория */
+.tz-distribution .tz-ring-part {
+  cursor: pointer;
+  transition: transform 160ms cubic-bezier(.4, 0, .2, 1);
+}
+.tz-distribution .tz-ring-part circle {
+  transition: stroke-width 160ms cubic-bezier(.4, 0, .2, 1);
+}
+.tz-distribution .tz-ring-caption--name {
+  font-weight: 600;
+}
