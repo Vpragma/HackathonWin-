@@ -1,16 +1,10 @@
-// Статистика банка из ТЗ — как «Аналитика» «Вежи» (запись человека 02.12 13:55, п. 1). Только работа, вид нарисует
-// ChatGPT: траты по категориям, по месяцам с поступлениями, сравнение месяцев, «больше и меньше обычного», переход к
-// операциям категории. Строки — те же, что в выписке оболочки (`operationsOf`: исполненные платежи и поступления), поэтому
-// суммы сходятся с выпиской до копейки; категорию каждому документу ставит своё дополнение банка (`/ext/categories`).
-// Вход — «Статистика» в «Документах» и в «Ещё»; помощник открывает её с периодом и категорией (?from=&to=&cat=).
-// Быстрый вызов помощника — плитки и «Объяснить» у категории: разговор открывается с заданным вопросом.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { A, attr, bank, type Doc } from "./api";
-import { operationsOf, OperationRow } from "./Home";
+import { cents, fromCents, operationsOf, OperationRow } from "./Home";
 import { useTz } from "./TzApp";
-import { isoDay, money, Page, Segmented } from "./ui";
+import { iban, Icon, isoDay, money, Page, Segmented, Sheet } from "./ui";
 
 const LABELS: Record<string, string> = {
   suppliers: "Поставщики и услуги",
@@ -26,7 +20,7 @@ const LABELS: Record<string, string> = {
 };
 const MONTHS = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
 
-type Span = "month" | "prev" | "m3" | "m6";
+type Span = "week" | "year" | "month" | "prev" | "m3" | "m6";
 const SPANS: [Span, string][] = [
   ["month", "Этот месяц"],
   ["prev", "Прошлый"],
@@ -34,8 +28,7 @@ const SPANS: [Span, string][] = [
   ["m6", "6 месяцев"],
 ];
 
-const cents = (v: string) => Math.round(Number(v || 0) * 100);
-const rub = (c: number) => money((c / 100).toFixed(2));
+const rub = (c: number) => money(fromCents(c));
 const dot = (iso: string) => iso.split("-").reverse().join(".");
 const pad = (n: number) => String(n).padStart(2, "0");
 const monthKey = (iso: string) => iso.slice(0, 7);
@@ -46,6 +39,8 @@ function bounds(span: Span, now: Date): { from: string; to: string } {
   const first = (yy: number, mm: number) => new Date(yy, mm, 1);
   const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const last = (yy: number, mm: number) => new Date(yy, mm + 1, 0);
+  if (span === "week") return { from: iso(new Date(y, m, now.getDate() - ((now.getDay() + 6) % 7))), to: iso(now) };
+  if (span === "year") return { from: iso(first(y, 0)), to: iso(now) };
   if (span === "prev") return { from: iso(first(y, m - 1)), to: iso(last(y, m - 1)) };
   if (span === "m3") return { from: iso(first(y, m - 2)), to: iso(now) };
   if (span === "m6") return { from: iso(first(y, m - 5)), to: iso(now) };
@@ -59,23 +54,113 @@ function monthTitle(key: string): string {
 
 const dayOf = (d: Doc) => isoDay(attr(d, A.executed) || attr(d, A.date));
 
+type Group = { key: string; label: string; items: Doc[]; sum: number };
+const ICONS: Record<string, string> = {
+  suppliers: "briefcase",
+  rent: "home",
+  taxes: "statement",
+  telecom: "phone",
+  transport: "swap",
+  salary: "person",
+  fees: "coins",
+};
+const tone = (i: number) => `var(--tz-series-${(i % 8) + 1})`;
+
+// Сегменты кольца и столбцы идут в том же порядке, что суммы в легенде.
+function Distribution({ groups, total, bars }: { groups: Group[]; total: number; bars: boolean }) {
+  if (bars)
+    return (
+      <div className="tz-distribution tz-distribution--bars" aria-hidden="true">
+        {groups.map((g, i) => (
+          <div key={g.key}>
+            <span>{g.label}</span>
+            <i style={{ width: `${(100 * g.sum) / total}%`, background: tone(i) }} />
+          </div>
+        ))}
+      </div>
+    );
+  const count = groups.reduce((n, g) => n + g.items.length, 0);
+  const forms = { one: "операция", few: "операции" } as Record<string, string>;
+  let end = 0;
+  return (
+    <svg className="tz-distribution" viewBox="0 0 250 210" aria-hidden="true">
+      <circle cx="125" cy="105" r="77" className="tz-ring-track" />
+      {groups.map((g, i) => {
+        const share = total ? g.sum / total : 0;
+        const start = end;
+        end += share;
+        if (!share) return null;
+        const angle = (start + share / 2) * Math.PI * 2 - Math.PI / 2;
+        return (
+          <g key={g.key}>
+            <circle
+              cx="125"
+              cy="105"
+              r="77"
+              pathLength="100"
+              fill="none"
+              stroke={tone(i)}
+              strokeWidth="36"
+              strokeDasharray={`${Math.max(0.01, share * 100 - (groups.length > 1 ? 0.26 : 0))} 100`}
+              strokeDashoffset={-100 * start}
+              transform="rotate(-90 125 105)"
+            />
+            {share >= 0.065 && (
+              <text
+                x={125 + Math.cos(angle) * 77}
+                y={105 + Math.sin(angle) * 77}
+                textAnchor="middle"
+                dominantBaseline="central"
+                className={"tz-ring-label tz-ring-label--" + ((i % 8) + 1)}
+              >
+                {Math.round(share * 100)}%
+              </text>
+            )}
+          </g>
+        );
+      })}
+      <text className="tz-ring-count" x="125" y="106" textAnchor="middle">
+        {count}
+      </text>
+      <text className="tz-ring-caption" x="125" y="126" textAnchor="middle">
+        {forms[new Intl.PluralRules("ru").select(count)] ?? "операций"}
+      </text>
+    </svg>
+  );
+}
+
 export function Stats() {
   const tz = useTz();
   const [params, setParams] = useSearchParams();
-  const [span, setSpan] = useState<Span>("month");
+  const [choice, setSpan] = useState<Span | null>(null);
+  const [direction, setDirection] = useState<"out" | "in">("out");
+  const [panel, setPanel] = useState<"period" | "accounts" | "search" | null>(null);
+  const [account, setAccount] = useState("");
+  const [query, setQuery] = useState("");
+  const [bars, setBars] = useState(false);
+  const all = useMemo(() => operationsOf(tz.docs, account || undefined, tz.incomes), [tz.docs, tz.incomes, account]);
+  const now = new Date();
+  const previous = bounds("prev", now);
+  const latest = all[0] && dayOf(all[0]);
+  const span = choice ?? (latest && latest >= previous.from && latest <= previous.to ? "prev" : "month");
   const [cats, setCats] = useState<Record<string, string> | null>(null);
   const [error, setError] = useState("");
   const preset = params.get("from") && params.get("to") ? { from: params.get("from") ?? "", to: params.get("to") ?? "" } : null;
   const [open, setOpen] = useState<string | null>(params.get("cat"));
   const picked = useRef<HTMLDivElement>(null);
-  const period = preset ?? bounds(span, new Date());
+  const period = preset ?? bounds(span, now);
+  const activeSpan = preset ? (params.has("month") ? "month" : null) : span;
 
   useEffect(() => {
     const stop = new AbortController();
+    setError("");
+    setCats(null);
     bank
       .categories(tz.session, stop.signal)
       .then((rows) => setCats(Object.fromEntries(rows.map((r) => [r.document_id, r.category]))))
-      .catch(() => setError("Банк не отдал категории. Суммы показаны без разбивки."));
+      .catch(() => {
+        if (!stop.signal.aborted) setError("Банк не отдал категории. Суммы показаны без разбивки.");
+      });
     return () => stop.abort();
   }, [tz.session]);
   useEffect(() => {
@@ -84,7 +169,6 @@ export function Stats() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cats]);
 
-  const all = useMemo(() => operationsOf(tz.docs, undefined, tz.incomes), [tz.docs, tz.incomes]);
   const isIn = (d: Doc) => tz.incomes.includes(d);
   const catOf = (d: Doc) => (cats ? (cats[String(d.id)] ?? "other") : "none");
 
@@ -94,14 +178,26 @@ export function Stats() {
   const total = spent.reduce((s, d) => s + cents(attr(d, A.amount)), 0);
   const income = came.reduce((s, d) => s + cents(attr(d, A.amount)), 0);
 
-  const groups = useMemo(() => {
-    const map = new Map<string, Doc[]>();
-    for (const d of spent) map.set(catOf(d), [...(map.get(catOf(d)) ?? []), d]);
-    return [...map.entries()]
-      .map(([key, items]) => ({ key, items, sum: items.reduce((s, d) => s + cents(attr(d, A.amount)), 0) }))
-      .sort((a, b) => b.sum - a.sum);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spent.length, cats, period.from, period.to]);
+  const incoming = direction === "in";
+  const activeRows = incoming ? came : spent;
+  const amount = incoming ? income : total;
+  const payer = (d: Doc) => tz.directory.find((c) => c.unp === attr(d, A.payerUnp))?.name ?? attr(d, A.payerUnp);
+  const grouped = new Map<string, Group>();
+  for (const d of activeRows) {
+    const key = incoming ? attr(d, A.payerUnp) : catOf(d);
+    const group = grouped.get(key) ?? { key, label: incoming ? payer(d) || "Плательщик" : (LABELS[key] ?? LABELS.other), items: [], sum: 0 };
+    group.items.push(d);
+    group.sum += cents(attr(d, A.amount));
+    grouped.set(key, group);
+  }
+  const groups = [...grouped.values()].sort((a, b) => b.sum - a.sum);
+  const selected = groups.find((g) => g.key === open);
+  const searchRows = activeRows.filter((d) =>
+    [payer(d), attr(d, A.payee), attr(d, A.purpose), attr(d, A.amount), attr(d, A.date)]
+      .join(" ")
+      .toLocaleLowerCase()
+      .includes(query.trim().toLocaleLowerCase()),
+  );
 
   // по месяцам — последние шесть, расходы и поступления; столбец нажимается — период этого месяца
   const months = useMemo(() => {
@@ -146,36 +242,175 @@ export function Stats() {
     const d = new Date(y, m - 2, 1);
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
   })();
-  const lastOut = months.find((m) => m.key === last)?.out ?? all.filter((d) => !isIn(d) && monthKey(dayOf(d)) === last).reduce((s, d) => s + cents(attr(d, A.amount)), 0);
+  const lastOut =
+    months.find((m) => m.key === last)?.out ??
+    all.filter((d) => !isIn(d) && monthKey(dayOf(d)) === last).reduce((s, d) => s + cents(attr(d, A.amount)), 0);
   const prevOut = all.filter((d) => !isIn(d) && monthKey(dayOf(d)) === prevKey).reduce((s, d) => s + cents(attr(d, A.amount)), 0);
 
   const say = (phrase: string) => tz.openChat(phrase, { path: `/tz/stats?${params.toString()}`, clientId: tz.session.clientId });
   const span_ = `с ${dot(period.from)} по ${dot(period.to)}`;
 
+  const choosePeriod = (value: Span) => {
+    setSpan(value);
+    setParams({}, { replace: true });
+    setOpen(null);
+    setPanel(null);
+  };
+  const chooseMonth = (key: string) => {
+    const [y, m] = key.split("-").map(Number);
+    setParams({ from: key + "-01", to: key + "-" + pad(new Date(y, m, 0).getDate()), month: key }, { replace: true });
+    setOpen(null);
+    setPanel(null);
+  };
+  const periodLabel = preset
+    ? params.has("month")
+      ? monthTitle(last)
+      : span_
+    : span === "week"
+      ? "Эта неделя"
+      : span === "year"
+        ? String(now.getFullYear())
+        : span === "m3" || span === "m6"
+          ? SPANS.find(([k]) => k === span)?.[1]
+          : MONTHS[Number(last.slice(5)) - 1];
   return (
-    <Page title="Статистика" subtitle={`Траты и поступления ${span_}`} back="/tz/documents">
+    <Page
+      title="Операции"
+      back="/tz/documents"
+      right={
+        <button className="tz-top__btn" aria-label="Поиск операций" onClick={() => setPanel("search")}>
+          <Icon name="search" />
+        </button>
+      }
+    >
       <div className="tz-stats" data-testid="tz-stats">
-        {preset ? (
+        <div className="tz-stats__filters">
+          <button onClick={() => setPanel("period")} aria-label="Выбрать период">
+            {periodLabel && periodLabel[0].toLocaleUpperCase() + periodLabel.slice(1)}
+            <Icon name="down" size={14} />
+          </button>
+          <button onClick={() => setPanel("accounts")}>
+            {account ? "…" + account.slice(-4) : "Счета и карты"}
+            <Icon name="down" size={14} />
+          </button>
+        </div>
+        {preset && !params.has("month") && (
           <p className="tz-card tz-stats__preset" role="status">
             <span>Период из ответа помощника: {span_}</span>
-            <button type="button" className="tz-link" onClick={() => setParams({}, { replace: true })}>
+            <button className="tz-link" onClick={() => choosePeriod("month")}>
               Сбросить
             </button>
           </p>
-        ) : (
-          <Segmented<Span> value={span} options={SPANS} onChange={setSpan} label="Период" />
         )}
-
-        <section className="tz-card tz-stats__sum" aria-label="Итог периода">
-          <p>
-            Потрачено: <strong data-testid="tz-stats-total">{rub(total)} BYN</strong>, платежей — {spent.length}
-          </p>
-          <p>
-            Поступило: <strong>{rub(income)} BYN</strong>, поступлений — {came.length}
-          </p>
+        <section className="tz-stats__summary" aria-label="Итог периода">
+          <Segmented
+            value={direction}
+            options={[
+              ["out", "Расходы"],
+              ["in", "Доходы"],
+            ]}
+            label="Вид операций"
+            onChange={(v: "out" | "in") => {
+              setDirection(v);
+              setOpen(null);
+            }}
+          />
+          <strong data-testid="tz-stats-total">
+            {rub(amount)} <span>BYN</span>
+          </strong>
+          <p>{incoming ? "Доходы" : "Траты"}</p>
+          <Distribution groups={groups} total={amount} bars={bars && amount > 0} />
+          <div className="tz-stats__chart-tools">
+            <Segmented<Span>
+              value={activeSpan === "prev" ? "month" : activeSpan}
+              options={[
+                ["week", "Нед"],
+                ["month", "Мес"],
+                ["year", "Год"],
+              ]}
+              onChange={choosePeriod}
+              label="Масштаб периода"
+            />
+            <button
+              className="tz-round"
+              onClick={() => setBars(!bars)}
+              aria-label={bars ? "Кольцевая диаграмма" : "Столбчатая диаграмма"}
+              aria-pressed={bars}
+            >
+              <Icon name={bars ? "chart" : "bars"} size={20} />
+            </button>
+          </div>
         </section>
 
-        {/* быстрый вызов помощника — как в «Веже»: нажал, и разговор открывается с вопросом */}
+        <section className="tz-stats__groups" aria-label={incoming ? "По плательщикам" : "По категориям"}>
+          {error && !incoming && <p className="tz-warn">{error}</p>}
+          {groups.length === 0 && <p className="tz-card">{incoming ? "За этот период поступлений нет." : "За этот период трат нет."}</p>}
+          <div className="tz-stats__legend">
+            {groups.map((g, i) => (
+              <button
+                key={g.key}
+                type="button"
+                className="tz-stats__row"
+                data-cat={g.key}
+                aria-expanded={open === g.key}
+                onClick={() => setOpen(open === g.key ? null : g.key)}
+              >
+                <i style={{ background: tone(i) }} className={"tz-series-icon tz-ring-label--" + ((i % 8) + 1)}>
+                  <Icon name={ICONS[g.key] ?? (incoming ? "person" : "coins")} size={17} />
+                </i>
+                <span>{g.label}</span>
+                <strong>{rub(g.sum)} BYN</strong>
+                <small>{amount ? Number(((100 * g.sum) / amount).toFixed(1)).toLocaleString("ru-RU") : 0} %</small>
+              </button>
+            ))}
+          </div>
+          {selected && (
+            <div ref={picked} className="tz-card tz-stats__ops">
+              <h2>{selected.label}</h2>
+              {selected.items.map((d) => (
+                <OperationRow key={d.id} doc={d} />
+              ))}
+              <button
+                className="tz-second"
+                onClick={() =>
+                  say(incoming ? `Объясни поступления от ${selected.label} ${span_}` : `Объясни траты на «${selected.label}» ${span_}`)
+                }
+              >
+                Объяснить
+              </button>
+            </div>
+          )}
+        </section>
+        {activeRows.length > 0 && (
+          <section className="tz-card tz-stats__recent" aria-label="Операции">
+            {activeRows.slice(0, 3).map((d) => (
+              <OperationRow key={d.id} doc={d} />
+            ))}
+            {activeRows.length > 3 && (
+              <button
+                className="tz-link"
+                onClick={() => {
+                  setQuery("");
+                  setPanel("search");
+                }}
+              >
+                Все операции · {activeRows.length}
+              </button>
+            )}
+          </section>
+        )}
+        {!incoming && groups[0] && cats && (
+          <p className="tz-stats__says" data-testid="tz-stats-says">
+            Больше всего уходит на «{LABELS[groups[0].key] ?? LABELS.other}»: {rub(groups[0].sum)} BYN.{" "}
+            <button
+              type="button"
+              className="tz-link"
+              onClick={() => say(`Почему я столько трачу на «${LABELS[groups[0].key] ?? LABELS.other}» ${span_}?`)}
+            >
+              Почему так?
+            </button>
+          </p>
+        )}
         <div className="tz-chips tz-stats__ask" aria-label="Спросить помощника">
           {[
             ["Траты за месяц", "Сколько я потратил в этом месяце?"],
@@ -189,47 +424,7 @@ export function Stats() {
           ))}
         </div>
 
-        <section className="tz-card" aria-labelledby="tz-stats-cat">
-          <h2 id="tz-stats-cat">По категориям</h2>
-          {error ? <p className="tz-warn">{error}</p> : null}
-          {groups.length === 0 ? <p>За этот период трат нет.</p> : null}
-          {groups[0] && cats ? (
-            // голос помощника над списком, как в «Веже»: на что уходит больше всего — и вопрос одной кнопкой
-            <p className="tz-stats__says" data-testid="tz-stats-says">
-              Больше всего уходит на «{LABELS[groups[0].key] ?? LABELS.other}»: {rub(groups[0].sum)} BYN.{" "}
-              <button type="button" className="tz-link" onClick={() => say(`Почему я столько трачу на «${LABELS[groups[0].key] ?? LABELS.other}» ${span_}?`)}>
-                Почему так?
-              </button>
-            </p>
-          ) : null}
-          {groups.map((g) => {
-            const on = open === g.key;
-            const share = total ? Math.round((g.sum / total) * 1000) / 10 : 0;
-            return (
-              <div key={g.key} ref={on ? picked : undefined} className={`tz-stats__cat${on ? " is-picked" : ""}`} data-cat={g.key}>
-                <button type="button" className="tz-stats__row" aria-expanded={on} onClick={() => setOpen(on ? null : g.key)}>
-                  <span>{LABELS[g.key] ?? LABELS.other}</span>
-                  <strong>{rub(g.sum)} BYN</strong>
-                  <small>
-                    {String(share).replace(".", ",")} % · {g.items.length}
-                  </small>
-                  <span className="tz-stats__bar" style={{ width: `${Math.max(2, share)}%` }} aria-hidden="true" />
-                </button>
-                {on ? (
-                  <div className="tz-stats__ops">
-                    {g.items.map((d) => (
-                      <OperationRow key={d.id} doc={d} />
-                    ))}
-                    <button type="button" className="tz-second" onClick={() => say(`Объясни траты на «${LABELS[g.key] ?? LABELS.other}» ${span_}`)}>
-                      Объяснить
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
-        </section>
-
+        <Segmented<Span> value={activeSpan} options={SPANS} onChange={choosePeriod} label="Период" />
         <section className="tz-card" aria-labelledby="tz-stats-month">
           <h2 id="tz-stats-month">По месяцам</h2>
           <div className="tz-stats__months" role="list">
@@ -240,10 +435,7 @@ export function Stats() {
                 role="listitem"
                 className={`tz-stats__month${monthKey(period.to) === m.key ? " is-on" : ""}`}
                 aria-label={`${monthTitle(m.key)}: потрачено ${rub(m.out)} BYN, поступило ${rub(m.in)} BYN`}
-                onClick={() => {
-                  const [y, mm] = m.key.split("-").map(Number);
-                  setParams({ from: `${m.key}-01`, to: `${m.key}-${pad(new Date(y, mm, 0).getDate())}` }, { replace: true });
-                }}
+                onClick={() => chooseMonth(m.key)}
               >
                 <span className="tz-stats__col">
                   <i className="tz-stats__out" style={{ height: `${(m.out / top) * 100}%` }} />
@@ -259,14 +451,17 @@ export function Stats() {
           <h2 id="tz-stats-cmp">Сравнение месяцев</h2>
           <p>
             {monthTitle(last)}: {rub(lastOut)} BYN · {monthTitle(prevKey)}: {rub(prevOut)} BYN
-            {prevOut ? ` · ${lastOut >= prevOut ? "+" : "−"}${String(Math.abs(Math.round(((lastOut - prevOut) / prevOut) * 1000) / 10)).replace(".", ",")} %` : ""}
+            {prevOut
+              ? ` · ${lastOut >= prevOut ? "+" : "−"}${String(Math.abs(Math.round(((lastOut - prevOut) / prevOut) * 1000) / 10)).replace(".", ",")} %`
+              : ""}
           </p>
           <h3>Больше и меньше обычного</h3>
           {usual.length === 0 ? <p>Всё как обычно.</p> : null}
           <ul className="tz-stats__usual">
             {usual.map((x) => (
               <li key={x.key} data-dir={x.now > x.usual ? "up" : "down"}>
-                {LABELS[x.key] ?? LABELS.other}: {rub(x.now)} BYN, обычно {rub(x.usual)} BYN — {x.now > x.usual ? "больше" : "меньше"} на {rub(Math.abs(x.now - x.usual))} BYN
+                {LABELS[x.key] ?? LABELS.other}: {rub(x.now)} BYN, обычно {rub(x.usual)} BYN — {x.now > x.usual ? "больше" : "меньше"} на{" "}
+                {rub(Math.abs(x.now - x.usual))} BYN
               </li>
             ))}
           </ul>
@@ -274,6 +469,53 @@ export function Stats() {
             Спросить помощника
           </button>
         </section>
+        {panel && (
+          <Sheet
+            title={panel === "accounts" ? "Счета и карты" : panel === "search" ? "Поиск операций" : "Период"}
+            onClose={() => setPanel(null)}
+          >
+            {panel === "period" && (
+              <div className="tz-stats__choices">
+                {months
+                  .slice()
+                  .reverse()
+                  .map((m) => (
+                    <button className="tz-pick" key={m.key} onClick={() => chooseMonth(m.key)}>
+                      {monthTitle(m.key)}
+                    </button>
+                  ))}
+              </div>
+            )}
+            {panel === "accounts" && (
+              <div className="tz-stats__choices">
+                {["", ...tz.accounts.map((a) => a.number)].map((a) => (
+                  <button
+                    className="tz-pick"
+                    key={a}
+                    aria-pressed={a === account}
+                    onClick={() => {
+                      setAccount(a);
+                      setOpen(null);
+                      setPanel(null);
+                    }}
+                  >
+                    {a ? iban(a) : "Все счета"}
+                    {a === account && <Icon name="check" size={18} />}
+                  </button>
+                ))}
+              </div>
+            )}
+            {panel === "search" && (
+              <>
+                <label className="tz-date">
+                  <span>Поиск операций</span>
+                  <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
+                </label>
+                {searchRows.length ? searchRows.map((d) => <OperationRow key={d.id} doc={d} />) : <p>Операции не найдены</p>}
+              </>
+            )}
+          </Sheet>
+        )}
       </div>
     </Page>
   );

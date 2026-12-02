@@ -6,7 +6,7 @@ import { useNavigate } from "react-router";
 import { type Action, bank, BankError } from "./api";
 import { shortName } from "./Home";
 import { BRAND, BRAND_NOTE, useTz } from "./TzApp";
-import { Empty, Icon, Page, Row, Skeleton } from "./ui";
+import { LoadingList, Empty, Icon, Page, Row, Skeleton } from "./ui";
 
 const FINANCE = ["Депозиты", "Кредиты", "Карты", "Заявка на продукт"];
 const SERVICE = ["Новый счет", "Пакеты услуг", "Выдача справки"];
@@ -250,43 +250,43 @@ export function ActionLog() {
         </button>
       }
     >
-      {error ? (
-        <div className="tz-card">
-          <Empty
-            art="error"
-            title="Журнал не получен"
-            text={error}
-            action={
-              <button type="button" className="tz-link" onClick={load}>
-                Обновить
-              </button>
-            }
-          />
-        </div>
-      ) : rows === null ? (
-        <Skeleton rows={4} />
-      ) : rows.length === 0 ? (
-        <div className="tz-card">
-          <Empty title="Записей нет" text="Здесь появятся запросы к банку от имени организации — ваши и помощника." />
-        </div>
-      ) : (
-        rows.map((a, i) => (
-          <div key={a.requestId + i} className="tz-card tz-log">
-            <span className={`tz-log__code${a.status >= 400 ? " is-bad" : ""}`}>{a.status}</span>
-            <div>
-              <strong>
-                {a.at.slice(11, 19)}
-                {a.actor === "assistant" ? <em className="tz-log__who">Помощник</em> : null}
-              </strong>
-              <span>{actionTitle(a)}</span>
-              <small>
-                {a.method} {a.path.replace(/^\/api\/v1/, "")} · {a.ms} мс
-              </small>
-              <small>X-Request-ID {a.requestId}</small>
-            </div>
+      <LoadingList loading={!error && rows === null}>
+        {error ? (
+          <div className="tz-card">
+            <Empty
+              art="error"
+              title="Журнал не получен"
+              text={error}
+              action={
+                <button type="button" className="tz-link" onClick={load}>
+                  Обновить
+                </button>
+              }
+            />
           </div>
-        ))
-      )}
+        ) : !rows?.length ? (
+          <div className="tz-card">
+            <Empty title="Записей нет" text="Здесь появятся запросы к банку от имени организации — ваши и помощника." />
+          </div>
+        ) : (
+          rows.map((a, i) => (
+            <div key={a.requestId + i} className="tz-card tz-log">
+              <span className={`tz-log__code${a.status >= 400 ? " is-bad" : ""}`}>{a.status}</span>
+              <div>
+                <strong>
+                  {a.at.slice(11, 19)}
+                  {a.actor === "assistant" ? <em className="tz-log__who">Помощник</em> : null}
+                </strong>
+                <span>{actionTitle(a)}</span>
+                <small>
+                  {a.method} {a.path.replace(/^\/api\/v1/, "")} · {a.ms} мс
+                </small>
+                <small>X-Request-ID {a.requestId}</small>
+              </div>
+            </div>
+          ))
+        )}
+      </LoadingList>
     </Page>
   );
 }
