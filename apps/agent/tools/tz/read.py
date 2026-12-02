@@ -923,6 +923,9 @@ async def tz_forecast(ctx: OpContext, args: ForecastInput) -> OpResult:
     if dropped:
         lines.append(T("track.forecast.regular_out", items="; ".join(f"{t.counterparty_name} — {format_money(t.amount)}"
                                                                      for t, _, _ in dropped[:MAX_ROWS]), what=_cond_words(conds)))  # fmt: skip
+    worst = min(rest, after) if pend.counted else rest
+    if worst < 0:
+        lines += await credit_hint(ctx, result, -worst)
     lines += pend.lines(conds)
     if len(have) > 1:
         # несколько счетов: хватает ли на каждом счёте, с которого шли платежи
@@ -944,6 +947,29 @@ async def tz_forecast(ctx: OpContext, args: ForecastInput) -> OpResult:
     result.brief = lines[0]
     result.view = ResponseView(headline_fact_id=headline.id, headline_label=headline.label)
     return result
+
+
+async def credit_hint(ctx: OpContext, result: OpResult, lack: Decimal) -> list[str]:
+    """Денег не хватает — предложение банка под недостающую сумму: кредит с самой низкой ставкой, в который она
+    укладывается (чем больше сумма, тем ниже ставка). Заявку не готовим — только говорим, что можно."""
+    try:
+        offers, ev = await ctx.gw.tracked("list_credit_offers")
+    except Exception:  # noqa: BLE001 — нет предложений — нет и подсказки; расчёт от этого не меняется
+        return []
+    fits = [o for o in offers if o.kind == "credit" and (o.min_amount or 0) <= lack <= o.limit]
+    if not fits:
+        bigger = sorted((o for o in offers if o.kind == "credit" and lack < (o.min_amount or 0)), key=lambda o: o.min_amount or 0)
+        fits = bigger[:1]
+    if not fits:
+        return []
+    o = min(fits, key=lambda o: o.rate_percent)
+    step = ctx.step_id
+    f_min = ctx.facts.money(T("label.credit_min"), o.min_amount or Z, o.currency, step=step, event=ev)
+    f_lim = ctx.facts.money(T("label.credit_limit"), o.limit, o.currency, step=step, event=ev)
+    f_rate = ctx.facts.text(T("label.credit_rate"), str(o.rate_percent).replace(".", ","), step=step, event=ev, raw=str(o.rate_percent))
+    result.fact_ids += [f_min.id, f_lim.id, f_rate.id]
+    return [T("forecast.credit_hint", offer=o.title, min=format_money(o.min_amount or Z), limit=format_money(o.limit),
+              rate=str(o.rate_percent).replace(".", ","))]  # fmt: skip
 
 
 async def regular_due(ctx: OpContext) -> list[tuple[Any, Any, date | None]]:
@@ -1142,6 +1168,8 @@ async def _all_accounts(ctx: OpContext, result: OpResult, own: list, amount: Dec
         key = "track.forecast.with_docs" if after >= 0 else "track.forecast.with_docs_short"
         lines.append(T(key, docs=format_money(docs_sum), rest=format_money(after), lack=format_money(-after)))
     lines.append(T("track.forecast.per_account", per=format_money(amount), items="; ".join(f"{p.name} — {format_money(p.balance)}" for p in own)))
+    if rest < 0:
+        lines += await credit_hint(ctx, result, -rest)
     lines += pend.lines([])
     lines += await income_lines(ctx, result, docs_seen=pend.any)
     result.summary_lines, result.keep_lines, result.brief = lines, len(lines), lines[0]

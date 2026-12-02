@@ -556,6 +556,8 @@ async def handle(run: Run, low: str) -> ToolCall | bool | None:
         return simple(run, await account_rule(run, None), offer=False)
     if tz_route.FORECAST_RE.search(low) and (plan := plan_of(low)) is not None:
         return call("tz_forecast", mode="plan", **plan)
+    if tz_route.FUTURE_SPEND_RE.search(low):
+        return call("tz_forecast", mode="regular")
     if UPCOMING_RE.search(low) and not re.search(A + r"(?:хватит|хватает|останется|минус)", low) and not re.search(A + r"(?:повтори|заплати|оплати|создай)" + Z, low):
         return call("tz_forecast", mode="upcoming")
     report = run.session.tz_report
