@@ -95,6 +95,18 @@ test("окно в приложение: деньги, документы, пла
   await expect(lastBot(page).locator(".tz-win--statement")).toBeVisible();
   await shot(page, "after-07-statement.png");
 
+  // управление банком (запись 07:40, Б): раздел — окном по адресу, внутри — настоящий экран
+  await say(page, "Скинь реквизиты счёта");
+  await expect(lastBot(page).locator(".tz-win--screen")).toBeVisible();
+  await expect(lastBot(page).getByRole("button", { name: /Реквизиты счёта.*Открыть/ })).toBeVisible();
+  await shot(page, "after-09-requisites.png");
+  await say(page, "Что ты сегодня сделал?");
+  await expect(lastBot(page).getByRole("button", { name: /Журнал действий.*Открыть/ })).toBeVisible();
+  await shot(page, "after-10-actions.png");
+  await lastBot(page).getByRole("button", { name: /Журнал действий.*Открыть/ }).click();
+  await expect(page.getByRole("heading", { name: "Журнал действий" })).toBeVisible();
+  await page.getByRole("button", { name: "К разговору" }).click();
+
   await say(page, "как готовить пельмени");
   await expect(lastBot(page).locator(".tz-win")).toHaveCount(0);
   await expect(lastBot(page)).toContainText("Пельмени варить не научу");

@@ -160,7 +160,7 @@ def available(caps: BankCapabilities, name: str) -> bool:
 # Операции одного банка: сделаны под его устройство (несколько счетов, варианты счёта получателя) и вызываются кодом
 # для него. Остальным банкам модель их не видит: там работают общие операции, и поведение там не меняется.
 BANK_ONLY: dict[str, str] = {
-    "tz_money": "tz", "tz_payments": "tz", "tz_forecast": "tz", "tz_payment": "tz", "tz_favorite": "tz", "tz_spending": "tz",
+    "tz_money": "tz", "tz_payments": "tz", "tz_forecast": "tz", "tz_payment": "tz", "tz_favorite": "tz", "tz_spending": "tz", "tz_open": "tz",
 }  # fmt: skip
 
 

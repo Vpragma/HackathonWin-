@@ -2876,3 +2876,20 @@ details.tz-pill[open] > ol {
   flex: 1;
   margin: 0 !important;
 }
+
+/* в окне экран второго уровня — своей естественной высоты: тело не прокручивается, кнопка внизу — на месте */
+.tz-win__inner .tz-page {
+  height: auto;
+}
+.tz-win__inner .tz-body {
+  flex: none !important;
+  overflow: visible !important;
+  min-height: 0;
+  height: auto !important;
+}
+.tz-win__inner .tz-footer {
+  position: static !important;
+}
+.tz-win__inner .tz-fab {
+  display: none;
+}

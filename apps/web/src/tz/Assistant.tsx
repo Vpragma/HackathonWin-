@@ -36,6 +36,8 @@ type Reply = {
   error?: ErrorInfo | null;
   refusal?: { text?: string | null } | null;
   fraud?: { level: number; advice?: string | null; signals?: { title: string; text: string }[] } | null;
+  /** действие интерфейса: адрес экрана оболочки с параметрами (view.link_url), окно рисует этот экран */
+  view?: { link_url?: string | null } | null;
 };
 type ModelOption = { id: string; title: string; ready: boolean; active: boolean };
 type Mode = { rules_only?: boolean; model_line?: string; contour?: string; note?: string | null; models?: ModelOption[] };
@@ -52,6 +54,7 @@ type Bot = {
   doc?: { id: string; number: string };
   found: number[];
   ops?: string[];
+  link?: string;
   alarm?: { advice: string; signals: string[] };
   more: string[];
   /** Остатки: ответ — карточки счетов. */
@@ -289,6 +292,7 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
         more: r.kind === "error" ? [r.error?.why ?? "", r.error?.next_text ?? ""].filter(Boolean) : [],
         money: r.kind === "answer" && ops.includes("tz_money"),
         ops,
+        link: r.view?.link_url?.startsWith("/tz") ? r.view.link_url : undefined,
         why: explained ?? undefined,
       });
       if (explained) setWhy(explained);
@@ -732,6 +736,7 @@ function isoOf(ddmmyyyy: string): string {
 export function windowOf(m: Bot, hasDraft: boolean, found: Doc[], account?: string): Win | null {
   if (m.kind === "error" || m.kind === "refusal" || m.why) return null;
   if (m.money) return { kind: "money" };
+  if (m.link) return { kind: "screen", to: m.link };
   if (m.doc && hasDraft) {
     const source = [...m.text.matchAll(/№\s?(\d{5,})/g)].map((x) => x[1]).find((n) => n !== m.doc?.id);
     return { kind: "draft", id: m.doc.id, from: source };

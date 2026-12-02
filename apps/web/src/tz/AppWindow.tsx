@@ -3,11 +3,13 @@
 // Весь блок — одна кнопка; нажатие раскрывает экран целиком (до 300 мс, «уменьшить движение» — сразу) с тем же
 // отбором, а сверху — полоса «← К разговору». Экранному диктору — подпись окна, уменьшенный экран от него скрыт.
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { useNavigate } from "react-router";
+import { Route, Routes, useNavigate } from "react-router";
 
 import { A, attr, type Doc } from "./api";
-import { StatusLine, DOC_TITLE } from "./Documents";
-import { cents, fromCents, operationsOf, OperationRow, shortName } from "./Home";
+import { DocumentCard, Documents, StatusLine, DOC_TITLE } from "./Documents";
+import { AccountSettings, cents, fromCents, operationsOf, OperationRow, Requisites, shortName, Statement } from "./Home";
+import { ActionLog, BankDay, BankRequisites, Profile } from "./More";
+import { Privacy } from "./Privacy";
 import { useTz } from "./TzApp";
 import { Icon, iban, isoDay, money } from "./ui";
 
@@ -16,11 +18,13 @@ export type Win =
   | { kind: "money" }
   | { kind: "docs"; ids: number[] }
   | { kind: "draft"; id: string; from?: string }
-  | { kind: "statement"; account: string; from?: string; to?: string; all?: boolean };
+  | { kind: "statement"; account: string; from?: string; to?: string; all?: boolean }
+  | { kind: "screen"; to: string };
 
 const SCREEN_W = 390; // окно рисует экран телефона этой ширины и уменьшает его до ширины ответа
 
 export function routeOf(w: Win): string {
+  if (w.kind === "screen") return w.to;
   if (w.kind === "money") return "/tz";
   if (w.kind === "docs") return w.ids.length === 1 ? `/tz/documents/${w.ids[0]}` : `/tz/documents?ids=${w.ids.join(",")}`;
   if (w.kind === "draft") return `/tz/create/payment?doc=${w.id}&step=4`;
@@ -35,7 +39,27 @@ function ddmm(iso?: string): string {
 }
 
 /** Подпись окна одной строкой: значок раздела, название и состояние. */
+/** Разделы, которые окно рисует по адресу настоящим экраном (запись 07:40, Б): значок и название. */
+const SCREENS: [RegExp, string, string][] = [
+  [/^\/tz\/requisites\//, "share", "Реквизиты счёта"],
+  [/^\/tz\/statement\//, "statement", "Выписка по счёту"],
+  [/^\/tz\/accounts/, "gear", "Настройка счетов · «Сохранить» — ваша кнопка"],
+  [/^\/tz\/profile/, "person", "Профиль организации"],
+  [/^\/tz\/actions/, "book", "Журнал действий"],
+  [/^\/tz\/bank-day/, "clock", "Банковский день"],
+  [/^\/tz\/bank/, "statement", "Реквизиты банка"],
+  [/^\/tz\/privacy/, "shield", "Как защищены данные"],
+  [/^\/tz\/documents\?tab=rejected/, "docs", "Документы · Отказанные"],
+  [/^\/tz\/documents\?tab=drafts/, "docs", "Документы · Черновики"],
+  [/^\/tz\/documents\/(\d+)/, "docs", "Документ"],
+];
+
 function captionOf(w: Win, found: number, total?: string): [string, string] {
+  if (w.kind === "screen") {
+    const hit = SCREENS.find(([rx]) => rx.test(w.to));
+    const doc = /^\/tz\/documents\/(\d+)/.exec(w.to)?.[1];
+    return [hit?.[1] ?? "docs", doc ? `Документ № ${doc}` : (hit?.[2] ?? "Раздел приложения")];
+  }
   if (w.kind === "money") return ["home", `Главная · счета${total ? ` · ${total} BYN` : ""}`];
   if (w.kind === "docs") return ["docs", w.ids.length === 1 ? `Документы · № ${w.ids[0]}` : `Документы · нашёл ${found}`];
   if (w.kind === "draft") return ["plus", `Платёж № ${w.id} · последний шаг, ждёт подписи`];
@@ -98,9 +122,10 @@ export function AppWindow({ win }: { win: Win }) {
 }
 
 /** Сколько окна видно (после уменьшения): дальше экран обрезан мягкой тенью — это кадр, а не весь экран. */
-const MAX_H: Record<Win["kind"], number> = { money: 210, docs: 260, draft: 300, statement: 250 };
+const MAX_H: Record<Win["kind"], number> = { money: 210, docs: 260, draft: 300, statement: 250, screen: 260 };
 
 function Screen({ win }: { win: Win }): ReactNode {
+  if (win.kind === "screen") return <RouteScreen to={win.to} />;
   if (win.kind === "money") return <MoneyScreen />;
   if (win.kind === "docs") return <DocsScreen ids={win.ids} />;
   if (win.kind === "draft") return <DraftScreen id={win.id} from={win.from} />;
@@ -257,5 +282,26 @@ function StatementScreen({ account, from, to }: { account?: string; from?: strin
         ))}
       </div>
     </div>
+  );
+}
+
+/** Настоящий экран раздела по адресу: те же компоненты, данные и параметры, что откроются по нажатию. Маршруты —
+ *  относительно «/tz/*», внутри которого живёт помощник. */
+function RouteScreen({ to }: { to: string }) {
+  const [path, search = ""] = to.split("?");
+  return (
+    <Routes location={{ pathname: path, search: search ? `?${search}` : "", hash: "", state: null, key: "win" }}>
+      <Route path="requisites/:account" element={<Requisites />} />
+      <Route path="statement/:account" element={<Statement />} />
+      <Route path="accounts" element={<AccountSettings />} />
+      <Route path="profile" element={<Profile />} />
+      <Route path="actions" element={<ActionLog />} />
+      <Route path="bank" element={<BankRequisites />} />
+      <Route path="bank-day" element={<BankDay />} />
+      <Route path="privacy" element={<Privacy />} />
+      <Route path="documents" element={<Documents />} />
+      <Route path="documents/:id" element={<DocumentCard />} />
+      <Route path="*" element={null} />
+    </Routes>
   );
 }

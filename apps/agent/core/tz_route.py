@@ -16,7 +16,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from apps.agent import texts
-from apps.agent.core import intent, offtopic, payees, tz_talk
+from apps.agent.core import intent, offtopic, payees, tz_open, tz_talk
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification
 from apps.common.agent_response import AgentResponse, Option
@@ -225,6 +225,11 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | bool | None:
         return True
     if not orch.settings.tz_route:
         return None  # круг на другой модели: операции выбирает она
+    # «скинь реквизиты», «что ты сегодня сделал?», «до скольки принимают платежи?»: открыть раздел окном (07:40, Б).
+    # Раздел узнан целиком — модель не нужна; в «скачай платёж 20095193 в ISO 20022» числа — номера, а не суммы
+    opened = tz_open.pick(run, low)
+    if opened is not None and (opened.arguments["screen"] in ("iso", "delete") or not intent.user_amounts(run.message)):
+        return opened
     picked = await tz_talk.handle(run, low)
     if picked is not None:
         return picked
@@ -246,6 +251,7 @@ def offtopic_rules(orch: Orchestrator, run: Run) -> bool:
 
 async def _pick(run: Run, low: str) -> ToolCall | bool | None:
     """Семь операций своими словами."""
+    # «скинь реквизиты», «что ты сегодня сделал?», «до скольки принимают платежи?»: открыть раздел окном (07:40, Б)
     number = DOC_NO_RE.search(low)
     if TRACK_RE.search(low) and not (REPEAT_RE.search(low) or PAY_RE.search(low) or CREATE_RE.search(low) or FAV_RE.search(low)):
         if number:
