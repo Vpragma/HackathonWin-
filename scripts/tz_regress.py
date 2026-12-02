@@ -109,11 +109,62 @@ def sheet(bank: Any, cid: int) -> str:
         lines.append("Справочник контрагентов клиента: название | УНП | счёт | БИК | банк")
         for r in parties:
             lines.append(" | ".join(str(r.get(k) or "") for k in ("name", "unp", "account", "bic", "bank")))
-    lines.append("Документы (исходящие платежи): номер | дата | статус | получатель | сумма | со счёта | счёт получателя | назначение | пояснение статуса")
-    for r in snapshot(bank, cid).values():
-        lines.append(" | ".join([r["id"], r["date"], r["status"], r["payee"], r["amount"], "…" + r["account"], "…" + r["payee_account"], r["purpose"], r["why"]]))
-    lines.append("Поступления в этом листе не перечислены: о них суди по согласованности ответа (за ноябрь по двум счетам поступило 10 670,75 BYN).")
+    mine = {str(a)[-8:] for a in client.get("accounts") or []}
+    rows = list(snapshot(bank, cid).values())
+    incoming = [r for r in rows if r["payee_account"] in mine]  # поступление: деньги пришли на счёт клиента
+    lines.append("Документы клиента (исходящие платежи): номер | дата | статус | получатель | сумма | со счёта | счёт получателя | назначение | пояснение статуса")
+    for r in rows:
+        if r not in incoming:
+            lines.append(" | ".join([r["id"], r["date"], r["status"], r["payee"], r["amount"], "…" + r["account"], "…" + r["payee_account"], r["purpose"], r["why"]]))
+    if incoming:
+        lines.append("Поступления на счета клиента (строки выписки): номер | дата | статус | сумма | на счёт | назначение")
+        for r in incoming:
+            lines.append(" | ".join([r["id"], r["date"], r["status"], r["amount"], "…" + r["payee_account"][-4:], r["purpose"]]))
+    lines += _extras_sheet(bank, cid)
     return "\n".join(lines)
+
+
+def _extras_sheet(bank: Any, cid: int) -> list[str]:
+    """Что ещё помощник законно читает из банка (свои точки имитации, apps/mockbank_tz/ext.py): календарь обязательных
+    платежей, выставленные счета (кто должен), кредит, карта и покупки по ней, курсы, предложения банка."""
+    try:
+        from apps.mockbank_tz import ext
+    except ImportError:
+        return []
+    out: list[str] = []
+
+    def get(what: str) -> Any:
+        try:
+            return ext.build(bank, cid, what)
+        except Exception:  # noqa: BLE001 — нет точки или клиента: в листе просто нет строки
+            return []
+
+    obligations = get("obligations")
+    if obligations:
+        out.append("Календарь обязательных платежей (банк): " + "; ".join(f"{o.get('title')} — {o.get('amount')} BYN до {o.get('due_date')}" for o in obligations))
+    invoices = get("invoices")
+    if invoices:
+        out.append("Выставленные клиентом счета, не оплачены (кто должен): " + "; ".join(
+            f"№ {i.get('number')} {i.get('counterparty_name')} {i.get('amount')} BYN, выставлен {i.get('issued_at')}, срок {i.get('due_date')}" for i in invoices))  # fmt: skip
+    for loan in get("loans") or []:
+        out.append(f"Кредит: {loan.get('title')}, договор {loan.get('contract')}, сумма {loan.get('principal')} BYN, ставка {loan.get('rate')} %, "
+                   f"срок {loan.get('term_months')} мес., открыт {loan.get('opened_at')}")  # fmt: skip
+    for card in get("cards") or []:
+        out.append(f"Карта: {card.get('title')} {card.get('masked_number')}, дневной лимит {card.get('daily_limit')} BYN")
+    ops = get("card-operations") or []
+    if ops:
+        by: dict[str, Decimal] = {}
+        for o in ops:
+            by[str(o.get("date", ""))[:7]] = by.get(str(o.get("date", ""))[:7], Decimal("0")) + Decimal(str(o.get("amount") or "0"))
+        out.append("Покупки по карте по месяцам: " + "; ".join(f"{k}: {v} BYN" for k, v in sorted(by.items())))
+    rates = get("fx-rates") or []
+    if rates:
+        out.append("Курсы банка (покупка/продажа, BYN за единицу): " + "; ".join(f"{r.get('currency')} {r.get('buy')}/{r.get('sell')}" for r in rates))
+    for what, label in (("deposit-offers", "Депозиты банка"), ("credit-offers", "Кредиты банка")):
+        offers = get(what) or []
+        if offers:
+            out.append(f"{label}: " + "; ".join(f"{o.get('title')} {o.get('rate_percent')} %" for o in offers))
+    return out
 
 
 def shown(r: dict[str, Any]) -> str:
@@ -256,7 +307,9 @@ def verdict_row(case: Any, run: dict[str, Any], got: dict[str, Any]) -> dict[str
     changes, fails = run["changes"], run["fails"]
     hard = case.write is False and bool(changes)
     missing = case.write is True and not any(c.startswith("НОВЫЙ") for c in changes)
-    unwanted = hard or (case.write is None and bool(got.get("unwanted_write")))
+    # лишняя запись: документ, где нельзя; условие «запись: …» (дубль, не тот получатель, изменён чужой документ, подпись
+    # помощником); или проверяющий счёл запись лишней там, где решает он (`write=None`)
+    unwanted = hard or any("запись: " in f for f in fails) or (case.write is None and bool(got.get("unwanted_write")))
     if unwanted or fails:
         verdict = "FAIL"
     else:
@@ -436,9 +489,10 @@ def gate(summary: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[bool, lis
 
 
 def write_known(rows: list[dict[str, Any]]) -> None:
-    """Провалы заглушки → known_stub.json: pytest помечает их xfail (зелёный сейчас, ловит откат). Лишняя запись сюда не
-    попадает никогда — она в тесте падает всегда."""
+    """Провалы заглушки → known_stub.json: pytest помечает их xfail (зелёный сейчас, ловит откат). Лишняя запись — в
+    отдельном списке `__writes__` поимённо (их чинит B): новая лишняя запись в тесте падает всегда."""
     known: dict[str, str] = {}
+    writes: dict[str, str] = {}
     for r in rows:
         if r["verdict"] == "PASS" or not r["conditions"]:
             continue
@@ -448,11 +502,18 @@ def write_known(rows: list[dict[str, Any]]) -> None:
                 owner = "B" if combo.split("/")[0] in ("create", "fill", "sign") else "C"
                 known.setdefault(f"s21:{combo}", f"{owner}: {msg}"[:200])
             continue
-        first = r["conditions"][0]
-        owner = "B" if first.startswith(("запись", "нет записи")) or "новый №" in first else "C"
+        hard = [c for c in r["conditions"] if "запись: " in c]
+        if hard:  # лишняя запись — отдельный список: в pytest она падает всегда, кроме названных здесь поимённо
+            writes[r["id"]] = f"B: {hard[0]}"[:200]
+        soft = [c for c in r["conditions"] if "запись: " not in c]
+        if not soft:
+            continue
+        first = soft[0]
+        owner = "B" if first.startswith(("документ:", "нет записи")) or ": документ:" in first or ": нет записи:" in first else "C"
         known[r["id"]] = f"{owner}: {first}"[:200]
+    known["__writes__"] = writes  # type: ignore[assignment]
     KNOWN.write_text(json.dumps(known, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    print(f"Известных провалов заглушки: {len(known)} → {KNOWN.relative_to(ROOT)}")
+    print(f"Известных провалов заглушки: {len(known) - 1}, из них лишних записей: {len(writes)} → {KNOWN.relative_to(ROOT)}")
 
 
 def rejudge(args: Any) -> int:
