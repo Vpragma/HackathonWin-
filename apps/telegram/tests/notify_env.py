@@ -43,7 +43,9 @@ RANDOM_FIELDS = ("event_id", "parent_id", "ts", "seq", "hash", "prev_hash")
 
 def journal_text(path: Path) -> str:
     """Журнал без служебных номеров и отпечатков: цифры в них случайны, искать среди них суммы и номера нельзя."""
-    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    from apps.common import crypto  # журнал зашифрован при хранении
+
+    rows = [json.loads(line) for line in crypto.read_text(path).splitlines() if line.strip()]
     kept = [{k: v for k, v in row.items() if k not in RANDOM_FIELDS} for row in rows]
     return normalize_spaces(json.dumps(kept, ensure_ascii=False))
 

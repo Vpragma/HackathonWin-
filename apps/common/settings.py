@@ -142,6 +142,8 @@ class Settings(BaseSettings):
     # Пульт сбоев в интерфейсе: прокси пересылает /_service/* и подставляет ключ, только если включено.
     # В режиме «попробуйте сами» выключено.
     demo_console: bool = Field(default=False, validation_alias="HW_DEMO_CONSOLE")
+    # Ключ шифрования данных при хранении (AES-256-GCM, apps/common/crypto.py). На сервере сайта обязателен.
+    data_key: SecretStr | None = Field(default=None, validation_alias="HW_DATA_KEY")
 
     # Пульт банка (docs/20): /v1/admin и страница /admin. На сайте по ссылке он есть, только если заданы пароли
     # сотрудников, и вход — только по паролю; без паролей пульта там нет.

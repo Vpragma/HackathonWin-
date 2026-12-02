@@ -101,4 +101,6 @@ class TzSite:
 
     def journal_text(self) -> str:
         path = self.journal_dir / "journal.jsonl"
-        return path.read_text(encoding="utf-8") if path.exists() else ""
+        from apps.common import crypto  # журнал зашифрован при хранении: тесты читают его открытым текстом
+
+        return crypto.read_text(path)

@@ -78,6 +78,7 @@ export function Info() {
       [
         ["Профиль организации", "person", "/tz/profile"],
         ["Журнал действий", "book", "/tz/actions"],
+        ["Как защищены данные", "shield", "/tz/privacy"],
       ],
     ],
     [
@@ -105,7 +106,6 @@ export function Info() {
         ["Новости", "docs", null],
         ["Реквизиты банка", "statement", "/tz/bank"],
         ["Банковский день", "clock", "/tz/bank-day"],
-        ["Политика обработки ПД", "shield", null],
         ["О приложении", "info", "/tz/about"],
       ],
     ],

@@ -30,6 +30,7 @@ from apps.agent.obs.integrity import (
     verify_rows,
 )
 from apps.agent.privacy.labeler import Labeler, scrub
+from apps.common import crypto
 from apps.common.bank import Channel
 from apps.common.clock import Clock, SystemClock
 from apps.common.journal import JournalEvent
@@ -80,6 +81,8 @@ _CHAIN_COLUMNS = (("seq", "INTEGER"), ("hash", "TEXT"))
 _LAST = "SELECT seq, hash FROM events WHERE seq IS NOT NULL ORDER BY seq DESC LIMIT 1"
 
 _counter = itertools.count()
+# выборки пульта читают тело записи (json_extract(body, …), SELECT body): оно зашифровано — его открывает функция dec()
+_BODY_IN_SQL = re.compile(r"(?<![\w.])((?:\w+\.)?body)(?!\w)")
 
 
 def new_event_id() -> str:
@@ -111,9 +114,15 @@ class Journal:
     """Хранилище событий. `directory=None` — только в памяти (тесты)."""
 
     def __init__(
-        self, directory: Path | None = None, clock: Clock | None = None, anchor_dir: Path | None = None
+        self,
+        directory: Path | None = None,
+        clock: Clock | None = None,
+        anchor_dir: Path | None = None,
+        box: crypto.Box | None = None,
     ) -> None:
         self.clock = clock or SystemClock()
+        # содержимое записей зашифровано при хранении (AES-256-GCM): и в базе, и в файле JSON Lines
+        self.box = box or crypto.box()
         self.directory = directory
         self._lock = threading.Lock()
         self._listeners: list[Callable[[JournalEvent], None]] = []
@@ -125,6 +134,7 @@ class Journal:
             self.jsonl_path = None
             db_target = ":memory:"
         self._db = sqlite3.connect(db_target, check_same_thread=False)
+        self._db.create_function("dec", 1, self.box.open, deterministic=True)
         self._db.executescript(_SCHEMA)
         have = {row[1] for row in self._db.execute("PRAGMA table_info(events)").fetchall()}
         for column, kind in _CHAIN_COLUMNS:
@@ -147,7 +157,12 @@ class Journal:
     @classmethod
     def for_settings(cls, settings: Settings, clock: Clock | None = None) -> Journal:
         """Журнал сервиса помощника: HW_DATA_DIR/agent/journal.jsonl и journal.db; якоря — HW_DATA_DIR/anchors/."""
-        return cls(settings.service_data_dir("agent"), clock=clock, anchor_dir=settings.service_data_dir("anchors"))
+        return cls(
+            settings.service_data_dir("agent"),
+            clock=clock,
+            anchor_dir=settings.service_data_dir("anchors"),
+            box=crypto.box(settings),
+        )
 
     def _chain_old_rows(self) -> None:
         """Записи, сделанные до цепочки, получают номер и отпечаток один раз — по порядку записи."""
@@ -158,14 +173,14 @@ class Journal:
         seq, prev = (int(last[0]), last[1]) if last else (0, None)
         for rowid, body in rows:
             seq += 1
-            record = json.loads(body)
+            record = json.loads(self.box.open(body))
             record["seq"], record["prev_hash"] = seq, prev
             record.pop("hash", None)
             record["hash"] = chain_hash(prev, record)
             prev = record["hash"]
             self._db.execute(
                 "UPDATE events SET seq=?, hash=?, body=? WHERE rowid=?",
-                (seq, prev, json.dumps(record, ensure_ascii=False), rowid),
+                (seq, prev, self.box.seal(json.dumps(record, ensure_ascii=False)), rowid),
             )
         self._db.commit()
 
@@ -204,10 +219,11 @@ class Journal:
             own = chain_hash(self._last_hash, record)
             event = event.model_copy(update={"seq": seq, "prev_hash": self._last_hash, "hash": own})
             record["hash"] = own
-            body = json.dumps(record, ensure_ascii=False)
+            plain = json.dumps(record, ensure_ascii=False)
+            body = self.box.seal(plain)
             if self.jsonl_path is not None:
                 with self.jsonl_path.open("a", encoding="utf-8", newline="\n") as fh:
-                    fh.write(body + "\n")
+                    fh.write(self.box.seal(plain) + "\n")
             self._db.execute(
                 "INSERT INTO events (event_id, ts, trace_id, session_id, user, turn, step, actor, event, tool, status, "
                 "error_code, model, channel, body, seq, hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -300,7 +316,7 @@ class Journal:
                     (seq, seq, rowid, page),
                 ).fetchall()
             for s, r, body in got:
-                yield int(s), body
+                yield int(s), self.box.open(body)
                 seq, rowid = int(s), int(r)
             if len(got) < page:
                 return
@@ -336,11 +352,10 @@ class Journal:
             if action == "delete":
                 self._db.execute("DELETE FROM events WHERE event_id=?", (row[0],))
             else:
-                record = json.loads(row[3])
+                record = json.loads(self.box.open(row[3]))
                 record["result_brief"] = (record.get("result_brief") or "") + " (исправлено задним числом)"
-                self._db.execute(
-                    "UPDATE events SET body=? WHERE event_id=?", (json.dumps(record, ensure_ascii=False), row[0])
-                )
+                body = self.box.seal(json.dumps(record, ensure_ascii=False))
+                self._db.execute("UPDATE events SET body=? WHERE event_id=?", (body, row[0]))
             self._db.commit()
             return target
 
@@ -354,7 +369,7 @@ class Journal:
         if self._backup is None:
             return False
         event_id, seq, own, body = self._backup
-        record = JournalEvent.model_validate_json(body)
+        record = JournalEvent.model_validate_json(self.box.open(body))
         self._db.execute("DELETE FROM events WHERE event_id=?", (event_id,))
         self._db.execute(
             "INSERT INTO events (event_id, ts, trace_id, session_id, user, turn, step, actor, event, tool, status, "
@@ -375,7 +390,7 @@ class Journal:
     def _query(self, sql: str, args: tuple[Any, ...]) -> list[JournalEvent]:
         with self._lock:
             rows = self._db.execute(sql, args).fetchall()
-        return [JournalEvent.model_validate_json(row[0]) for row in rows]
+        return [JournalEvent.model_validate_json(self.box.open(row[0])) for row in rows]
 
     def by_trace(self, trace_id: str) -> list[JournalEvent]:
         return self._query("SELECT body FROM events WHERE trace_id=? ORDER BY event_id", (trace_id,))
@@ -422,6 +437,7 @@ class Journal:
         """Выборка для статистики пульта банка — только чтение: ничего, кроме SELECT и WITH, не выполняется."""
         if not sql.lstrip().upper().startswith(("SELECT", "WITH")):
             raise ValueError("только чтение журнала")
+        sql = _BODY_IN_SQL.sub(r"dec(\1)", sql)
         with self._lock:
             return self._db.execute(sql, args).fetchall()
 

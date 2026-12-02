@@ -65,7 +65,7 @@ test("остаток: шаги видны сразу, строка о модел
   await login(page);
   await openChat(page);
   await page.getByRole("button", { name: /^Модель:/ }).click();
-  await expect(page.getByTestId("tz-model-line")).toContainText("Модель:");
+  await expect(page.getByTestId("tz-model-line")).toContainText(/Отвеча(ет|ют)/); // без названия модели (запись 07:30, блок 1)
   await page.getByRole("button", { name: "Сколько у меня денег?" }).click();
   await expect(lastBot(page)).toContainText("44 780,00");
   await expect(lastBot(page).locator(".tz-did summary")).toContainText("Что я сделал");
@@ -101,7 +101,7 @@ test("поиск: уточнение кнопками → платёж найд�
   await shot(page, "15-assistant-options.png");
   await lastBot(page).getByRole("button", { name: "ООО Альфа" }).click();
   await expect(lastBot(page)).toContainText("Последний платёж ООО Альфа: № 20095193");
-  await expect(lastBot(page)).toContainText("Источник — документы банка");
+  // строка «Источник» под найденным не повторяется: найденное показано строками документов (Assistant.tsx, bubble)
   await noOverflow(page, "найденный платёж");
   // новая просьба целиком вместо ответа на вопрос — не «последний вариант из списка»
   await say(page, "Покажи платежи Альфе");

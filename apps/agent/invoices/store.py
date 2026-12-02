@@ -50,6 +50,18 @@ class Attachment:
     data: bytes
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     read_result: object | None = None  # разбор уже сделан: одна попытка распознавания на файл
+    # отпечаток и размер — на момент приёма: сам файл удаляется сразу после разбора (запись 02.12 07:30, блок 2)
+    digest: str = ""
+    length: int = 0
+
+    def __post_init__(self) -> None:
+        self.digest = self.digest or hashlib.sha256(self.data).hexdigest()
+        self.length = self.length or len(self.data)
+
+    def forget(self) -> None:
+        """Файл разобран — его байты больше не хранятся. Остаются имя, вид, отпечаток и распознанные поля (в памяти
+        сервиса, до конца разговора; на диск не пишутся)."""
+        self.data = b""
 
     @property
     def kind(self) -> str:
@@ -62,11 +74,11 @@ class Attachment:
 
     @property
     def sha256(self) -> str:
-        return hashlib.sha256(self.data).hexdigest()
+        return self.digest
 
     @property
     def size(self) -> int:
-        return len(self.data)
+        return self.length
 
 
 SHEET_ERRORS = {"macros": "ATTACHMENT_MACROS", "old_format": "ATTACHMENT_OLD_SHEET", "too_heavy": "ATTACHMENT_HEAVY"}

@@ -367,6 +367,9 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
               {chip}
             </button>
           ) : null}
+          <button type="button" className="tz-top__btn" onClick={() => leave("/tz/privacy")} aria-label="Как защищены данные">
+            <Icon name="shield" />
+          </button>
           <button type="button" className="tz-top__btn" onClick={() => leave("/tz/actions")} aria-label="Журнал действий">
             <Icon name="list" />
           </button>

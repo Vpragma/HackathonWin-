@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+
+from apps.common import crypto
 import sqlite3
 from datetime import date, timedelta
 from decimal import Decimal
@@ -36,9 +38,9 @@ def test_money_is_stored_as_integer_kopecks(tmp_path: Path) -> None:
         tx = conn.execute("SELECT data FROM objects WHERE kind = 'transactions' LIMIT 1").fetchone()
     finally:
         conn.close()
-    acc = json.loads(row[0])
+    acc = json.loads(crypto.box().open(row[0]))  # объекты банка зашифрованы при хранении
     assert isinstance(acc["opening_balance"], int)
-    assert isinstance(json.loads(tx[0])["amount"], int)
+    assert isinstance(json.loads(crypto.box().open(tx[0]))["amount"], int)
 
 
 def test_reopen_restores_same_state_and_new_documents(tmp_path: Path) -> None:

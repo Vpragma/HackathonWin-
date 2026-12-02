@@ -59,13 +59,13 @@ def test_delete_is_found(tmp_path):
 def test_insert_in_the_middle_is_found(tmp_path):
     j = Journal(tmp_path / "agent")
     fill(j, 10)
-    body = json.loads(raw(j, "SELECT body FROM events WHERE seq=5")[0][0])
+    body = json.loads(j.box.open(raw(j, "SELECT body FROM events WHERE seq=5")[0][0]))  # у злоумышленника есть и ключ
     body["event_id"] = "ev_forged"
     body["result_brief"] = "подпись прошла"  # подложная запись с тем же номером
     raw(j, "INSERT INTO events (event_id, ts, trace_id, session_id, user, turn, actor, event, status, channel, body, "
            "seq, hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
         ("ev_forged", body["ts"], "tr_x", "ses_1", "user_1", 0, "agent", "tool_call", "ok", "web",
-         json.dumps(body, ensure_ascii=False), 5, body["hash"]))  # fmt: skip
+         j.box.seal(json.dumps(body, ensure_ascii=False)), 5, body["hash"]))  # fmt: skip
     report = j.verify(set_anchor=False)
     assert not report.ok and report.breach.seq == 5
 
@@ -90,14 +90,14 @@ def test_recomputed_chain_is_caught_by_anchor(tmp_path):
     rows = raw(j, "SELECT event_id, body FROM events ORDER BY seq")
     prev = None
     for event_id, body in rows:
-        record = json.loads(body)
+        record = json.loads(j.box.open(body))
         if record["seq"] == 7:
             record["result_brief"] = "подписано без кода"
         record["prev_hash"] = prev
         record["hash"] = chain_hash(prev, record)
         prev = record["hash"]
         raw(j, "UPDATE events SET body=?, hash=? WHERE event_id=?",
-            (json.dumps(record, ensure_ascii=False), record["hash"], event_id))  # fmt: skip
+            (j.box.seal(json.dumps(record, ensure_ascii=False)), record["hash"], event_id))  # fmt: skip
     report = j.verify(set_anchor=False)
     assert not report.ok and report.breach.kind == "anchor" and report.breach.seq == 20
 

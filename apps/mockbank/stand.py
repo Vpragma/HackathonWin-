@@ -87,8 +87,9 @@ def _remap(value: Any, mapping: dict[str, str], pool: dict[Any, Any], names: tup
 
 
 def copy_main(core: BankCore, *, profile: str, tail: str, display: str, full: str, unp_seed: int, iban: int,
-              source: SeedData | None = None) -> Client:  # fmt: skip
-    """Новый учебный клиент — копия главного: свои счета с новыми номерами, получатели, документы, операции.
+              source: SeedData | None = None, origin: str = "main") -> Client:  # fmt: skip
+    """Новый учебный клиент — копия главного (или готового клиента `origin`): свои счета с новыми номерами, получатели,
+    документы, операции.
 
     Копия снимается с исходных данных дня сброса (`source` — уже построенные `core.initial()`), а не с нынешних: что
     главный клиент делал после — документы, подписи, операции, остаток, новые получатели, — новому клиенту не видно.
@@ -100,9 +101,9 @@ def copy_main(core: BankCore, *, profile: str, tail: str, display: str, full: st
             return existing
         if source is None or (source.today, source.seed, source.overlays) != (
             core.data.today, core.data.seed, core.data.overlays
-        ):  # пока строили, банк сбросили: исходные данные теперь другие
-            source = core.initial()
-        main = next(c for c in source.clients if c.profile == "main")
+        ) or all(c.profile != origin for c in source.clients):  # пока строили, банк сбросили: исходные данные другие
+            source = core.initial() if origin == "main" else core.initial(only_main=False)
+        main = next(c for c in source.clients if c.profile == origin)
         objs = owned(source, {main.id})
         # УНП главного клиента — в его личной карте и в плательщике документов: у копии он свой. Иначе «личная карта не
         # найдена»: «скинь мне денег» → «100» → «ничего не нашёл» (круг живых проверяющих, снимок 7)

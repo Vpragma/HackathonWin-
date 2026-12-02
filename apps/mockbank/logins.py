@@ -2,7 +2,7 @@
 
     GET  /v1/auth/options          — что показать на экране входа
     POST /v1/auth/demo-login       — дома: одной кнопкой, без пароля; на сайте по ссылке — 404
-    POST /v1/auth/guest-login      — на сайте: новый гость со своим учебным предпринимателем
+    POST /v1/auth/guest-login      — на сайте: новый гость со своей копией выбранного готового клиента («Войти как»)
     POST /v1/auth/password-login   — на сайте: готовый клиент по паролю из окружения сервера
 
 Паролей нет ни в коде, ни в данных банка, ни в журнале. Пять неверных попыток подряд — пауза. Регистрации, почты и
@@ -32,6 +32,14 @@ class DemoLogin(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     profile: str = Field(default="main", pattern=r"^[a-z][a-z0-9_]{0,23}$")
+
+
+class GuestLogin(BaseModel):
+    """Гость выбирает, кем войти (экран «Войти как»): получает свою копию данных этого готового клиента."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    profile: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,23}$")
 
 
 class PasswordLogin(BaseModel):
@@ -96,13 +104,16 @@ def install_logins(app: FastAPI, core: BankCore, settings: Settings) -> Gate:
         return entered(core.login(profile))
 
     @app.post("/v1/auth/guest-login", response_model=c.LoginResult, tags=["auth"])
-    def guest_login():
+    def guest_login(body: GuestLogin | None = Body(default=None)):
         if not public:
             raise closed()
         if not guests_in():
             return _fail(403, "GUESTS_CLOSED", "Тестирование закрыто")
         try:
-            return entered(guests.enter(core, limit=settings.guests_max, ttl=ttl))
+            origin = (body or GuestLogin()).profile
+            if origin is not None and origin not in {p["login"] for p in ready_profiles(core)}:
+                raise BankError(E.INVALID_REQUISITES, "Нет такого клиента", field="profile", details={"reason": "format"})
+            return entered(guests.enter(core, limit=settings.guests_max, ttl=ttl, origin=origin))
         except guests.GuestsFull:
             return _fail(429, "GUESTS_FULL", "Гостей сейчас слишком много: мест нет", limit=settings.guests_max)
 

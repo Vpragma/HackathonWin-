@@ -31,6 +31,7 @@ from apps.common.bank import BankError, BankErrorCode, PaymentDraftInput, canoni
 from apps.common.clock import Clock, FixedClock
 from apps.common.iso20022 import pain001
 from apps.common.money import Currency
+from apps.common import crypto
 from apps.common.settings import Settings, get_settings, is_testing
 from apps.mockbank import guests, money, views
 from apps.mockbank.core import FAULT_TYPES, FIRED, WRITE_OPERATIONS, BankCore, Session
@@ -170,7 +171,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
     delay = settings.bank_processing_delay_ms if processing_delay_ms is None else processing_delay_ms
     journal_path = None if str(db_path) == ":memory:" else Path(db_path).with_name("journal.jsonl")
 
-    store = Store(db_path)
+    store = Store(db_path, box=crypto.box(settings))  # на сервере сайта без ключа шифрования банк не стартует
     core = BankCore(store, clock, bank_name=settings.bank_name, processing_delay_ms=delay, variant=variant,
                     fraud_pause_s=settings.fraud_pause_s)  # fmt: skip
     if today is not None:

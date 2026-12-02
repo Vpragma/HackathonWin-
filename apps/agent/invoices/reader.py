@@ -38,6 +38,7 @@ async def read_attachment(ctx, att: Attachment) -> ReadResult:  # noqa: ANN001 �
         return att.read_result
     result = await _read(ctx, att)
     att.read_result = result
+    att.forget()  # срок хранения файла — до разбора: дальше нужны только поля
     ctx.log.emit(
         "tool_call",
         "system",

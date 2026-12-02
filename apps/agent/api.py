@@ -182,8 +182,8 @@ async def get_attachment(attachment_id: str, request: Request, authorization: st
     if isinstance(ident, JSONResponse):
         return ident
     att = request.app.state.agent.store.attachments.get(attachment_id, owner=ident.client_id)
-    if att is None:
-        return _not_found()
+    if att is None or not att.data:
+        return _not_found()  # чужое, неизвестное или уже разобранное: файл удаляется сразу после разбора
     # таблицу браузер не показывает, а сохраняет: её содержимое — не страница сайта
     inline = "attachment" if att.kind == "sheet" else "inline"
     return Response(

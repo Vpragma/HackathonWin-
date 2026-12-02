@@ -3,6 +3,7 @@ import re
 
 from apps.agent.obs.journal import Journal, TraceLog, new_event_id, new_trace_id
 from apps.agent.privacy.labeler import Labeler
+from apps.common import crypto
 from apps.common.clock import FixedClock
 from apps.common.journal import IBAN_BY_PATTERN, REQUIRED_FIELDS, UNP_PATTERN, JournalEvent
 
@@ -26,7 +27,7 @@ def test_events_written_to_jsonl_and_sqlite(tmp_path):
     log.emit("user_message", "user", input={"text": "Сколько у меня денег?"})
     log.emit("tool_call", "agent", tool="get_balances", step="s1")
     log.emit("bank_response", "bank", tool="list_accounts", step="s1", duration_ms=12, result_brief="2 счёта")
-    lines = (tmp_path / "journal.jsonl").read_text(encoding="utf-8").splitlines()
+    lines = crypto.read_text(tmp_path / "journal.jsonl").splitlines()
     assert len(lines) == 3
     for line in lines:
         record = json.loads(line)
@@ -57,7 +58,7 @@ def test_personal_data_never_reaches_journal(tmp_path):
     # и без таблицы меток: незнакомые IBAN и УНП ловятся шаблонами
     other_iban = "BY86AKBB30120000000000000000"
     journal.emit(trace_id="t2", session_id="s2", user="u", actor="bank", event="bank_response", input={"x": other_iban})
-    text = (tmp_path / "journal.jsonl").read_text(encoding="utf-8")
+    text = crypto.read_text(tmp_path / "journal.jsonl")
     assert "Белмебельторг" not in text
     assert not re.search(IBAN_BY_PATTERN, text)
     assert not re.search(UNP_PATTERN, text)
@@ -110,7 +111,7 @@ def test_file_and_table_hold_the_same(tmp_path):
     for i in range(5):
         log.emit("tool_call", "agent", tool=f"op_{i}", step=f"s{i}")
     from_file = [
-        JournalEvent.model_validate_json(x) for x in (tmp_path / "journal.jsonl").read_text("utf-8").splitlines()
+        JournalEvent.model_validate_json(x) for x in crypto.read_text(tmp_path / "journal.jsonl").splitlines()
     ]
     from_table = journal.by_trace(log.trace_id)
     assert [e.model_dump() for e in from_file] == [e.model_dump() for e in from_table]

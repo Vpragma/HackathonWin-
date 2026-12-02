@@ -6,6 +6,7 @@ import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "reac
 import { A, attr, bank, BankError, type Client, type ClientRow, type Counterparty, type Doc, type FaultMode, type Faults, isCleared, isIncoming, loadSession, saveSession, type Session } from "./api";
 import { Assistant } from "./Assistant";
 import { CheckList, Faults as FaultsPage, FaultStrip } from "./Check";
+import { Privacy } from "./Privacy";
 import { CreateList, PaymentForm } from "./Create";
 import { DocumentCard, Documents } from "./Documents";
 import { AccountSettings, Home, Requisites, Statement } from "./Home";
@@ -373,6 +374,7 @@ export default function TzApp() {
             <Route path="actions" element={<ActionLog />} />
             <Route path="faults" element={<FaultsPage />} />
             <Route path="check" element={<CheckList />} />
+            <Route path="privacy" element={<Privacy />} />
             <Route path="bank" element={<Guard><BankRequisites /></Guard>} />
             <Route path="bank-day" element={<BankDay />} />
             <Route path="about" element={<About />} />

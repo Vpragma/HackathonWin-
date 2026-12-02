@@ -2382,3 +2382,102 @@
     height: auto;
   }
 }
+
+/* «Как защищены данные» (запись 02.12 07:30, блок 2) */
+.tz-safe__lead {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+.tz-safe__lead h2 {
+  font-size: 18px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.tz-safe__lead p {
+  font-size: 15px;
+  color: var(--tz-muted);
+}
+.tz-safe__badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: var(--tz-mint);
+  color: var(--tz-teal-d);
+}
+.tz-safe__path {
+  display: grid;
+  gap: 14px;
+}
+.tz-safe__path li {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.tz-safe__path strong,
+.tz-safe__row strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+}
+.tz-safe__path span:not(.tz-safe__dot),
+.tz-safe__row span {
+  display: block;
+  font-size: 14px;
+  color: var(--tz-muted);
+  margin-top: 2px;
+}
+.tz-safe__dot {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--tz-mint);
+  color: var(--tz-teal-d);
+}
+.tz-safe__pair {
+  display: grid;
+  gap: 8px;
+}
+.tz-safe__pair > div {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--tz-line);
+}
+.tz-safe__pair small {
+  display: block;
+  font-size: 13px;
+  color: var(--tz-muted);
+  margin-bottom: 4px;
+}
+.tz-safe__pair p {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.tz-safe__after {
+  background: var(--tz-mint);
+  border-color: transparent !important;
+}
+.tz-safe__note {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.tz-safe__never {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+  font-size: 15px;
+}
+.tz-safe__row {
+  padding: 10px 0;
+  border-top: 1px solid var(--tz-line);
+}
+.tz-safe__row:first-child {
+  border-top: 0;
+}

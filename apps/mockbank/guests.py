@@ -61,18 +61,23 @@ def _place(core: BankCore, limit: int) -> None:
             raise GuestsFull
 
 
-def enter(core: BankCore, *, limit: int, ttl: timedelta) -> tuple[Client, dict[str, str], Any]:
-    """Новый гость: «Гость N» и его пропуска. Мест нет — `GuestsFull`."""
+def enter(core: BankCore, *, limit: int, ttl: timedelta, origin: str | None = None) -> tuple[Client, dict[str, str], Any]:
+    """Новый гость: «Гость N» и его пропуска. Мест нет — `GuestsFull`.
+    `origin` — готовый клиент, выбранный на экране «Войти как»: гость получает свою копию его данных под его именем."""
     _place(core, limit)
-    source = core.initial()  # строится доли секунды: замок банка на это время свободен
+    # строится доли секунды: замок банка на это время свободен; выбран готовый клиент — с ним, иначе только главный
+    source = core.initial(only_main=False) if origin else core.initial()
     with core.lock:
         _place(core, limit)
         n = int(core.store.meta().get(META_KEY, "0")) + 1
         core.store.set_meta(META_KEY, str(n))
+        model = next((c for c in source.clients if origin and c.profile == origin), None)
+        display = model.display_name if model else f"Гость {n}"
+        full = model.full_name if model else f"Индивидуальный предприниматель Гость {n}"
         client = copy_main(
-            core, profile=f"{GUEST_PROFILE}{n}", tail=f"_g{n}", display=f"Гость {n}",
-            full=f"Индивидуальный предприниматель Гость {n}", unp_seed=99_500_000 + n % 400_000,
-            iban=8_000_000_000_000_000 + n * 10_000, source=source,
+            core, profile=f"{GUEST_PROFILE}{n}", tail=f"_g{n}", display=display, full=full,
+            unp_seed=99_500_000 + n % 400_000, iban=8_000_000_000_000_000 + n * 10_000, source=source,
+            origin=model.profile if model else "main",
         )  # fmt: skip
         client, tokens, _ = core.login_client(client.id)
         return client, tokens, extend(core, client.id, ttl)

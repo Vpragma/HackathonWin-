@@ -12,6 +12,7 @@ import argparse
 from datetime import date
 from pathlib import Path
 
+from apps.common import crypto
 from apps.common.clock import FixedClock, SystemClock
 from apps.common.money import format_date
 from apps.common.settings import get_settings
@@ -25,7 +26,7 @@ def reset(data_dir: Path, today: date | None = None) -> str:
     data_dir = Path(data_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
     clock = FixedClock(f"{today.isoformat()}T09:00:00+03:00") if today else SystemClock()
-    store = Store(data_dir / DB_NAME)
+    store = Store(data_dir / DB_NAME, box=crypto.box(get_settings()))
     try:
         core = BankCore(store, clock, bank_name=get_settings().bank_b_name, variant=VARIANT)
         data = core.reset(today)

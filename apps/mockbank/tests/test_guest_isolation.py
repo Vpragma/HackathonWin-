@@ -376,3 +376,26 @@ def test_only_main_is_the_same_main():
                 left = {codec.dumps(o) for k, o in stand.owned(whole, {"cl_main"}) if k == kind}
                 right = {codec.dumps(o) for k, o in stand.owned(main, {"cl_main"}) if k == kind}
                 assert left == right, (variant, day, kind)
+
+
+# --- «Войти как» (запись человека 02.12 07:40, Г): гость выбирает готового клиента и получает свою копию его данных ----
+@pytest.mark.parametrize("bank", ["a", "b"])
+def test_guest_picks_a_ready_client_and_gets_own_copy(bank):
+    b = Bank(bank)
+    try:
+        ready = {c["login"]: c["name"] for c in b.http.get("/v1/auth/options").json()["clients"]}
+        login = READY[bank][1]
+        first = b.http.post("/v1/auth/guest-login", json={"profile": login})
+        second = b.http.post("/v1/auth/guest-login", json={"profile": login})
+        assert first.status_code == second.status_code == 200, first.text
+        one, two = first.json(), second.json()
+        assert one["client"]["short_name"] == ready[login] or ready[login] in one["client"]["name"]
+        assert one["client"]["id"] != two["client"]["id"]  # у каждого посетителя — своя копия
+        mine = {a["iban"] for a in b.seen(one["access_token"])["/accounts"]["items"]}
+        other = {a["iban"] for a in b.seen(two["access_token"])["/accounts"]["items"]}
+        origin = {a["iban"] for a in b.seen(b.password(login)["access_token"])["/accounts"]["items"]}
+        assert mine and not mine & other and not mine & origin
+        bad = b.http.post("/v1/auth/guest-login", json={"profile": "nobody"})
+        assert bad.status_code >= 400
+    finally:
+        b.close()
