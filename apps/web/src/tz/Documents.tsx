@@ -5,7 +5,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router";
 
 import { A, attr, bank, BankError, definite, type Doc, statusKind, type StatusKind, uuid } from "./api";
 import { useTz } from "./TzApp";
-import { Dialog, Empty, iban, Icon, isoDay, money, Page, Row, Sheet, Skeleton } from "./ui";
+import { AskInput, LoadingList, Dialog, Empty, iban, Icon, isoDay, money, Page, Row, Sheet, Skeleton } from "./ui";
 
 type Tab = "all" | "executed" | "sign" | "signed" | "processing" | "rejected" | "drafts" | "favorites" | "deleted";
 const TABS: [Tab, string][] = [
@@ -111,9 +111,8 @@ export function Documents() {
     <div className="tz-docs">
       <header className="tz-top tz-top--flat">
         {/* сверху слева — статистика (запись человека 02.12 13:55, п. 1); выделение — в меню справа */}
-        <button type="button" className="tz-top__btn tz-top__btn--text" onClick={() => navigate("/tz/stats")} aria-label="Статистика">
-          <Icon name="statement" />
-          <span>Статистика</span>
+        <button type="button" className="tz-top__btn tz-docs__stats" onClick={() => navigate("/tz/stats")} aria-label="Статистика">
+          <Icon name="chart" size={28} />
         </button>
         <div className="tz-top__title">
           <h1>Статусы документов</h1>
@@ -144,10 +143,7 @@ export function Documents() {
         ))}
       </div>
       {/* строка поиска с помощником (запись 02.12 07:40, В): «найди платёж Бете за ноябрь», «где мой платёж» */}
-      <button type="button" className="tz-ask__line tz-ask-here" onClick={() => tz.openChat()}>
-        <Icon name="search" size={20} />
-        <span>Найти с помощником: «платёж Бете за ноябрь»</span>
-      </button>
+      <AskInput className="tz-ask-here" icon="search" placeholder="Найти с помощником: «платёж Бете за ноябрь»" onSend={tz.openChat} />
       {ids.length > 0 ? (
         <div className="tz-found" role="status">
           <span>Нашёл помощник: {ids.length}</span>
@@ -156,66 +152,66 @@ export function Documents() {
           </button>
         </div>
       ) : null}
-      {tz.state === "error" ? (
-        <div className="tz-card tz-gap">
-          <Empty
-            art="error"
-            title="Произошла ошибка при получении документов"
-            text={tz.error}
-            action={
-              <button type="button" className="tz-link" onClick={() => void tz.reload()}>
-                Обновить
-              </button>
-            }
-          />
-        </div>
-      ) : tz.state === "loading" ? (
-        <Skeleton rows={4} />
-      ) : rows.length === 0 ? (
-        <div className="tz-card tz-gap">
-          <Empty
-            art={tab === "favorites" ? "star" : "folder"}
-            title="Документы не найдены"
-            text={tab === "deleted" ? "Удалённых документов API банка не отдаёт." : "Измените параметры поиска."}
-            action={
-              filtered ? (
-                <button type="button" className="tz-link" onClick={reset}>
-                  Сбросить фильтры
+      <LoadingList loading={tz.state === "loading"}>
+        {tz.state === "error" ? (
+          <div className="tz-card tz-gap">
+            <Empty
+              art="error"
+              title="Произошла ошибка при получении документов"
+              text={tz.error}
+              action={
+                <button type="button" className="tz-link" onClick={() => void tz.reload()}>
+                  Обновить
                 </button>
-              ) : undefined
-            }
-          />
-        </div>
-      ) : (
-        groups.map(([day, items]) => (
-          <section key={day} className="tz-daygroup">
-            <h3 className="tz-day">{day}</h3>
-            {items.map((d) => {
-              const on = picked.includes(d.id);
-              return (
-                <button
-                  key={d.id}
-                  type="button"
-                  className={`tz-card tz-doc${on ? " is-picked" : ""}${d.id === fresh ? " is-new" : ""}`}
-                  onClick={() => (picking ? setPicked((prev) => (on ? prev.filter((x) => x !== d.id) : [...prev, d.id])) : navigate(`/tz/documents/${d.id}`))}
-                >
-                  <span className="tz-doc__top">
-                    <StatusLine doc={d} />
-                    {d.isFavorite ? <Icon name="star" size={16} /> : null}
-                    {picking ? <span className={`tz-check${on ? " is-on" : ""}`} aria-hidden="true" /> : null}
-                  </span>
-                  <strong className="tz-doc__sum">
-                    {attr(d, A.amount) ? money(attr(d, A.amount)) : "0,00"} <small>BYN</small>
-                  </strong>
-                  <span className="tz-doc__kind">{DOC_TITLE}</span>
-                  <span className="tz-doc__payee">{attr(d, A.payee)}</span>
-                  <span className="tz-doc__purpose">{attr(d, A.purpose)}</span>
-                </button>
-              );
-            })}
-          </section>
-        ))
-      )}
+              }
+            />
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="tz-card tz-gap">
+            <Empty
+              art={tab === "favorites" ? "star" : "folder"}
+              title="Документы не найдены"
+              text={tab === "deleted" ? "Удалённых документов API банка не отдаёт." : "Измените параметры поиска."}
+              action={
+                filtered ? (
+                  <button type="button" className="tz-link" onClick={reset}>
+                    Сбросить фильтры
+                  </button>
+                ) : undefined
+              }
+            />
+          </div>
+        ) : (
+          groups.map(([day, items]) => (
+            <section key={day} className="tz-daygroup">
+              <h3 className="tz-day">{day}</h3>
+              {items.map((d) => {
+                const on = picked.includes(d.id);
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    className={`tz-card tz-doc${on ? " is-picked" : ""}${d.id === fresh ? " is-new" : ""}`}
+                    onClick={() => (picking ? setPicked((prev) => (on ? prev.filter((x) => x !== d.id) : [...prev, d.id])) : navigate(`/tz/documents/${d.id}`))}
+                  >
+                    <span className="tz-doc__top">
+                      <StatusLine doc={d} />
+                      {d.isFavorite ? <Icon name="star" size={16} /> : null}
+                      {picking ? <span className={`tz-check${on ? " is-on" : ""}`} aria-hidden="true" /> : null}
+                    </span>
+                    <strong className="tz-doc__sum">
+                      {attr(d, A.amount) ? money(attr(d, A.amount)) : "0,00"} <small>BYN</small>
+                    </strong>
+                    <span className="tz-doc__kind">{DOC_TITLE}</span>
+                    <span className="tz-doc__payee">{attr(d, A.payee)}</span>
+                    <span className="tz-doc__purpose">{attr(d, A.purpose)}</span>
+                  </button>
+                );
+              })}
+            </section>
+          ))
+        )}
+      </LoadingList>
       {picking ? (
         <div className="tz-pickbar">
           <span>Выбрано: {picked.length}</span>

@@ -1,14 +1,14 @@
 // Оболочка банка из ТЗ: приложение по образцу демо-сборки организатора (work/tz/app/video/INDEX.md).
 // Название и знак — свои. Данные — из имитации API ТЗ; чего в API нет — окно «В прототипе не подключено».
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
+import { Navigate, Link, Route, Routes, useLocation, useNavigate } from "react-router";
 
 import { A, attr, bank, BankError, type Client, type ClientRow, type Counterparty, type Doc, type FaultMode, type Faults, isCleared, isIncoming, loadSession, saveSession, type Session } from "./api";
 import { Assistant } from "./Assistant";
 import { CheckList, Faults as FaultsPage, FaultStrip } from "./Check";
 import { BackChat, useBackChat } from "./backchat";
 import { seen } from "./fresh";
-import { backToWindow } from "./motion";
+import { backToWindow, useTabTransition } from "./motion";
 import { Privacy } from "./Privacy";
 import { CreateList, PaymentForm } from "./Create";
 import { DocumentCard, Documents } from "./Documents";
@@ -154,23 +154,23 @@ const TABS: [string, string, string][] = [
   ["/tz/info", "grid", "Ещё"],
 ];
 
+const TAB_PATHS = new Set([...TABS.map(([to]) => to), "/tz/products"]);
+
 function BottomNav() {
   const { pathname } = useLocation();
   return (
     <nav className="tz-nav" aria-label="Разделы">
-      {TABS.map(([to, icon, title]) => (
-        <NavLink
-          key={to}
-          to={to}
-          end={to === "/tz"}
-          className={({ isActive }) => `${isActive || (to === "/tz/info" && pathname === "/tz/products") ? "is-on" : ""}${icon === "spark" ? " tz-nav__ai" : ""}`}
-        >
-          <Icon name={icon} size={24} />
-          <span>{title}</span>
-          {/* метка «Новое» — до первого открытия помощника (запись 02.12 07:40, В) */}
-          {icon === "spark" && !seen("opened") ? <em className="tz-nav__new">Новое</em> : null}
-        </NavLink>
-      ))}
+      {TABS.map(([to, icon, title]) => {
+        const active = pathname === to || (to === "/tz/info" && pathname === "/tz/products") || (to === "/tz/documents" && pathname === "/tz/stats");
+        return (
+          <Link key={to} to={to} aria-current={active ? "page" : undefined}
+            className={[active && "is-on", icon === "spark" && "tz-nav__ai"].filter(Boolean).join(" ")}>
+            <Icon name={icon} size={24} />
+            <span>{title}</span>
+            {icon === "spark" && !seen("opened") ? <em className="tz-nav__new">Новое</em> : null}
+          </Link>
+        );
+      })}
     </nav>
   );
 }
@@ -192,7 +192,6 @@ function Shell({ children }: { children: ReactNode }) {
         <FaultStrip />
         {children}
       </div>
-      <BottomNav />
     </div>
   );
 }
@@ -236,6 +235,7 @@ export default function TzApp() {
   const [faults, setFaults] = useState<Faults>({});
   const navigate = useNavigate();
   const location = useLocation();
+  const shown = useTabTransition(TAB_PATHS);
   const turn = useRef(0);
 
   useEffect(() => {
@@ -413,10 +413,10 @@ export default function TzApp() {
   const toChat = fromChat ? () => backToWindow(() => navigate("/tz/assistant")) : null;
   return (
     <Ctx.Provider value={value}>
-      <div className="tz-app" data-path={location.pathname}>
+      <div className="tz-app" data-path={shown.pathname}>
         <div className="tz-frame">
           <BackChat.Provider value={toChat}>
-          <Routes>
+          <Routes location={shown}>
             <Route index element={<Shell><Home /></Shell>} />
             <Route path="assistant" element={<Shell>{null}</Shell>} />
             <Route path="requisites/:account" element={<Guard><Requisites /></Guard>} />
@@ -443,7 +443,7 @@ export default function TzApp() {
           {/* разговор живёт, пока человек ходит по вкладкам: вкладка «Помощник» только показывает его */}
           <Assistant
             key={session.accessToken}
-            hidden={location.pathname !== "/tz/assistant"}
+            hidden={shown.pathname !== "/tz/assistant"}
             say={say}
             onClose={() => undefined}
             back={returnTo ? { label: returnTo.path === "/tz/check" ? "К проверке по ТЗ" : "Назад", go: () => {
@@ -453,6 +453,7 @@ export default function TzApp() {
               else navigate(to.path);
             } } : undefined}
           />
+          {(TAB_PATHS.has(location.pathname) || location.pathname === "/tz/stats") && <BottomNav />}
           {stubText !== null ? (
             <Dialog
               title="В прототипе не подключено"

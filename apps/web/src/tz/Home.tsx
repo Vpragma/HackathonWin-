@@ -5,7 +5,7 @@ import { seen } from "./fresh";
 
 import { A, attr, bank, type ClientRow, type Doc, statusKind } from "./api";
 import { type Account, type Balance, useTz } from "./TzApp";
-import { Empty, iban, Icon, isoDay, money, Page, Row, Segmented, Sheet, Skeleton } from "./ui";
+import { AskInput, Empty, iban, Icon, isoDay, money, Page, Row, Segmented, Sheet, Skeleton } from "./ui";
 
 /** Сумма в копейках целым числом: деньги в интерфейсе складываются без дробей с плавающей точкой. */
 export function cents(value: string): number {
@@ -146,11 +146,7 @@ function AskLine({ toSign }: { toSign: number }) {
           <p>Спросите про деньги или поручите платёж — подготовлю, вы подпишете.</p>
         </div>
       ) : null}
-      <button type="button" className="tz-ask__line" onClick={() => tz.openChat()}>
-        <Icon name="spark" size={20} />
-        <span>Спросите или поручите…</span>
-        <Icon name="mic" size={20} />
-      </button>
+      <AskInput placeholder="Спросите или поручите…" icon="spark" onSend={tz.openChat} />
       <div className="tz-ask__hints">
         {hints.map(([label, say]) => (
           <button key={label} type="button" onClick={() => (say ? tz.openChat(say) : navigate("/tz/documents?tab=sign"))}>

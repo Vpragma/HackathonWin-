@@ -6,6 +6,7 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
+import type { Fact, ResponseView } from "../contracts/agent_response";
 import { SseParser } from "../api/sse";
 import { attachProblem, fileSize } from "../chat/Attachment";
 import { t } from "../texts";
@@ -39,13 +40,18 @@ type Reply = {
   refusal?: { text?: string | null } | null;
   fraud?: { level: number; advice?: string | null; signals?: { title: string; text: string }[] } | null;
   /** действие интерфейса: адрес экрана оболочки с параметрами (view.link_url), окно рисует этот экран */
-  view?: { link_url?: string | null } | null;
+  facts?: Fact[];
+  view?: ResponseView | null;
 };
 type ModelOption = { id: string; title: string; ready: boolean; active: boolean };
 type Mode = { rules_only?: boolean; model_line?: string; contour?: string; note?: string | null; models?: ModelOption[] };
 
 type Mine = { who: "me"; text: string; file?: string };
+type Payment = { date: string; payee: string; amount: string; id?: string };
+type PaymentTable = { rows: Payment[]; total: string };
 type Bot = {
+  payments?: PaymentTable;
+  forecastTotal?: string;
   who: "bot";
   text: string;
   kind: string;
@@ -292,6 +298,8 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
       push({
         who: "bot",
         text: body,
+        payments: paymentTable(r, tz.docs),
+        forecastTotal: r.facts?.find((f) => f.label === "Известные списания" && f.unit === "BYN")?.value,
         kind: r.kind,
         // одна и та же фраза в шаге и в ответе — шум: остаётся в ответе
         steps: (r.steps ?? []).map((s) => (s.brief && body.includes(s.brief.replace(/[.!]$/, "")) ? { ...s, brief: null } : s)),
@@ -484,7 +492,7 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
         className="tz-chat__form"
         onSubmit={submit}
         // режим ввода снимается, только когда фокус ушёл из строки целиком: «Отправить», микрофон и скрепка — внутри неё,
-        // иначе на телефоне нажатие промахнётся из-за вернувшегося меню
+        // это предотвращает смену геометрии формы между нажатием и отправкой.
         onBlur={(e) => {
           const next = e.relatedTarget as Node | null;
           if (next && e.currentTarget.contains(next)) return;
@@ -520,12 +528,7 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
           placeholder="Спросите или поручите…"
           aria-label="Сообщение помощнику"
           maxLength={1000}
-          // клавиатура (запись 02.12 11:15): меню прячется, строка ввода — у клавиатуры, разговор — внизу, без скачков
-          onFocus={(e) => {
-            e.currentTarget.closest(".tz-app")?.setAttribute("data-typing", "1");
-            window.setTimeout(() => end.current?.scrollIntoView({ block: "end" }), 250);
-          }}
-
+          onFocus={(e) => e.currentTarget.closest(".tz-app")?.setAttribute("data-typing", "1")}
         />
         {voice.supported ? (
           <button
@@ -588,6 +591,86 @@ type BotProps = {
   leave: (to: string) => void;
 };
 
+/** Дата и сумма — из ответа. Получатель — из документа той же сессии по его номеру в факте. */
+function paymentTable(reply: Reply, docs: Doc[]): PaymentTable | undefined {
+  const ids = reply.view?.table_fact_ids;
+  if (!ids || ids.length < 2) return;
+  const facts = new Map(reply.facts?.map((f) => [f.id, f]));
+  const total = facts.get(reply.view?.total_fact_id ?? "");
+  if (!total || total.unit !== "BYN") return;
+  const rows: Payment[] = [];
+  for (const id of ids) {
+    const f = facts.get(id);
+    const match = /^Платёж\s+№\s*(\d+)\s+от\s+(\d{2}\.\d{2}\.\d{4})$/u.exec(f?.label ?? "");
+    const doc = match && docs.find((d) => String(d.id) === match[1]);
+    if (!doc || !match || f?.unit !== "BYN" || !attr(doc, A.payee)) return;
+    rows.push({ id: match[1], date: match[2], payee: attr(doc, A.payee), amount: f.value + " BYN" });
+  }
+  return { rows, total: total.value + " BYN" };
+}
+
+function PaymentList({ rows, total }: { rows: Payment[]; total?: string }) {
+  return (
+    <div className="tz-payment-list">
+      <ul aria-label="Платежи">
+        {rows.map((row, i) => (
+          <li key={row.id ?? i}>
+            <small>
+              {row.date}
+              {row.id && ` · № ${row.id}`}
+            </small>
+            {" — "}
+            <span>{row.payee}</span>
+            {" — "}
+            <strong>{row.amount}</strong>
+          </li>
+        ))}
+      </ul>
+      {total && (
+        <p className="tz-payment-list__total">
+          <span>Итого</span>
+          <strong>{total}</strong>
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ReplyText({ text, message }: { text: string; message: Bot }) {
+  const table = message.payments;
+  const lines = text.split("\n");
+  const parts = lines.map((line, index) => {
+    // Сроки будущих платежей есть в тексте прогноза. Факты относятся к прошлым списаниям.
+    const start = line.search(/\d{2}\.\d{2}(?:\.\d{4})?\s+—\s+/u);
+    if (start >= 0) {
+      const items = line
+        .slice(start)
+        .replace(/\.$/u, "")
+        .split(/;\s+(?=\d{2}\.\d{2})/u);
+      const rows = items.map((item) => /^(\d{2}\.\d{2}(?:\.\d{4})?)\s+—\s+(.+)\s+—\s+([\d\s]+,\d{2}\s+BYN)$/u.exec(item));
+      if (rows.length >= 2 && rows.every((r) => r !== null))
+        return (
+          <div key={index}>
+            <p>{line.slice(0, start).trimEnd()}</p>
+            <PaymentList
+              rows={rows.map((r) => ({ date: r[1], payee: r[2], amount: r[3] }))}
+              total={message.forecastTotal && message.forecastTotal + " BYN"}
+            />
+          </div>
+        );
+    }
+    const numbered = /^№\s*(\d+)\s+от\s+\d{2}\.\d{2}\.\d{4}\s+—\s+[\d\s]+,\d{2}\s+BYN\.?$/u.exec(line);
+    if (numbered && table?.rows.some((row) => row.id === numbered[1])) return null;
+    return <p key={index}>{line}</p>;
+  });
+  return (
+    <div className="tz-msg__text">
+      {parts}
+      {table && <PaymentList {...table} />}
+    </div>
+  );
+}
+
 /** Ответ помощника: короткая фраза, родной элемент приложения, «что я сделал» свёрнуто. */
 function BotMessage({ m, last, busy, onOption, onWhy, onSign, leave }: BotProps) {
   const tz = useTz();
@@ -612,7 +695,7 @@ function BotMessage({ m, last, busy, onOption, onWhy, onSign, leave }: BotProps)
   return (
     <div className={`tz-msg tz-msg--bot${m.kind === "error" ? " tz-msg--bad" : ""}`}>
       {head ? <p className="tz-msg__text">{head}</p> : null}
-      {rest.length && !(m.doc && draft) ? <p className="tz-msg__text">{rest.join("\n")}</p> : null}
+      {rest.length && !(m.doc && draft) ? <ReplyText text={rest.join("\n")} message={m} /> : null}
       {m.more.map((x) => (
         <p key={x} className="tz-msg__more">
           {x}
@@ -796,7 +879,7 @@ function BotWithWindow({ m, win, last, busy, onOption, onWhy, onSign, leave }: B
   const passed = m.checks.filter((c) => c.result === "passed");
   return (
     <div className="tz-msg tz-msg--bot tz-msg--win">
-      <p className="tz-msg__text tz-msg__lead">{body.join("\n")}</p>
+      <ReplyText text={body.join("\n")} message={m} />
       {m.more.map((x) => (
         <p key={x} className="tz-msg__more">
           {x}

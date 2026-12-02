@@ -1,56 +1,58 @@
-// Переход «окно ⇄ экран» (запись человека 02.12 11:15): окно плавно вырастает в полный экран из своего места и так же
-// возвращается обратно в то же окно, разговор — на том же месте. Общий элемент через View Transitions; кривая и длительность
-// — как у переходов «Вежи» (design/tokens.css: --ease-out). «Уменьшить движение» или браузер без переходов — сразу.
+import { useLayoutEffect, useState } from "react";
 import { flushSync } from "react-dom";
+import { useLocation } from "react-router";
 
-const NAME = "tz-morph";
 let opened: HTMLElement | null = null; // окно, из которого раскрыт экран
 let returning = false; // разговор возвращается к окну: не прокручивать его в конец
-
-type ViewDoc = Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
 
 export function reducedMotion(): boolean {
   return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 }
 
-function screenEl(): HTMLElement | null {
-  // экран раздела — первый видимый ребёнок рамки, кроме разговора и служебных полос
-  return document.querySelector<HTMLElement>(".tz-frame > :not(.tz-chat):not(.tz-backbar):not(.tz-toast):not(.tz-veil)");
-}
+/** Адрес и навигация обновляются сразу. Браузер снимает содержимое вкладок по обе стороны перехода. */
+export function useTabTransition(paths: ReadonlySet<string>) {
+  const location = useLocation();
+  const [shown, setShown] = useState(location);
+  const isTabChange = location.pathname !== shown.pathname && paths.has(location.pathname) && paths.has(shown.pathname);
+  const animate =
+    isTabChange &&
+    Boolean(document.startViewTransition) &&
+    CSS.supports("selector(:active-view-transition-type(tz-tab))") &&
+    !reducedMotion();
 
-function morph(from: HTMLElement | null, run: () => void, to: () => HTMLElement | null): void {
-  const doc = document as ViewDoc;
-  if (!from || reducedMotion() || !doc.startViewTransition) {
-    run();
-    return;
-  }
-  from.style.viewTransitionName = NAME;
-  let target: HTMLElement | null = null;
-  const t = doc.startViewTransition(() => {
-    from.style.viewTransitionName = "";
-    flushSync(run);
-    target = to();
-    if (target) target.style.viewTransitionName = NAME;
-  });
-  void t.finished.finally(() => {
-    from.style.viewTransitionName = "";
-    if (target) target.style.viewTransitionName = "";
-  });
+  useLayoutEffect(() => {
+    if (location === shown) return;
+    if (!animate) {
+      setShown(location);
+      return;
+    }
+    let cancelled = false;
+    document.startViewTransition({
+      types: ["tz-tab"],
+      update: () => {
+        if (!cancelled) flushSync(() => setShown(location));
+      },
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [location, shown, animate]);
+
+  return animate ? shown : location;
 }
 
 /** Окно в ответе → полный экран раздела. */
 export function openWindow(win: HTMLElement | null, go: () => void): void {
   opened = win;
-  morph(win, go, screenEl);
+  go();
 }
 
 /** Экран раздела → назад в разговор, в то же окно. */
 export function backToWindow(go: () => void): void {
   returning = true;
-  morph(screenEl(), go, () => {
-    const win = opened && document.contains(opened) ? opened : null;
-    win?.scrollIntoView({ block: "center" });
-    return win;
+  go();
+  requestAnimationFrame(() => {
+    if (opened?.isConnected) opened.scrollIntoView({ block: "center" });
   });
   window.setTimeout(() => {
     returning = false;

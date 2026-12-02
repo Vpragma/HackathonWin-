@@ -5,7 +5,7 @@
   --tz-c2: #17736d;
   --tz-c3: #43cdb6;
   --tz-c4: #1c2230;
-  --tz-c5: #687084;
+  --tz-c5: #515c70;
   --tz-c6: #e4e8f0;
   --tz-c7: #ffffff;
   --tz-c8: #25262b;
@@ -83,4 +83,33 @@
   --tz-art-pink: #e7a9c6;
   --tz-art-pale: #bfeee2;
   --tz-art-white: #e9fbf6;
+
+  --tz-series-1: #126d67;
+  --tz-series-2: #c9aedf;
+  --tz-series-3: #e9bd7a;
+  --tz-series-4: #496988;
+  --tz-series-5: #a7ccb5;
+  --tz-series-6: #976276;
+  --tz-series-7: #9dbddd;
+  --tz-series-8: #72598d;
+  --tz-stats-mint: #c4f1e8;
+  --tz-stats-lilac: #e0daf5;
+  --tz-press-overlay: rgb(0 0 0 / 10%);
+  --tz-radius-card: 18px;
+  --tz-radius-pill: 999px;
+  --tz-shadow-card: 0 1px 3px var(--tz-c38);
+
+  --tz-radius-small: 4px;
+  --tz-radius-round: 50%;
+  --tz-type-caption: 13px;
+  --tz-type-label: 14px;
+  --tz-type-body: 15px;
+  --tz-type-input: 16px;
+  --tz-type-heading: 17px;
+  --tz-type-money: 19px;
+  --tz-type-count: 28px;
+  --tz-type-total: clamp(29px, 8vw, 36px);
+  --tz-weight-medium: 550;
+  --tz-weight-heading: 650;
+  --tz-active-ring: inset 0 0 0 2px var(--tz-teal);
 }

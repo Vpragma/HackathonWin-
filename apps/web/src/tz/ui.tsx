@@ -1,9 +1,11 @@
 // Общие детали оболочки банка из ТЗ: значки, шапка страницы, нижний лист, окно, пустое состояние, поля.
 import { useBackChat } from "./backchat";
-import { type ReactNode, type RefObject, useEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
 const PATHS: Record<string, string> = {
+  bars: "M3 19h18v2H3zm2-6h3v5H5zm5-5h3v10h-3zm5-5h3v15h-3z",
+  chart: "M11 2.5a9.5 9.5 0 1 0 10.5 10.5H11zM13 1.8v9.2h9.2A10 10 0 0 0 13 1.8z",
   home: "M4 11.5 12 4l8 7.5V20a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z",
   docs: "M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm2 6h8v1.6H8zm0 3.4h8V14H8zm0 3.4h5v1.6H8z",
   plus: "M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zm5 4v4H7v2h4v4h2v-4h4v-2h-4V7z",
@@ -240,7 +242,14 @@ export function Empty({ title, text, action, art = "folder" }: { title: string; 
   );
 }
 
-export function Skeleton({ rows = 3 }: { rows?: number }) {
+export function Skeleton({ rows = 3, immediate = false }: { rows?: number; immediate?: boolean }) {
+  const [visible, setVisible] = useState(immediate);
+  useEffect(() => {
+    if (immediate) return;
+    const timer = window.setTimeout(() => setVisible(true), 200);
+    return () => window.clearTimeout(timer);
+  }, [immediate]);
+  if (!visible) return null;
   return (
     <div className="tz-skeleton" aria-busy="true" aria-label="Загрузка">
       {Array.from({ length: rows }, (_, i) => (
@@ -254,7 +263,69 @@ export function Skeleton({ rows = 3 }: { rows?: number }) {
   );
 }
 
-export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
+/** На быстром ответе список появляется сразу. При долгой загрузке разметки перекрываются на время затухания. */
+export function LoadingList({ loading, children }: { loading: boolean; children: ReactNode }) {
+  const [shimmer, setShimmer] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setShimmer(loading), loading ? 200 : 180);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
+  return (
+    <div className="tz-loading-list" aria-busy={loading} data-reveal={(!loading && shimmer) || undefined}>
+      {shimmer && (
+        <div className="tz-loading-list__placeholder" aria-hidden="true">
+          <Skeleton rows={4} immediate />
+        </div>
+      )}
+      {!loading && <div className="tz-loading-list__content">{children}</div>}
+    </div>
+  );
+}
+
+export function AskInput({
+  placeholder,
+  icon,
+  onSend,
+  className = "",
+}: {
+  placeholder: string;
+  icon: string;
+  onSend: (question: string) => void;
+  className?: string;
+}) {
+  const [draft, setDraft] = useState("");
+  return (
+    <form
+      className={`tz-ask__line ${className}`}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (draft.trim()) onSend(draft.trim());
+      }}
+    >
+      <Icon name={icon} size={20} />
+      <textarea
+        aria-label={placeholder}
+        placeholder={placeholder}
+        enterKeyHint="send"
+        maxLength={1000}
+        rows={icon === "search" ? 2 : 1}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            event.currentTarget.form?.requestSubmit();
+          }
+        }}
+      />
+      <button type="submit" className="tz-ask__send" disabled={!draft.trim()} aria-label="Отправить">
+        <Icon name="send" size={18} />
+      </button>
+    </form>
+  );
+}
+
+export function Segmented<T extends string>({ value, options, onChange, label }: { value: T | null; options: [T, string][]; onChange: (v: T) => void; label: string }) {
   return (
     <div className="tz-seg" role="tablist" aria-label={label}>
       {options.map(([key, title]) => (
