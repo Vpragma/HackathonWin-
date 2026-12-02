@@ -137,11 +137,13 @@ class OpenAICompatProvider:
         timeout_s: float = 30.0,
         transport: httpx.AsyncBaseTransport | None = None,
         name: str | None = None,
+        reasoning: str | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.name = name or f"openai-compat:{model}"
         self._key = api_key
+        self._reasoning = reasoning  # «none» — без рассуждений: Ollama учитывает reasoning_effort, а think — нет
         self._timeout_s = timeout_s
         self._client = httpx.AsyncClient(base_url=self.base_url, transport=transport)
 
@@ -159,6 +161,8 @@ class OpenAICompatProvider:
         if req.tools:
             body["tools"] = to_chat_tools(req.tools)
             body["tool_choice"] = "auto"
+        if self._reasoning:
+            body["reasoning_effort"] = self._reasoning
         return body
 
     async def _post(self, path: str, body: dict[str, Any], timeout_s: float) -> dict[str, Any]:

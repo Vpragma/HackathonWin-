@@ -116,7 +116,9 @@ def _make_live(
         from apps.agent.llm.openai_compat import OpenAICompatProvider
 
         # свой сервер: счёт за токены не выставляется, предохранитель расхода не нужен
-        return OpenAICompatProvider(url, model, api_key=settings.openai_compat_key, timeout_s=settings.llm_timeout_s)
+        reasoning = (settings.openai_compat_reasoning or "").strip() or None
+        return OpenAICompatProvider(url, model, api_key=settings.openai_compat_key, timeout_s=settings.llm_timeout_s,
+                                    reasoning=reasoning)  # fmt: skip
     if kind == "gigachat":
         key = settings.gigachat_auth_key
         if key is None or not key.get_secret_value().strip():

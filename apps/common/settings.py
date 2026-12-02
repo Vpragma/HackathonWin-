@@ -91,6 +91,9 @@ class Settings(BaseSettings):
     openai_compat_url: str | None = Field(default=None, validation_alias="AGENT_OPENAI_COMPAT_URL")
     openai_compat_model: str | None = Field(default=None, validation_alias="AGENT_OPENAI_COMPAT_MODEL")
     openai_compat_key: SecretStr | None = Field(default=None, validation_alias="AGENT_OPENAI_COMPAT_KEY")
+    # рассуждения модели перед ответом (Qwen3/3.5 в Ollama думают по умолчанию): «none» — отвечать сразу, без них;
+    # пусто — поле в запрос не идёт (сервер решает сам)
+    openai_compat_reasoning: str | None = Field(default=None, validation_alias="AGENT_OPENAI_COMPAT_REASONING")
     gigachat_model: str = Field(default="GigaChat", validation_alias="AGENT_GIGACHAT_MODEL")
     gigachat_scope: str = Field(default="GIGACHAT_API_PERS", validation_alias="AGENT_GIGACHAT_SCOPE")
     # путь к файлу сертификата, которого требует GigaChat; проверка сертификата не отключается

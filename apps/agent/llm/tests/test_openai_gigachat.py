@@ -115,6 +115,7 @@ async def test_openai_compat_sends_tools_and_reads_tool_call() -> None:
     }  # fmt: skip
     assert body["messages"][3]["tool_call_id"] == "call_1"
     assert body["tools"][1]["function"]["parameters"]["properties"] == {"period": {"type": "string"}}
+    assert "reasoning_effort" not in body  # не задано — поле не идёт: другие серверы его могут не знать
 
     assert reply.stop_reason == "tool_use" and reply.text is None
     assert reply.tool_calls == [ToolCall(id="call_abc", name="search_transactions", arguments={"period": "за ноябрь"})]
@@ -144,6 +145,21 @@ async def test_openai_compat_failures_are_typed(response: httpx.Response, code: 
     with pytest.raises(LLMError) as err:
         await openai(Recorder([response])).complete(LLMRequest(messages=history(), tools=TOOLS))
     assert err.value.code == code
+
+
+async def test_local_model_can_answer_without_thinking() -> None:
+    # Qwen3.5 в Ollama думает перед каждым ответом; /v1/chat/completions учитывает reasoning_effort (think — нет)
+    rec = Recorder([httpx.Response(200, json=OPENAI_TEXT_REPLY)])
+    local = "http://127.0.0.1:11434/v1"
+    provider = OpenAICompatProvider(local, "qwen", transport=httpx.MockTransport(rec), reasoning="none")
+    await provider.complete(LLMRequest(messages=history(), tools=TOOLS))
+    assert rec.body()["reasoning_effort"] == "none"
+
+    settings = load_settings(HW_PROFILE="demo", AGENT_CLAUDE_API_KEY=None, AGENT_LLM_PROVIDER="openai_compat",
+                             AGENT_OPENAI_COMPAT_URL="http://127.0.0.1:11434/v1", AGENT_OPENAI_COMPAT_MODEL="qwen",
+                             AGENT_OPENAI_COMPAT_REASONING="none")  # fmt: skip
+    built = make_provider(settings)
+    assert isinstance(built, OpenAICompatProvider) and built._reasoning == "none"
 
 
 async def test_local_model_thinking_is_not_the_answer() -> None:
