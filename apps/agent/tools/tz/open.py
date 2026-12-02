@@ -78,6 +78,18 @@ async def tz_open(ctx: OpContext, args: OpenInput) -> OpResult:
             line = T("open.statement", acc=name, date_from=format_date(start), date_to=format_date(end))  # type: ignore[arg-type]
             # выписка — строками и итогами в тексте (запись 11:45, п. 5); кнопка «Перейти к выписке» — дополнительно
             extra = await _statement(ctx, result, pick, start, end, args.direction)  # type: ignore[arg-type]
+            if not said and len(own) > 1:
+                # счёт не назван, а их несколько — выписка по каждому, а не молча по первому
+                for other in own:
+                    if other is pick:
+                        continue
+                    other_name = tail(other.acc.iban)
+                    result.fact_ids.append(ctx.facts.text(T("open.label_account"), other_name, step=step, event=None, source="bank").id)
+                    extra.append(T("open.statement", acc=other_name, date_from=format_date(start), date_to=format_date(end)))  # type: ignore[arg-type]
+                    extra += await _statement(ctx, result, other, start, end, args.direction)  # type: ignore[arg-type]
+                if args.direction:
+                    only = T(f"answer.statement_only_{args.direction}")
+                    extra = [x for x in extra if x != only] + [only]
         result.summary_lines = [line, *extra]
         result.brief, result.keep_lines = line, 1 + len(extra)
         result.view = ResponseView(link_url=link)
