@@ -6,7 +6,9 @@ import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "reac
 import { A, attr, bank, BankError, type Client, type ClientRow, type Counterparty, type Doc, type FaultMode, type Faults, isCleared, isIncoming, loadSession, saveSession, type Session } from "./api";
 import { Assistant } from "./Assistant";
 import { CheckList, Faults as FaultsPage, FaultStrip } from "./Check";
+import { BackChat, useBackChat } from "./backchat";
 import { seen } from "./fresh";
+import { backToWindow } from "./motion";
 import { Privacy } from "./Privacy";
 import { CreateList, PaymentForm } from "./Create";
 import { DocumentCard, Documents } from "./Documents";
@@ -57,6 +59,13 @@ export function useTz(): Tz {
   const value = useContext(Ctx);
   if (!value) throw new Error("useTz вне оболочки банка из ТЗ");
   return value;
+}
+
+/** Внутри «окна в приложение»: данные уже есть — заглушек «Загрузка…» в окне нет (запись 02.12 11:15). */
+export function TzReady({ children }: { children: ReactNode }) {
+  const tz = useTz();
+  const value = useMemo<Tz>(() => (tz.state === "loading" ? { ...tz, state: "ready" } : tz), [tz]);
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
 const NO_PREFS: Prefs = { hidden: [], order: [], totalFirst: false };
@@ -167,9 +176,18 @@ function BottomNav() {
 
 /** Экраны с нижним меню: пять разделов. Остальные экраны — второго уровня, меню на них нет (как в образце). */
 function Shell({ children }: { children: ReactNode }) {
+  const toChat = useBackChat();
   return (
     <div className="tz-screen">
       <div className="tz-scroll">
+        {toChat ? (
+          // вкладка открыта из окна помощника: возврат — строкой шапки, а не плавающей кнопкой (запись 02.12 11:15)
+          <div className="tz-backbar">
+            <button type="button" className="tz-tochat" onClick={toChat}>
+              <Icon name="back" size={18} />К разговору
+            </button>
+          </div>
+        ) : null}
         <FaultStrip />
         {children}
       </div>
@@ -360,6 +378,25 @@ export default function TzApp() {
     if (opened) setBackChat(true);
     else if (location.pathname === "/tz/assistant") setBackChat(false);
   }, [opened, location.pathname]);
+  // видимая область телефона (запись 02.12 11:15): с открытой клавиатурой приложение — ровно над ней, без прыжков
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const fit = () => {
+      const app = document.querySelector<HTMLElement>(".tz-app");
+      if (!app) return;
+      app.style.setProperty("--tz-vvh", `${Math.round(vv.height)}px`);
+      app.style.setProperty("--tz-vvt", `${Math.round(vv.offsetTop)}px`);
+    };
+    fit();
+    vv.addEventListener("resize", fit);
+    vv.addEventListener("scroll", fit);
+    return () => {
+      vv.removeEventListener("resize", fit);
+      vv.removeEventListener("scroll", fit);
+    };
+  }, []);
+
   if (!session || !value) {
     return (
       <div className="tz-app">
@@ -369,18 +406,15 @@ export default function TzApp() {
       </div>
     );
   }
-  // экран открыт из окна помощника: сверху полоса «← К разговору» (запись 02.12 07:40, А) — до возвращения в разговор,
+  // экран открыт из окна помощника: в шапке — «← К разговору» (записи 07:40, А и 11:15) — до возвращения в разговор,
   // даже если на экране сменили отбор или открыли документ
   const fromChat = backChat && location.pathname !== "/tz/assistant";
+  const toChat = fromChat ? () => backToWindow(() => navigate("/tz/assistant")) : null;
   return (
     <Ctx.Provider value={value}>
-      <div className="tz-app" data-path={location.pathname} data-back={fromChat ? "chat" : undefined}>
+      <div className="tz-app" data-path={location.pathname}>
         <div className="tz-frame">
-          {fromChat ? (
-            <button type="button" className="tz-backchat" onClick={() => navigate("/tz/assistant")}>
-              <Icon name="back" size={16} />К разговору
-            </button>
-          ) : null}
+          <BackChat.Provider value={toChat}>
           <Routes>
             <Route index element={<Shell><Home /></Shell>} />
             <Route path="assistant" element={<Shell>{null}</Shell>} />
@@ -403,6 +437,7 @@ export default function TzApp() {
             <Route path="about" element={<About />} />
             <Route path="*" element={<Navigate to="/tz" replace />} />
           </Routes>
+          </BackChat.Provider>
           {/* разговор живёт, пока человек ходит по вкладкам: вкладка «Помощник» только показывает его */}
           <Assistant
             key={session.accessToken}

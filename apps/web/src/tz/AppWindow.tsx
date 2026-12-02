@@ -10,7 +10,8 @@ import { DocumentCard, Documents, StatusLine, DOC_TITLE } from "./Documents";
 import { AccountSettings, cents, fromCents, operationsOf, OperationRow, Requisites, shortName, Statement } from "./Home";
 import { ActionLog, BankDay, BankRequisites, Profile } from "./More";
 import { Privacy } from "./Privacy";
-import { useTz } from "./TzApp";
+import { openWindow } from "./motion";
+import { TzReady, useTz } from "./TzApp";
 import { Icon, iban, isoDay, money } from "./ui";
 
 /** Действие интерфейса, которое несёт ответ: какой экран, с какими параметрами и что подсветить. */
@@ -70,6 +71,7 @@ export function AppWindow({ win }: { win: Win }) {
   const tz = useTz();
   const navigate = useNavigate();
   const box = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.6);
   const [height, setHeight] = useState(0);
@@ -95,20 +97,17 @@ export function AppWindow({ win }: { win: Win }) {
   const total = known.length ? money(fromCents(known.reduce((s, b) => s + cents(b.amount), 0))) : undefined;
   const [icon, caption] = captionOf(win, found, total);
 
-  const open = () => {
-    const go = () => navigate(routeOf(win), { state: { fromChat: true } });
-    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
-    if (!reduce && doc.startViewTransition) doc.startViewTransition(go);
-    else go();
-  };
+  // окно плавно вырастает в полный экран из своего места; назад — обратно в это же окно (motion.ts)
+  const open = () => openWindow(root.current, () => navigate(routeOf(win), { state: { fromChat: true } }));
 
   return (
-    <div className={`tz-win tz-win--${win.kind}`}>
+    <div className={`tz-win tz-win--${win.kind}`} ref={root}>
       {/* уменьшенный экран — картинка: диктору не читается, внутри ничего не нажимается */}
       <div className="tz-win__screen" ref={box} aria-hidden="true" style={{ height: height ? Math.min(height, MAX_H[win.kind]) : undefined }}>
         <div className="tz-win__inner" ref={inner} inert style={{ width: SCREEN_W, transform: `scale(${scale})` }}>
-          <Screen win={win} />
+          <TzReady>
+            <Screen win={win} />
+          </TzReady>
         </div>
       </div>
       {/* весь блок — одна кнопка: область подписи растянута на окно целиком (.tz-win__cap::after) */}

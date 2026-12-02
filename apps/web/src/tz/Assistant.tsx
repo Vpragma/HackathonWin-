@@ -13,6 +13,7 @@ import { useVoice } from "../voice/useVoice";
 import { A, attr, bank, type Doc, statusKind } from "./api";
 import { AppWindow, type Win } from "./AppWindow";
 import { mark, seen } from "./fresh";
+import { isReturning, reducedMotion } from "./motion";
 import { FaultStrip } from "./Check";
 import { DOC_TITLE, SignSheet, StatusLine } from "./Documents";
 import { accountTitle } from "./Home";
@@ -159,8 +160,8 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
   const [busy, setBusy] = useState(false);
   const [live, setLive] = useState<Step[]>([]);
   const [mode, setMode] = useState<Mode | null>(null);
-  const [model, setModel] = useState<string>(() => sessionStorage.getItem(MODEL_KEY) ?? "");
-  const [picking, setPicking] = useState(false);
+  // выбор модели клиенту не показывается (запись 02.12 11:15): модель меняет сотрудник в пульте
+  const [model] = useState<string>(() => sessionStorage.getItem(MODEL_KEY) ?? "");
   const [file, setFile] = useState<File | null>(null);
   const [fileNote, setFileNote] = useState("");
   const [signing, setSigning] = useState<Doc | null>(null);
@@ -183,7 +184,14 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answers, model]);
   useEffect(() => {
-    if (!hidden) end.current?.scrollIntoView({ block: "end" });
+    if (hidden || isReturning()) return; // вернулись из окна — разговор на том же месте (motion.ts)
+    // длинный ответ: вопрос человека — вверху целиком, ответ читается сверху (запись 02.12 11:15: без срезанной полосы)
+    const list = end.current?.parentElement;
+    const asked = list?.querySelectorAll<HTMLElement>(".tz-msg--me");
+    const last = asked && asked.length ? asked[asked.length - 1] : null;
+    if (list && last && !busy && list.scrollHeight - last.offsetTop > list.clientHeight) {
+      list.scrollTo({ top: last.offsetTop - 8, behavior: reducedMotion() ? "auto" : "smooth" });
+    } else end.current?.scrollIntoView({ block: "end", behavior: reducedMotion() ? "auto" : "smooth" });
   }, [items, busy, live, hidden]);
   const stopVoice = voice.stop;
   useEffect(() => {
@@ -351,15 +359,8 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
     void send(text, { attached: file });
   };
 
-  const chooseModel = (id: string) => {
-    sessionStorage.setItem(MODEL_KEY, id);
-    setModel(id);
-    setPicking(false);
-  };
-
   const lastBot = items.reduce((at, m, i) => (m.who === "bot" ? i : at), -1);
   const voiceLine = voice.supported && voice.state !== "off" && voice.state !== "stopped" ? `${t(`voice.${voice.state}`)}${voice.on ? ` ${t("voice.note")}` : ""}` : "";
-  const chip = mode?.models?.find((m) => m.active)?.title ?? (mode?.rules_only ? "Правила" : "");
 
   return (
     <section className="tz-chat" aria-label="Помощник" hidden={hidden}>
@@ -374,12 +375,6 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
           <h1>Помощник</h1>
         </div>
         <div className="tz-top__right">
-          {chip ? (
-            <button type="button" className="tz-model" aria-expanded={picking} aria-label={`Модель: ${chip}. Изменить`} onClick={() => setPicking((v) => !v)}>
-              <Icon name="spark" size={14} />
-              {chip}
-            </button>
-          ) : null}
           <button type="button" className="tz-top__btn" onClick={() => leave("/tz/privacy")} aria-label="Как защищены данные">
             <Icon name="shield" />
           </button>
@@ -388,20 +383,6 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
           </button>
         </div>
       </header>
-      {picking ? (
-        <div className="tz-models" role="group" aria-label="Модель для вашего разговора">
-          <p className="tz-models__line" data-testid="tz-model-line">
-            {mode?.model_line ?? mode?.contour ?? ""}
-          </p>
-          {(mode?.models ?? []).map((m) => (
-            <button key={m.id} type="button" aria-pressed={m.active} disabled={!m.ready} onClick={() => chooseModel(m.id)}>
-              {m.title}
-              {m.ready ? null : <small>не подключена</small>}
-            </button>
-          ))}
-          <p>Выбор действует только на ваш разговор.</p>
-        </div>
-      ) : null}
       {hidden ? null : <FaultStrip />}
       <div className="tz-chat__list">
         {items.length === 0 ? (
@@ -490,7 +471,17 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
           {voiceLine}
         </p>
       ) : null}
-      <form className="tz-chat__form" onSubmit={submit}>
+      <form
+        className="tz-chat__form"
+        onSubmit={submit}
+        // режим ввода снимается, только когда фокус ушёл из строки целиком: «Отправить», микрофон и скрепка — внутри неё,
+        // иначе на телефоне нажатие промахнётся из-за вернувшегося меню
+        onBlur={(e) => {
+          const next = e.relatedTarget as Node | null;
+          if (next && e.currentTarget.contains(next)) return;
+          e.currentTarget.closest(".tz-app")?.removeAttribute("data-typing");
+        }}
+      >
         <button type="button" className="tz-round tz-round--soft" disabled={busy} onClick={() => picker.current?.click()} aria-label="Приложить счёт: фото или PDF">
           <Icon name="clip" />
         </button>
@@ -520,6 +511,12 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
           placeholder="Спросите или поручите…"
           aria-label="Сообщение помощнику"
           maxLength={1000}
+          // клавиатура (запись 02.12 11:15): меню прячется, строка ввода — у клавиатуры, разговор — внизу, без скачков
+          onFocus={(e) => {
+            e.currentTarget.closest(".tz-app")?.setAttribute("data-typing", "1");
+            window.setTimeout(() => end.current?.scrollIntoView({ block: "end" }), 250);
+          }}
+
         />
         {voice.supported ? (
           <button

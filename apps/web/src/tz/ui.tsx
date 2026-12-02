@@ -1,4 +1,5 @@
 // Общие детали оболочки банка из ТЗ: значки, шапка страницы, нижний лист, окно, пустое состояние, поля.
+import { useBackChat } from "./backchat";
 import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 
@@ -108,13 +109,21 @@ type PageProps = {
 /** Экран второго уровня: шапка со стрелкой назад (или крестиком), содержимое и нижняя кнопка. */
 export function Page({ title, subtitle, back, close, right, children, footer, plain }: PageProps) {
   const navigate = useNavigate();
+  const toChat = useBackChat();
   const goBack = () => (typeof back === "function" ? back() : back ? navigate(back) : navigate(-1));
   return (
     <div className={`tz-page${footer ? " tz-page--footer" : ""}`}>
-      <header className="tz-top">
-        <button type="button" className="tz-top__btn" onClick={goBack} aria-label={close ? "Закрыть" : "Назад"}>
-          <Icon name={close ? "close" : "back"} />
-        </button>
+      <header className={`tz-top${toChat ? " tz-top--chat" : ""}`}>
+        {toChat ? (
+          // экран открыт из окна помощника: в шапке — возврат в разговор (запись 02.12 11:15)
+          <button type="button" className="tz-tochat" onClick={toChat}>
+            <Icon name="back" size={18} />К разговору
+          </button>
+        ) : (
+          <button type="button" className="tz-top__btn" onClick={goBack} aria-label={close ? "Закрыть" : "Назад"}>
+            <Icon name={close ? "close" : "back"} />
+          </button>
+        )}
         <div className="tz-top__title">
           <h1>{title}</h1>
           {subtitle ? <p>{subtitle}</p> : null}
