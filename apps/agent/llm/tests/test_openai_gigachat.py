@@ -146,6 +146,20 @@ async def test_openai_compat_failures_are_typed(response: httpx.Response, code: 
     assert err.value.code == code
 
 
+async def test_local_model_thinking_is_not_the_answer() -> None:
+    # Qwen3 в Ollama пишет рассуждения в тексте: «<think>…</think>», потом ответ — человеку уходит только ответ
+    def reply(content: str) -> httpx.Response:
+        message = {"role": "assistant", "content": content}
+        return httpx.Response(200, json={"model": "qwen3", "choices": [{"message": message}]})
+
+    async def ask(content: str) -> str | None:
+        return (await openai(Recorder([reply(content)])).complete(LLMRequest(messages=history()))).text
+
+    assert await ask("<think>\nЧеловек спрашивает про счёт.\n</think>\n\nНа счёте f1.") == "На счёте f1."
+    cut = await ask("<think>Рассуждаю и не успеваю ответить")
+    assert cut is None  # оборвалось на рассуждениях — ответа нет, ход дальше решает код
+
+
 async def test_openai_compat_timeout_and_health() -> None:
     def slow(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("slow", request=request)

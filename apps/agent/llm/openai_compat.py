@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from decimal import Decimal
 from typing import Any
@@ -78,6 +79,9 @@ def to_chat_tools(tools: list[ToolSpec]) -> list[dict[str, Any]]:
 
 
 REASON_CHARS = 160  # сколько знаков из отказа сервера уходит в журнал: хватает на «Invalid params: …»
+# Рассуждения модели перед ответом (Qwen3, DeepSeek-R1 в Ollama): «<think>…</think>» в тексте — не ответ человеку.
+# Незакрытый блок (ответ оборвался на рассуждениях) — текста нет вовсе.
+THINK_RE = re.compile(r"<think>.*?(?:</think>|\Z)\s*", re.DOTALL | re.IGNORECASE)
 
 
 def server_reason(resp: httpx.Response) -> str:
@@ -197,6 +201,8 @@ class OpenAICompatProvider:
                 ToolCall(id="call_1", name=str(legacy["name"]), arguments=parse_arguments(legacy.get("arguments")))
             )
         text = message.get("content")
+        if isinstance(text, str):
+            text = THINK_RE.sub("", text)
         usage = data.get("usage") or {}
         finish = str(choices[0].get("finish_reason") or "stop")
         return LLMResponse(
