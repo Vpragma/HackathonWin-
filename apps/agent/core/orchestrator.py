@@ -30,6 +30,7 @@ from apps.agent.admin.code_guard import hide_codes
 from apps.agent.admin.controls import Controls
 from apps.agent.core import (
     again,
+    answer_check,
     answers,
     bank_caps,
     bank_rules,
@@ -4441,6 +4442,7 @@ class Orchestrator:
         await self._state(run, RequestState.VERIFYING)
         offtopic.finish(self, run)
         bank_caps.finish(self, run)
+        await answer_check.check(self, run)  # проверщик ответа (запись 11:45, п. 4.2): сверка с вопросом и данными хода
         lab = run.session.labeler
         facts = run.facts.facts
         rounds = run.rounds
