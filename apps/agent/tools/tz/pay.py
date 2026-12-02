@@ -433,27 +433,6 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
     named_account = args.from_account_id or str(ctx.session.resolved.get("tz_account") or "") or None
     if target is not None and not named_account:
         named_account = target.fields.from_account_id  # счёт списания поправка не меняет, если о нём не сказали
-    if not named_account and target is None and not (args.repeat and last is not None) and amount is not None:
-        # документ — когда известны получатель, сумма и СЧЁТ (запись 11:45, п. 2): счёт не назван, денег хватает на
-        # нескольких, а однозначного образца нет (прошлые платежи этому получателю — с разных счетов или их не было) —
-        # счёт выбирает человек кнопками, документа до выбора нет (q041, q048, q121+122, q131+132)
-        ok = [p for p in found if p.listed and p.balance is not None and p.balance >= amount]
-        habit = {t.account_id for t, _ in rows}
-        sure = [p for p in ok if len(habit) == 1 and p.acc.id in habit]
-        if len(ok) > 1 and not sure:
-            line = texts.t("tz.write.which_account", amount=format_money(amount))
-            await ctx.end_phase(line, "clarification")
-            for p in ok:
-                ctx.facts.money(T("label.balance", acc=p.name), p.balance, step=step, event=p.event)
-            options = [call_option(i, T("ask.other_account.option", acc=p.name, balance=format_money(p.balance or 0)), NAME,
-                                   **{**mine, "counterparty_id": cp.id, "query": None, "from_account_id": p.acc.id,
-                                      "amount": f"{amount:.2f}"})
-                       for i, p in enumerate(ok, start=1)]  # fmt: skip
-            options.append(Option(id="cancel", label=T("ask.other_account.cancel"), payload={"action": "cancel"}))
-            asked = OpResult(status="clarification", brief=line, clarification=Clarification(
-                topic="account", question=line, reason=texts.t("tz.write.which_account_why"), options=options, operation=NAME))  # fmt: skip
-            asked.assumptions = result.assumptions
-            return asked
     purse = _source(found, named_account, last.account_id if last is not None else None, args.repeat, amount)
     if purse is None:
         line = T("money.no_accounts")

@@ -43,6 +43,10 @@ A = r"(?<![а-я])"
 Z = r"(?![а-я])"
 # операции, которые создают новый документ; правка, отмена и удаление своего черновика — не здесь
 CREATES = frozenset({"tz_payment", "create_payment_draft", "repeat_payment", "create_budget_payment", "create_own_transfer"})
+# заявки, перенесённые из «Вежи» (BRAIN-REQUESTS 02.12 13:25, q099): условный вопрос «выпусти карту, если банк умеет» не
+# оформляет заявку; к ним — те же запреты по словам и по разбору, без проверки двух получателей
+APPLICATIONS = frozenset({"order_card", "create_deposit_order", "create_fx_order", "create_credit_request", "change_tariff_plan",
+                          "create_loan_repayment", "create_certificate_request"})
 BANK = "tz"
 
 # «не переводить в белорусские рубли» — не отказ от платежа, а «не пересчитывай валюту» (q095)
@@ -215,14 +219,17 @@ async def ban(run: Run, op_name: str, call: ToolCall, *, rules: bool = False) ->
     """Запрет на этот вызов. Только для операций, которые создают документ, и только по тексту реплики человека."""
     if (getattr(getattr(run, "ident", None), "bank", "") or "") != BANK:
         return None  # пока — банк из ТЗ (отчёты команды); свои банки ведут свои проверки намерения (intent, undo)
-    if op_name not in CREATES or getattr(getattr(run, "request", None), "option_id", None):
+    if op_name not in CREATES | APPLICATIONS or getattr(getattr(run, "request", None), "option_id", None):
         return None  # нажатая кнопка — явный выбор человека; текст реплики в этом ходе — прежний, из вопроса
     text = run.raw_message or run.message
     if not text.strip() or str(call.id).startswith(("resume_", "option_")):
         return None
     code = reason(text)
     if code is not None:
-        return Ban(code)
+        return Ban(code, source="app" if op_name in APPLICATIONS else "words")
+    if op_name in APPLICATIONS:
+        said = None if getattr(run, "qa", None) else understood_code(run)
+        return Ban(said[0], source="app") if said is not None and said[0] != "TWO_PAYEES" else None
     many = await two_payees(run)
     if many:
         return Ban("TWO_PAYEES", tuple(cp.name for cp in many), tuple(cp.id for cp in many))
@@ -259,6 +266,10 @@ def ask(run: Run, found: Ban, op_name: str, call: ToolCall) -> None:
     elif found.code == "LIMITED":
         options = [Option(id="o1", label=texts.t("guard.go"), payload={"action": "call", "operation": op_name, "args": args})]
         question = texts.t("write_guard.limited", words=", ".join(f"«{w}»" for w in found.words) or "—")
+    elif found.source == "app":
+        # заявка (карта, депозит, валюта, кредит, пакет, справка): вопрос или условие — не поручение; оформить — по кнопке
+        options = [Option(id="o1", label=texts.t("write_guard.app_go"), payload={"action": "call", "operation": op_name, "args": args})]
+        question = texts.t("write_guard.app_negation" if found.code == "NEGATION" else "write_guard.app_question")
     elif found.source == "model":
         # запрет только по разбору моделью, а в словах признака нет: причину не выдумываем («текст в кавычках…»), а спрашиваем
         options = [Option(id="o1", label=texts.t("guard.go"), payload={"action": "call", "operation": op_name, "args": args})]
@@ -298,7 +309,7 @@ def cancel_check(run: Run, call: ToolCall) -> str | None:
     if not text.strip():
         return None
     if cancel_said(text):
-        return "clear"
+        return None  # явная просьба удалить свой черновик: очищает операция, а ответ честно говорит «очищен» (solo, test_tz_cancel_own)
     if run.view.ask_cancel:
         return None  # операция и так спросит, а не отменит
     named = call.arguments.get("document_id") or call.arguments.get("number") or call.arguments.get("counterparty_query")

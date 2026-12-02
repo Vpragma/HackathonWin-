@@ -4126,8 +4126,6 @@ class Orchestrator:
             if result.status == "ok" and result.document is not None:
                 await self._fraud_check(run, ctx, result)
                 await again.drop_replaced(run, ctx, result)
-            if op.name == "cancel_document" and result.status == "ok" and result.summary_lines and (run.ident.bank or "") == tz_talk.BANK:
-                result.summary_lines.append(texts.t("write_guard.cancel_note"))  # отмена в этом банке — очистка, не удаление
             write_guard.no_nudge(run, result)  # «похоже на обман»: без «вы уже платили этому получателю N раз» (сценарий 18)
             msg, stop = self._absorb(run, op.name, step_id, record, result, reply, dict(call.arguments))
             if result.status == "error" and result.error is not None:
