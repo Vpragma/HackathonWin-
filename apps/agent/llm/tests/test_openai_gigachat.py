@@ -294,6 +294,29 @@ async def test_gigachat_personal_key_sends_one_request_at_a_time() -> None:
     assert busy["most"] > 1
 
 
+async def test_gigachat_queue_wait_is_short_then_turn_goes_to_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    # наплыв посетителей: очередь к единственному потоку не ждём до предела времени хода — «занято», ход уйдёт правилам
+    import asyncio
+
+    from apps.agent.llm import gigachat as giga
+
+    monkeypatch.setattr(giga, "STREAM_WAIT_S", 0.01)
+    answer = {"role": "assistant", "content": "Да."}
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/oauth"):
+            return httpx.Response(200, json=TOKEN)
+        await asyncio.sleep(0.1)
+        return httpx.Response(200, json={"model": "GigaChat", "choices": [{"message": answer}]})
+
+    p = GigaChatProvider(SecretStr("k"), api_url="https://giga.test/v1", transport=httpx.MockTransport(slow))
+    first, second = await asyncio.gather(*(p.complete(LLMRequest(messages=history())) for _ in range(2)),
+                                         return_exceptions=True)  # fmt: skip
+    assert first.text == "Да."
+    assert isinstance(second, LLMError) and second.code == "LLM_RATE_LIMIT"
+    assert (await p.complete(LLMRequest(messages=history()))).text == "Да."  # поток освободился — снова отвечает
+
+
 # --- выбор провайдера ---------------------------------------------------------------------------------------------
 def test_factory_builds_providers_only_when_configured() -> None:
     # профиль запуска человека: только ему разрешена настоящая модель; .env в тестах не читается, сети нет

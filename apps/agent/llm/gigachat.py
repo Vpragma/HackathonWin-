@@ -19,11 +19,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import ssl
 import time
 import uuid
 import weakref
+from collections.abc import AsyncIterator
 from typing import Any
 
 import certifi
@@ -79,6 +81,8 @@ TOKEN_RESERVE_S = 60.0  # токен обновляем за минуту до �
 # Ключу физлица GigaChat даёт один одновременный запрос, второй получает 429 (документация, «Описание ошибок», 429).
 # Поэтому в одном процессе запросы с таким ключом идут по очереди: два посетителя с «Запасным ИИ» не выбьют друг друга.
 ONE_STREAM_SCOPES = frozenset({"GIGACHAT_API_PERS"})
+# Дольше очереди не ждём: при наплыве (QR на показе) ход сразу уходит на правила, а не упирается в предел времени хода.
+STREAM_WAIT_S = 8.0
 _STREAMS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
 
 
@@ -90,6 +94,20 @@ def stream_lock() -> asyncio.Lock:
     if lock is None:
         lock = _STREAMS[loop] = asyncio.Lock()
     return lock
+
+
+@contextlib.asynccontextmanager
+async def one_stream() -> AsyncIterator[None]:
+    """Черёд на единственный поток ключа физлица; не дождался за `STREAM_WAIT_S` — «модель занята», ход — правилам."""
+    lock = stream_lock()
+    try:
+        await asyncio.wait_for(lock.acquire(), timeout=STREAM_WAIT_S)
+    except TimeoutError as exc:
+        raise LLMError("LLM_RATE_LIMIT", "GigaChat занят другим запросом: у ключа физлица один поток") from exc
+    try:
+        yield
+    finally:
+        lock.release()
 
 
 def report(err: LLMError) -> None:
@@ -224,7 +242,7 @@ class GigaChatProvider(OpenAICompatProvider):
     async def complete(self, req: LLMRequest) -> LLMResponse:
         try:
             if self._scope in ONE_STREAM_SCOPES:
-                async with stream_lock():
+                async with one_stream():
                     return await self._complete(req)
             return await self._complete(req)
         except LLMError as err:
