@@ -49,7 +49,8 @@ def test_k1_work_list_is_full_and_counted(site, phrase: str) -> None:
     r = site.chat(phrase)
     got = text_of(r)
     first = got.split("\n")[0]
-    assert first.startswith("Документов: 5") and "ждут подписи 2" in first and "в обработке банка 1" in first, got
+    assert first.startswith("Документов: 5") and "в обработке банка: 1" in first, got
+    assert "черновик: 1" in first and "ждут вашей подписи: 1" in first, got  # черновик и готовый к подписи — разные этапы (k1b)
     for must in ("№ 20095233", "№ 20095232", "720,00 BYN", "№ 20095231", "3 900,00 BYN"):
         assert must in got, (must, got)
     assert "ждёт вашей подписи" in got and "черновик" in got  # Бета — готов к подписанию, а не «черновик»
@@ -125,9 +126,9 @@ def test_c6_only_named_payments(site, phrase: str) -> None:
     out = next((x for x in got.split("\n") if x.startswith("Не вошли в расчёт")), "")
     assert "ООО Йота — 86,40 BYN" in out, got  # связь не называли — в расчёт не идёт
     assert "1 908,60 BYN" in got  # 1 450,00 + 243,60 + 215,00
-    # принятый банком документ спишется без новой подписи — учтён; ждущий подписи Бете — назван, но не учтён
-    assert "ещё 3 900,00 BYN" in got
-    assert "Не учёл — этого нет среди названного вами (аренда, налоги, взносы): № 20095232" in got
+    # документы в работе учтены все (прогноз — осторожный); ждущий подписи Бете — не из названного, сказано отдельно
+    assert "ещё 4 620,00 BYN" in got
+    assert "Этого нет среди названного вами (аренда, налоги, взносы), но документ уже ждёт подписи — учёл: № 20095232" in got
     assert "предстоящих списаний в данных банка нет" not in got
 
 

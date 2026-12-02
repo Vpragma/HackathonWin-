@@ -129,8 +129,11 @@ class Pending:
 
     def __init__(self, docs: list[Any], conds: list[str]) -> None:
         live = [d for d in docs if work.still_debits(d)]
-        self.counted = [d for d in live if work.in_bank(d) or work.fits(conds, self.purpose(d), d.payee.name if d.payee else "")]
-        self.left_out = [d for d in live if d not in self.counted]
+        # учитываются все: принятые банком спишутся без подписи, ждущие подписи — уже подготовлены (прогноз — осторожный,
+        # c6); не из названного человеком — отдельной строкой: не подпишете — останется на эту сумму больше
+        self.counted = live
+        self.other = [d for d in live if not work.in_bank(d) and not work.fits(conds, self.purpose(d), d.payee.name if d.payee else "")]
+        self.left_out: list[Any] = []
         self.no_amount = [d for d in docs if work.stage(d) in ("draft", "ready") and (d.amount is None or d.amount <= 0)]
 
     @staticmethod
@@ -149,8 +152,8 @@ class Pending:
         out: list[str] = []
         if self.counted:
             out.append(T("track.forecast.docs", items="; ".join(_doc_line(d) for d in self.counted)))
-        if self.left_out:
-            out.append(T("track.forecast.docs_out", items="; ".join(_doc_line(d) for d in self.left_out),
+        if self.other and conds:
+            out.append(T("track.forecast.docs_other", items="; ".join(_doc_line(d) for d in self.other),
                          what=_cond_words(conds)))  # fmt: skip
         if self.no_amount:
             out.append(T("track.forecast.docs_no_amount", items="; ".join(_doc_line(d) for d in self.no_amount)))
@@ -331,13 +334,15 @@ def _track_amount(ctx: OpContext, docs: list[Any]) -> list[Any]:
     return same or docs
 
 
+HEAD_GROUPS = (("draft", ("draft",)), ("ready", ("ready",)), ("work", ("accepted", "held")), ("rejected", ("rejected",)),
+               ("executed", ("executed",)))  # fmt: skip
+
+
 def _track_head(docs: list[Any]) -> str:
-    """«Документов: 4 — ждут подписи 2, в обработке 1, отклонён 1.» Счёт — ровно по показанным строкам."""
-    counts: dict[str, int] = {}
-    for d in docs:
-        group = next(g for g, stages in work.GROUPS.items() if _stage(d) in stages)
-        counts[group] = counts.get(group, 0) + 1
-    parts = [T(f"track.group.{g}", count=str(counts[g])) for g in work.GROUPS if g in counts]
+    """«Документов: 5 — черновик: 1, ждут вашей подписи: 1, в обработке банка: 1, отклонено: 2.» Черновик и готовый к
+    подписи — разные этапы (k1b): счёт по этапам — ровно по показанным строкам."""
+    counts = {g: sum(1 for d in docs if _stage(d) in stages) for g, stages in HEAD_GROUPS}
+    parts = [T(f"track.group.{g}", count=str(n)) for g, n in counts.items() if n]
     return T("track.found", count=str(len(docs)), groups=", ".join(parts))
 
 

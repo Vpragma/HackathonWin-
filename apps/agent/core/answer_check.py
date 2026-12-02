@@ -583,6 +583,21 @@ class Checker:
         if await self.call("tz_payments", {"mode": "track", "document_id": number}, replace=set(ops_done(run))):
             self.note("document", f"спросили о № {number}, в ответе его не было — показан он", fixed=True)
 
+    def second_noise(self) -> None:
+        """«На второй вопрос из этой фразы ответить не получилось» — ложная строка, когда «второй вопрос» — слова условия
+        прогноза («…если заплачу только аренду, налоги и взносы»): на них уже ответил сам прогноз (c6)."""
+        run = self.run
+        line = texts.t_or("clarify.second_failed", "")
+        if not line or line not in run.summary_lines or "tz_forecast" not in ops_done(run):
+            return
+        from apps.agent.core import second
+
+        covered = {"forecast_balance", "list_obligations", "get_balances", "get_tariffs_and_limits"}
+        if all(c.name in covered for c in second.asks(said(run))):
+            run.summary_lines = [x for x in run.summary_lines if x != line]
+            run.summary_blocks = [[x for x in b if x != line] for b in run.summary_blocks]
+            self.note("parts", "строка «на второй вопрос ответить не получилось» — ложная: условие прогноза учтено в нём", fixed=True)
+
     def writes(self) -> None:
         run = self.run
         if run.understood is not None and run.understood.no_write and run.drafts:
@@ -766,8 +781,8 @@ async def check(orch: Orchestrator, run: Run) -> None:
     if not mine(run):
         return
     c = Checker(orch, run)
-    answer_rules = (c.balances, c.general_balance, c.foreign_question, c.statuses, c.forecast, c.document, c.period, c.rows,
-                    c.accounts, c.no_data, c.names)  # fmt: skip
+    answer_rules = (c.balances, c.general_balance, c.foreign_question, c.statuses, c.forecast, c.second_noise, c.document,
+                    c.period, c.rows, c.accounts, c.no_data, c.names)  # fmt: skip
     for rule in (c.error_text, *answer_rules, c.writes, c.honest, c.lang):
         if rule in answer_rules and (run.refusal is not None or run.error is not None):
             continue
