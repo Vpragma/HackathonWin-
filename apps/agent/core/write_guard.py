@@ -92,6 +92,8 @@ CANCEL_ORDER_RE = re.compile(
     r"(?:черновик\w*|документ\w*|плат[её]ж\w*|платежк\w*|перевод\w*|заявк\w*|поручени\w*|его|е[её]|это|этот|эту|№|\d{6,})"
     r"|" + A + r"(?:черновик\w*|документ\w*|плат[её]ж\w*|платежк\w*|перевод\w*|№\s*\d+|\d{6,})\s+(?:\S+\s+){0,3}?(?:отмени\w*|удали\w*|убери\w*|аннулир\w*|сотри\w*|отзови\w*)"
 )
+# платёж, черновик или образец — предмет поручения «подготовь / повтори / сделай …»
+PAY_NOUN_RE = re.compile(A + r"(?:плат[её]ж\w*|платежк\w*|перевод\w*|оплат\w*|черновик\w*|образц\w*)")
 # слова самой просьбы о документе, которые маршрут кода понимает: «сделай черновик», «основание: …», «плательщик я»
 SERVICE_WORD_RE = re.compile(r"(?:черновик\w*|основани\w*|назначени\w*|плательщик\w*|получател\w*|реквизит\w*|byn|бун\w*|заведи\w*|составь\w*|сформируй\w*|оформи\w*|создай\w*|подготовь\w*)")
 # признаки разбора моделью (understand.FLAGS) → код запрета; порядок — от самого определённого
@@ -270,16 +272,26 @@ def cancel_said(text: str) -> bool:
     return bool(CANCEL_ORDER_RE.search(low_of(text)))
 
 
+def order_said(text: str) -> bool:
+    """В реплике явная просьба подготовить платёж: глагол поручения и платёж, черновик или образец («сделай черновик по
+    образцу последней платёжки», «повтори платёж Бете»). Запреты записи этим не снимаются."""
+    low = low_of(text)
+    return bool(ORDER_RE.search(QUOTED_RE.sub(" ", low)) and PAY_NOUN_RE.search(low))
+
+
 def cancel_check(run: Run, call: ToolCall) -> str | None:
     """Можно ли отменять документ этим вызовом в банке из ТЗ. None — можно; «ask» — спросить «оставить или удалить?»;
-    «nothing» — человек отказался от просьбы, а документа этого разговора, о котором речь, нет: ничего не трогать."""
+    «nothing» — человек отказался от просьбы, а документа этого разговора, о котором речь, нет: ничего не трогать;
+    «clear» — просят удалить: удалить совсем банк не даёт, только очистить — спросить, очищать ли (q147+148)."""
     if (getattr(getattr(run, "ident", None), "bank", "") or "") != BANK or run.direct is not None:
         return None
     if getattr(getattr(run, "request", None), "option_id", None) or str(call.id).startswith(("fix_cancel_", "option_", "resume_")):
         return None  # кнопка — явный выбор; прежний документ поправки отменяет код (или правит на месте)
     text = run.raw_message or run.message
-    if not text.strip() or cancel_said(text):
+    if not text.strip():
         return None
+    if cancel_said(text):
+        return "clear"
     if run.view.ask_cancel:
         return None  # операция и так спросит, а не отменит
     named = call.arguments.get("document_id") or call.arguments.get("number") or call.arguments.get("counterparty_query")
@@ -305,25 +317,32 @@ async def _target(run: Run, call: ToolCall) -> Any | None:
     return None
 
 
-async def cancel_ask(run: Run, call: ToolCall, verdict: str) -> None:
-    """Вместо молчаливой отмены: «оставить или удалить?» о названном документе; документа нет — «ничего не трогаю»."""
+async def cancel_ask(run: Run, call: ToolCall, verdict: str) -> bool:
+    """Вместо молчаливой отмены: «оставить или удалить?» о названном документе; документа нет — «ничего не трогаю»;
+    просят удалить — «удалить совсем нельзя, очистить?». False — спрашивать не о чем, отмену ведёт сама операция."""
     from apps.common.bank import EDITABLE_STATUSES
 
-    doc = await _target(run, call) if verdict == "ask" else None
+    doc = await _target(run, call) if verdict in ("ask", "clear") else None
+    if verdict == "clear" and (doc is None or doc.status not in EDITABLE_STATUSES):
+        return False  # подписанный, отменённый или неназванный — что с ним можно, скажет операция отмены
     run.session.pending = None
     if doc is None or doc.status not in EDITABLE_STATUSES:
         run.summary_lines, run.summary_key, run.keep_template = [texts.t("write_guard.nothing_cancelled")], "answer", True
-        return
+        return True
+    drop = texts.t("write_guard.clear") if verdict == "clear" else texts.t("tz.card.no.drop")
     options = [
         Option(id="o1", label=texts.t("tz.card.no.keep"), payload={"action": "kept"}),
-        Option(id="o2", label=texts.t("tz.card.no.drop"),
-               payload={"action": "call", "operation": "cancel_document", "args": {"document_id": doc.id}}),
+        Option(id="o2", label=drop, payload={"action": "call", "operation": "cancel_document", "args": {"document_id": doc.id}}),
     ]  # fmt: skip
-    key = "tz.card.no.question" if run.view.refused or run.view.just_prepared == doc.id else "write_guard.cancel_which"
+    if verdict == "clear":
+        key = "write_guard.clear_question"
+    else:
+        key = "tz.card.no.question" if run.view.refused or run.view.just_prepared == doc.id else "write_guard.cancel_which"
     run.clarification = Clarification(topic="reference", question=texts.t(key, number=doc.number),
                                       reason=texts.t("write_guard.why.cancel"), options=options, operation="cancel_document")  # fmt: skip
     run.clarify_call = None
     run.allowed_drafts = {"cancel_document"}
+    return True
 
 
 def no_nudge(run: Run, result: Any) -> None:

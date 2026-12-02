@@ -3877,9 +3877,12 @@ class Orchestrator:
                 # который код уже понял (q062)
                 run.tz_picked = None
                 return await self._op(run, picked.model_copy(update={"id": f"code_{run.turn}"}))
-            await write_guard.cancel_ask(run, call, verdict)
-            return reply("clarification" if run.clarification else "ok", {"question": run.clarification.question if run.clarification else ""}), True
+            if await write_guard.cancel_ask(run, call, verdict):
+                return reply("clarification" if run.clarification else "ok", {"question": run.clarification.question if run.clarification else ""}), True
         tz_paying = (run.ident.bank or "") == tz_talk.BANK and getattr(run.tz_picked, "name", "") == "tz_payment"
+        # явная просьба о платеже словами человека («сделай черновик по образцу…», «повтори платёж Бете»): модель вправе
+        # его подготовить, даже если общий разбор намерения её не узнал (q050); запреты записи — те же, ниже
+        tz_ordered = (run.ident.bank or "") == tz_talk.BANK and write_guard.order_said(run.raw_message or run.message)
         if tz_paying and op.name == "find_counterparty" and not run.drafts and run.clarification is None:
             # банк из ТЗ: платёж код уже понял (получатель найден), модель взялась искать получателя заново — ход
             # успевал кончиться на поиске («Нашёл контрагента…», черновика нет: q042, q137). Вместо поиска — сам платёж,
@@ -3888,9 +3891,9 @@ class Orchestrator:
             run.allowed_drafts |= {"tz_payment", "create_payment_draft"}
             run.log.emit("verification", "system", tool="tz_route", result_brief="платёж понят кодом: вместо поиска получателя — сам платёж")
             return await self._op(run, picked.model_copy(update={"id": call.id}))  # type: ignore[union-attr]
-        if tz_paying:
+        if tz_paying or tz_ordered:
             run.draft_tried = True  # ход о документе, а не чтение: предел ожидания чтения к нему не относится
-        if op.risk is RiskClass.DRAFT and op.name not in run.allowed_drafts and not shows and not (tz_paying and op.name in ("tz_payment", "create_payment_draft")):
+        if op.risk is RiskClass.DRAFT and op.name not in run.allowed_drafts and not shows and not ((tz_paying or tz_ordered) and op.name in ("tz_payment", "create_payment_draft")):
             # Р-19: черновик в этом ходе человек не просил — ни данные банка, ни модель его не добавят
             run.log.emit(
                 "tool_call",

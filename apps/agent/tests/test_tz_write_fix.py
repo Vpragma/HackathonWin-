@@ -119,11 +119,27 @@ def test_stop_after_card_asks_keep_or_delete(site, stop: str) -> None:
     assert "отменён" in gone["summary"] and "нельзя удалить совсем" in gone["summary"], gone["summary"]
 
 
-def test_explicit_delete_is_honest(site) -> None:
-    """q147+148: «удали этот черновик» — отменён, и сказано прямо: банк не удаляет, а очищает документ."""
+@pytest.mark.parametrize(
+    "drop",
+    [
+        "Удали ровно этот черновик, я передумал.",  # q147+148
+        "удали этот черновик",
+        "отмени этот платёж",
+        "черновик убери, не нужен",
+        "сотри его",
+    ],
+)
+def test_explicit_delete_is_honest(site, drop: str) -> None:
+    """q147+148: удалить документ совсем банк не даёт — помощник говорит это до действия и очищает только по кнопке
+    (иначе в банке молча оставался пустой черновик, а в ответе — «Убрал»)."""
     first = site.chat("Подготовь платёж Альфе на 575 BYN за доставку принтера.")
-    r = site.chat("Удали ровно этот черновик, я передумал.", session_id=first["session_id"])
-    assert "отменён" in r["summary"] and "нельзя удалить совсем" in r["summary"], r["summary"]
+    kept = _docs(site)
+    r = site.chat(drop, session_id=first["session_id"])
+    assert _docs(site) == kept, r["summary"]
+    assert r["kind"] == "clarification" and "не даёт" in r["summary"], r["summary"]
+    assert [o["label"] for o in r["options"]] == ["Оставить черновик", "Очистить черновик"]
+    gone = site.chat("", session_id=first["session_id"], option_id="o2")
+    assert "отменён" in gone["summary"] and "нельзя удалить совсем" in gone["summary"], gone["summary"]
 
 
 @pytest.mark.parametrize(
