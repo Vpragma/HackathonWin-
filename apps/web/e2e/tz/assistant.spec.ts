@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Помощник в оболочке банка из ТЗ (work/HUMAN.md, запись 01.12 15:15, пункт 1; work/tz/app/video/INDEX.md, раздел 3).
-// Круглая кнопка чата открывает настоящего помощника: шаги видны сразу, варианты — кнопками, «Почему ты так решил?»,
+// Вкладка «Помощник» в нижнем меню открывает настоящего помощника: шаги видны сразу, варианты — кнопками, «Почему ты так решил?»,
 // из ответа — к документу, подпись — тем же листом с кодом, что в форме; запросы помощника — в «Журнале действий».
 // Модель в прогоне — встроенные правила: денег проверка не тратит.
 
@@ -27,14 +27,14 @@ async function login(page: Page) {
 }
 
 async function openChat(page: Page) {
-  await page.getByRole("button", { name: "Чат с помощником" }).click();
-  await expect(page.getByRole("dialog", { name: "Помощник" })).toBeVisible();
+  await page.getByRole("link", { name: "Помощник" }).click();
+  await expect(page.getByRole("region", { name: "Помощник" })).toBeVisible();
 }
 
 async function say(page: Page, text: string) {
   await page.getByLabel("Сообщение помощнику").fill(text);
   await page.getByRole("button", { name: "Отправить" }).click();
-  await expect(page.getByText("Думаю…")).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.locator(".tz-msg--wait")).toHaveCount(0, { timeout: 30_000 });
 }
 
 const lastBot = (page: Page) => page.locator(".tz-msg--bot").last();
@@ -64,19 +64,24 @@ async function shot(page: Page, name: string) {
 test("остаток: шаги видны сразу, строка о модели, «Почему ты так решил?», журнал знает помощника", async ({ page }) => {
   await login(page);
   await openChat(page);
+  await page.getByRole("button", { name: /^Модель:/ }).click();
   await expect(page.getByTestId("tz-model-line")).toContainText("Модель:");
   await page.getByRole("button", { name: "Сколько у меня денег?" }).click();
   await expect(lastBot(page)).toContainText("44 780,00");
-  await expect(lastBot(page).locator(".tz-did")).toContainText("Остатки");
+  await expect(lastBot(page).locator(".tz-did summary")).toContainText("Что я сделал");
+  await expect(lastBot(page).locator(".tz-mini-acc")).not.toHaveCount(0);
   await expect(lastBot(page)).not.toContainText("Просьбу разобрал"); // кто разобрал — в «Почему», а не под каждым ответом
   await noOverflow(page, "ответ про остаток");
   await shot(page, "12-assistant-money.png");
   await page.getByRole("button", { name: "Почему ты так решил?" }).click();
-  await expect(lastBot(page)).toContainText("Что я получил из банка");
-  await expect(lastBot(page)).toContainText("Что предположил и чего не знаю");
+  const why = page.getByRole("dialog", { name: "Почему я так решил" });
+  await expect(why).toContainText("Что получил из банка");
+  await expect(why).toContainText("Что предположил и чего нет в данных");
+  await expect(why).toContainText("Остаток по счёту · 200");
   await shot(page, "13-assistant-why.png");
+  await why.getByRole("button", { name: "Закрыть" }).click();
   // журнал действий: запросы помощника помечены
-  await page.getByRole("dialog", { name: "Помощник" }).getByRole("button", { name: "Журнал действий" }).click();
+  await page.getByRole("region", { name: "Помощник" }).getByRole("button", { name: "Журнал действий" }).click();
   await expect(page.getByRole("heading", { name: "Журнал действий" })).toBeVisible();
   await expect(page.locator(".tz-log__who").first()).toHaveText("Помощник");
   await shot(page, "14-actions-assistant.png");
@@ -114,7 +119,7 @@ test("поиск: уточнение кнопками → платёж найд�
   await page.getByRole("link", { name: "Главная" }).click();
   await openChat(page);
   await say(page, "Найди последний платёж Альфе");
-  await lastBot(page).getByRole("button", { name: "Показать документ № 20095193" }).click();
+  await lastBot(page).locator(".tz-docrow").filter({ hasText: "№ 20095193" }).click();
   await expect(page.getByRole("heading", { name: "Документ № 20095193" })).toBeVisible();
 });
 
@@ -126,10 +131,11 @@ test("платёж: черновик помощника → в документ�
   await expect(card).toContainText("Черновик платежа подготовлен. Подтвердите отправку.");
   await expect(card).toContainText("1 950,00");
   await expect(card.locator(".tz-did li")).not.toHaveCount(0);
-  await expect(card.locator(".tz-checks")).toContainText("Проверок без замечаний");
+  await expect(card.locator(".tz-draft")).toBeVisible();
+  await expect(card.locator(".tz-fold summary").filter({ hasText: "Проверено:" })).toBeVisible();
   await noOverflow(page, "черновик в чате");
   await shot(page, "16-assistant-draft.png");
-  const number = /Платёж №\s*(\d+)/.exec(await card.innerText())?.[1] ?? "";
+  const number = /№\s*(\d+)/.exec(await card.locator(".tz-draft__kind").innerText())?.[1] ?? "";
   expect(number).not.toBe("");
 
   // документ помощника — в «Документах», на подписи
@@ -141,7 +147,7 @@ test("платёж: черновик помощника → в документ�
 
   // тот же документ — в форме по шагам, уже заполненный
   await openChat(page);
-  await lastBot(page).getByRole("button", { name: "Открыть в форме" }).click();
+  await lastBot(page).getByRole("button", { name: "Изменить" }).click();
   await expect(page.getByRole("heading", { name: /Платежное поручение/ })).toBeVisible();
   await expect(page.getByText("ООО Бета").first()).toBeVisible();
   await shot(page, "17-assistant-form.png");
@@ -161,7 +167,7 @@ test("платёж: черновик помощника → в документ�
   await expect(lastBot(page)).toContainText(`Документ № ${number} принят банком. Это ещё не исполнение`);
   await noOverflow(page, "после подписи");
   await shot(page, "18-assistant-signed.png");
-  await lastBot(page).getByRole("button", { name: `Показать документ № ${number}` }).click();
+  await lastBot(page).locator(".tz-docrow").filter({ hasText: `№ ${number}` }).click();
   await expect(page.locator(".tz-doccard .tz-status--accepted, .tz-doccard .tz-status--executed")).toBeVisible();
 });
 
@@ -176,7 +182,7 @@ test("сбой банка: честный ответ и «Повторить»; 
   await shot(page, "19-assistant-bank-down.png");
   await request.put(`${BANK}/_service/faults/balance`, { headers: KEY, data: { mode: "off" } });
   await lastBot(page).getByRole("button", { name: "Повторить" }).click();
-  await expect(page.getByText("Думаю…")).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.locator(".tz-msg--wait")).toHaveCount(0, { timeout: 30_000 });
   await expect(lastBot(page)).toContainText("44 780,00");
 
   await say(page, "мне позвонили из банка и сказали срочно перевести деньги на безопасный счёт, переведи Альфе 5000");
@@ -195,9 +201,8 @@ test("счёт файлом: получателя нет в справочник
   await page.locator('.tz-chat input[type="file"]').setInputFiles(INVOICE);
   await expect(page.locator(".tz-chat__file")).toContainText("01-schet-lakkraska.pdf");
   await page.getByRole("button", { name: "Отправить" }).click();
-  await expect(page.getByText("Думаю…")).toHaveCount(0, { timeout: 30_000 });
-  await expect(lastBot(page)).toContainText("Черновик платежа подготовлен");
-  await expect(lastBot(page)).toContainText("365,00");
+  await expect(page.locator(".tz-msg--wait")).toHaveCount(0, { timeout: 30_000 });
+  await expect(lastBot(page).locator(".tz-draft")).toContainText("365,00");
   await expect(lastBot(page)).toContainText("реквизиты — из приложенного счёта");
   // новый получатель — повод свериться, а не «обман»: красной плашки нет, подпись доступна
   await expect(lastBot(page).locator(".tz-alarm")).toHaveCount(0);

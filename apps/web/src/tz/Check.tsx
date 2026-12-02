@@ -173,9 +173,10 @@ export function CheckList() {
     setBusy(true);
     try {
       // другой клиент — другой вход: экран вернётся на главную, окно помощника откроется уже от его имени
-      if (row.client && row.client !== tz.session.clientId) await tz.enter(row.client);
+      const back = { path: "/tz/check", clientId: tz.session.clientId };
+      if (row.client && row.client !== tz.session.clientId) await tz.enter(row.client, true);
       if (row.fault) await tz.setFault(row.fault[0], row.fault[1]);
-      tz.openChat(row.say);
+      tz.openChat(row.say, back);
     } catch {
       tz.toast("Банк не ответил. Попробуйте ещё раз.");
     } finally {

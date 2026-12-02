@@ -1,21 +1,24 @@
-// Помощник в оболочке банка из ТЗ: круглая кнопка чата и «Инфо → Написать в чат» (work/tz/app/video/INDEX.md, раздел 3).
-// Разговор идёт с сервисом помощника по банку «tz». В ответе сразу видно, что помощник сделал (шаги), что проверил и что
-// предположил; из ответа — к документу: «Подписать и отправить», «Открыть в форме», «Показать в документах».
+// Помощник в оболочке банка из ТЗ — вкладка нижнего меню (work/HUMAN.md, записи 02.12 01:15 и 01:45).
+// Ответ — одна короткая фраза и родной элемент приложения: остатки — карточки счетов, найденные платежи — строки как в
+// «Документах», черновик — карточка как на последнем шаге формы. Пока помощник работает — живая строка шагов из потока
+// сервиса; потом она сворачивается в «Что я сделал · N шагов». «Почему ты так решил?» — отдельным листом из трёх частей.
 // Подписывает человек: тем же листом с кодом, что и в форме платежа. У помощника пропуска подписи нет.
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
+import { SseParser } from "../api/sse";
 import { attachProblem, fileSize } from "../chat/Attachment";
 import { t } from "../texts";
 import { useVoice } from "../voice/useVoice";
-import { bank, type Doc, statusKind } from "./api";
+import { A, attr, bank, type Doc, statusKind } from "./api";
 import { FaultStrip } from "./Check";
-import { SignSheet } from "./Documents";
+import { DOC_TITLE, SignSheet, StatusLine } from "./Documents";
+import { accountTitle } from "./Home";
 import { useTz } from "./TzApp";
-import { Icon } from "./ui";
+import { iban, Icon, money, Sheet } from "./ui";
 
 type Option = { id: string; label: string };
-type Step = { id: string; title: string; brief?: string | null; status: string };
+type Step = { id: string; title: string; brief?: string | null; status: string; operation?: string | null };
 type Check = { code: string; result: string; text: string };
 type ErrorInfo = { what: string; why?: string | null; next_text?: string | null; next?: Option[] };
 type Reply = {
@@ -48,18 +51,33 @@ type Bot = {
   found: number[];
   alarm?: { advice: string; signals: string[] };
   more: string[];
-  /** Кто разобрал просьбу: модель (её имя) или код помощника без модели. Пусто — говорить нечего. */
-  by?: string;
+  /** Остатки: ответ — карточки счетов. */
+  money?: boolean;
+  /** Объяснение «почему»: разобрано на три части, показывается листом. */
+  why?: Why;
 };
 type Message = Mine | Bot;
+type Why = { about: string; got: string[]; derived: string[]; assumed: string[]; tail: string[] };
 
 const AGENT = "/agent/api/v1";
 const MODEL_KEY = "tz-model"; // выбор модели этого посетителя: живёт, пока открыта вкладка
 export const WHY = "Почему ты так решил?";
 export const ACCEPTED_NOTE = "принят банком. Это ещё не исполнение: дальше проверки банка и расчёт, статус обновится на «Исполнен».";
 const NOT_CONNECTED = "Помощник сейчас не подключён к этому банку. Все операции доступны в разделах приложения.";
-const HINTS = ["Сколько у меня денег?", "Найди последний платёж поставщику", "Повтори последний платёж поставщику", "Хватит ли денег на регулярные платежи?"];
+const HINTS = ["Сколько у меня денег?", "Хватит ли до конца месяца?", "Повтори последний платёж поставщику", "Сколько я потратил в этом месяце?"];
 const STEP_MARK: Record<string, string> = { ok: "✓", error: "✕", clarification: "?", refused: "✕", skipped: "–" };
+const WHY_HEADS = { got: "Что я получил из банка:", derived: "Что из этого вывел:", assumed: "Что предположил и чего не знаю:" } as const;
+// запрос к API банка → коротко, как его назовёт человек
+const PATHS: [RegExp, string][] = [
+  [/^POST .*\/documents\/\d+\/sign$/, "Подписание"],
+  [/^POST .*\/(otp|hold)$/, "Код и пауза"],
+  [/^PATCH .*\/documents\/\d+$/, "Заполнение документа"],
+  [/^POST .*\/documents$/, "Создание документа"],
+  [/^GET .*\/accounts\/.*\/balance$/, "Остаток по счёту"],
+  [/^GET .*\/counterparties/, "Контрагенты"],
+  [/^GET .*\/documents/, "Документы"],
+  [/^GET .*\/clients\/\d+$/, "Данные клиента"],
+];
 
 /** «claude-haiku-5-5» → «Claude Haiku 5.5»; правила и записи — не модель. */
 export function modelTitle(name: string | null | undefined): string {
@@ -91,7 +109,7 @@ function plain(text: string): Bot {
   return { who: "bot", text, kind: "note", steps: [], checks: [], notes: [], options: [], found: [], more: [] };
 }
 
-/** Номера документов из текста ответа, которые есть среди документов клиента: по ним — «Показать в документах». */
+/** Номера документов из текста ответа, которые есть среди документов клиента: по ним — строки документов. */
 function foundIn(text: string, docs: Doc[]): number[] {
   const ids = new Set<number>();
   for (const m of text.matchAll(/№\s*(\d{6,12})/g)) {
@@ -100,20 +118,46 @@ function foundIn(text: string, docs: Doc[]): number[] {
   return [...ids];
 }
 
-type Props = { hidden: boolean; onClose: () => void; say: { text: string; n: number } | null };
+/** Ответ «почему» по трём заголовкам; не похож — null, он остаётся обычным сообщением. */
+export function whyOf(text: string): Why | null {
+  const lines = text.split("\n");
+  if (!lines.some((l) => l === WHY_HEADS.got)) return null;
+  const out: Why = { about: lines[0], got: [], derived: [], assumed: [], tail: [] };
+  let part: "got" | "derived" | "assumed" | "tail" = "tail";
+  for (const line of lines.slice(1)) {
+    if (line === WHY_HEADS.got) part = "got";
+    else if (line === WHY_HEADS.derived) part = "derived";
+    else if (line === WHY_HEADS.assumed) part = "assumed";
+    else (out[part] as string[]).push(line.replace(/^—\s*/, ""));
+  }
+  return out;
+}
 
-export function Assistant({ hidden, onClose, say }: Props) {
+/** «запрос GET /api/v1/clients/2000000020/documents, ответ 200» → «Документы · 200» и полный путь отдельно. */
+export function requestLine(line: string): { short: string; full: string } | null {
+  const m = /^запрос (\w+) (\S+), ответ (.+)$/.exec(line);
+  if (!m) return null;
+  const call = `${m[1]} ${m[2].replace(/\?.*$/, "")}`;
+  const name = PATHS.find(([re]) => re.test(call))?.[1] ?? m[2];
+  return { short: `${name} · ${m[3]}`, full: `${m[1]} ${m[2]}` };
+}
+
+type Props = { hidden: boolean; onClose: () => void; say: { text: string; n: number } | null; back?: { label: string; go: () => void } };
+
+export function Assistant({ hidden, onClose, say, back }: Props) {
   const tz = useTz();
   const navigate = useNavigate();
   const [items, setItems] = useState<Message[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [live, setLive] = useState<Step[]>([]);
   const [mode, setMode] = useState<Mode | null>(null);
   const [model, setModel] = useState<string>(() => sessionStorage.getItem(MODEL_KEY) ?? "");
   const [picking, setPicking] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [fileNote, setFileNote] = useState("");
   const [signing, setSigning] = useState<Doc | null>(null);
+  const [why, setWhy] = useState<Why | null>(null);
   const sessionId = useRef<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -128,12 +172,12 @@ export function Assistant({ hidden, onClose, say }: Props) {
       .then((r) => (r.ok ? r.json() : null))
       .then((m: Mode | null) => setMode(m))
       .catch(() => setMode(null));
-    // строка о модели: при открытии окна и после каждого ответа (модель могли переключить в пульте)
+    // строка о модели: при открытии и после каждого ответа (модель могли переключить в пульте)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answers, model]);
   useEffect(() => {
     if (!hidden) end.current?.scrollIntoView({ block: "end" });
-  }, [items, busy, hidden]);
+  }, [items, busy, live, hidden]);
   const stopVoice = voice.stop;
   useEffect(() => {
     if (hidden) stopVoice();
@@ -152,6 +196,33 @@ export function Assistant({ hidden, onClose, say }: Props) {
     return NOT_CONNECTED;
   };
 
+  /** Реплика помощнику потоком: шаги видны по ходу работы, ответ — последним событием. */
+  const ask = async (body: object): Promise<Reply | string> => {
+    const res = await fetch(`${AGENT}/chat/stream`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json", Accept: "text/event-stream" },
+      credentials: "same-origin",
+      body: JSON.stringify(body),
+    });
+    if (!res.ok || !res.body) return failure(res);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    const parser = new SseParser();
+    let reply: Reply | null = null;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      for (const ev of parser.push(decoder.decode(value, { stream: true }))) {
+        if (ev.event === "step") {
+          const step = (JSON.parse(ev.data) as { step: Step }).step;
+          setLive((prev) => [...prev.filter((s) => s.id !== step.id), step]);
+        } else if (ev.event === "answer") reply = JSON.parse(ev.data) as Reply;
+        else if (ev.event === "error") return NOT_CONNECTED;
+      }
+    }
+    return reply ?? NOT_CONNECTED;
+  };
+
   const send = async (message: string, o: { optionId?: string; label?: string; attached?: File | null } = {}) => {
     const shown = (o.label ?? message).trim();
     const attached = o.attached ?? null;
@@ -162,6 +233,7 @@ export function Assistant({ hidden, onClose, say }: Props) {
     setFile(null);
     setFileNote("");
     setBusy(true);
+    setLive([]);
     try {
       let attachmentId: string | undefined;
       if (attached) {
@@ -177,30 +249,26 @@ export function Assistant({ hidden, onClose, say }: Props) {
         attachmentId = saved.attachment_id;
         sessionId.current = saved.session_id;
       }
-      const res = await fetch(`${AGENT}/chat`, {
-        method: "POST",
-        headers: { ...auth, "Content-Type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify({
-          message: o.optionId ? "" : message.trim(),
-          session_id: sessionId.current ?? undefined,
-          option_id: o.optionId,
-          attachment_id: attachmentId,
-          voice: dictated || undefined,
-          model: model || undefined,
-        }),
+      const r = await ask({
+        message: o.optionId ? "" : message.trim(),
+        session_id: sessionId.current ?? undefined,
+        option_id: o.optionId,
+        attachment_id: attachmentId,
+        voice: dictated || undefined,
+        model: model || undefined,
       });
-      if (!res.ok) {
-        push(plain(await failure(res)));
+      if (typeof r === "string") {
+        push(plain(r));
         return;
       }
-      const r = (await res.json()) as Reply;
       sessionId.current = r.session_id;
       const doc = r.pending_action ? { id: r.pending_action.document_id, number: r.pending_action.document_number } : undefined;
       const body = r.kind === "error" && r.error ? r.error.what : r.summary || r.refusal?.text || r.error?.what || "Ответа нет.";
       // «стоп» антимошенника: банк поставил документ на паузу. Уровень «обратить внимание» виден строкой проверки
       const stop = Boolean(r.fraud && r.fraud.level >= 2);
       const checks = (r.checks ?? []).filter((c) => c.text && !(stop && c.code === "fraud_risk"));
+      const explained = whyOf(body);
+      const ops = (r.steps ?? []).map((s) => s.operation ?? "");
       push({
         who: "bot",
         text: body,
@@ -214,18 +282,21 @@ export function Assistant({ hidden, onClose, say }: Props) {
         found: doc ? [] : foundIn(body, tz.docs),
         alarm: stop && r.fraud ? { advice: r.fraud.advice ?? "", signals: (r.fraud.signals ?? []).map((s) => s.text || s.title) } : undefined,
         more: r.kind === "error" ? [r.error?.why ?? "", r.error?.next_text ?? ""].filter(Boolean) : [],
-        by: modelTitle(r.model) ? `Просьбу разобрала модель ${modelTitle(r.model)}` : (r.steps ?? []).length > 0 ? "Просьбу разобрал код помощника, модель не вызывалась" : undefined,
+        money: r.kind === "answer" && ops.includes("tz_money"),
+        why: explained ?? undefined,
       });
-      // помощник мог создать, изменить или удалить документ: списки приложения — по свежим данным банка
+      if (explained) setWhy(explained);
+      // помощник мог создать, изменить или удалить документ: данные приложения — по свежим ответам банка, без «Загрузка…»
       if (doc || (r.steps ?? []).length > 0) void tz.refresh();
     } catch {
       push(plain(NOT_CONNECTED));
     } finally {
       setBusy(false);
+      setLive([]);
     }
   };
 
-  // фраза, с которой окно открыли из приложения («Проверка по ТЗ»): уходит один раз
+  // фраза, с которой вкладку открыли из приложения («Проверка по ТЗ», карточка документа, строка на главной)
   useEffect(() => {
     if (!say || say.n === said.current || busy) return;
     said.current = say.n;
@@ -277,23 +348,26 @@ export function Assistant({ hidden, onClose, say }: Props) {
   };
 
   const lastBot = items.reduce((at, m, i) => (m.who === "bot" ? i : at), -1);
-  const line = mode?.model_line ?? mode?.contour ?? "Готовит операции, подписываете вы";
   const voiceLine = voice.supported && voice.state !== "off" && voice.state !== "stopped" ? `${t(`voice.${voice.state}`)}${voice.on ? ` ${t("voice.note")}` : ""}` : "";
+  const chip = mode?.models?.find((m) => m.active)?.title ?? (mode?.rules_only ? "Правила" : "");
 
   return (
-    <div className="tz-chat" role="dialog" aria-modal="true" aria-label="Помощник" hidden={hidden}>
-      <header className="tz-top">
-        <button type="button" className="tz-top__btn" onClick={onClose} aria-label="Закрыть чат">
-          <Icon name="close" />
-        </button>
-        <div className="tz-top__title">
+    <section className="tz-chat" aria-label="Помощник" hidden={hidden}>
+      <header className="tz-top tz-chat__top">
+        <div className="tz-top__title tz-top__title--left">
+          {back ? (
+            <button type="button" className="tz-back" onClick={back.go}>
+              <Icon name="back" size={18} />
+              {back.label}
+            </button>
+          ) : null}
           <h1>Помощник</h1>
-          <p data-testid="tz-model-line">{line}</p>
         </div>
         <div className="tz-top__right">
-          {mode?.models ? (
-            <button type="button" className="tz-model" aria-expanded={picking} aria-label="Выбрать модель" onClick={() => setPicking((v) => !v)}>
-              {mode.models.find((m) => m.active)?.title ?? "Модель"}
+          {chip ? (
+            <button type="button" className="tz-model" aria-expanded={picking} aria-label={`Модель: ${chip}. Изменить`} onClick={() => setPicking((v) => !v)}>
+              <Icon name="spark" size={14} />
+              {chip}
             </button>
           ) : null}
           <button type="button" className="tz-top__btn" onClick={() => leave("/tz/actions")} aria-label="Журнал действий">
@@ -301,9 +375,12 @@ export function Assistant({ hidden, onClose, say }: Props) {
           </button>
         </div>
       </header>
-      {picking && mode?.models ? (
+      {picking ? (
         <div className="tz-models" role="group" aria-label="Модель для вашего разговора">
-          {mode.models.map((m) => (
+          <p className="tz-models__line" data-testid="tz-model-line">
+            {mode?.model_line ?? mode?.contour ?? ""}
+          </p>
+          {(mode?.models ?? []).map((m) => (
             <button key={m.id} type="button" aria-pressed={m.active} disabled={!m.ready} onClick={() => chooseModel(m.id)}>
               {m.title}
               {m.ready ? null : <small>не подключена</small>}
@@ -312,16 +389,22 @@ export function Assistant({ hidden, onClose, say }: Props) {
           <p>Выбор действует только на ваш разговор.</p>
         </div>
       ) : null}
-      <FaultStrip />
+      {hidden ? null : <FaultStrip />}
       <div className="tz-chat__list">
         {items.length === 0 ? (
           <div className="tz-chat__hello">
-            <p>Спросите про деньги и платежи или попросите подготовить платёж. Можно голосом или приложить счёт — фото или PDF. Отправку подтверждаете вы — кодом.</p>
-            {HINTS.map((h) => (
-              <button key={h} type="button" className="tz-chip" disabled={busy} onClick={() => void send(h)}>
-                {h}
-              </button>
-            ))}
+            <span className="tz-chat__spark" aria-hidden="true">
+              <Icon name="spark" size={28} />
+            </span>
+            <h2>Спросите или поручите</h2>
+            <p>Покажу деньги и платежи, посчитаю и подготовлю платёж. Можно голосом или фото счёта. Отправляете вы — кодом.</p>
+            <div className="tz-chat__hints">
+              {HINTS.map((h) => (
+                <button key={h} type="button" className="tz-chip" disabled={busy} onClick={() => void send(h)}>
+                  {h}
+                </button>
+              ))}
+            </div>
           </div>
         ) : null}
         {items.map((m, i) =>
@@ -331,89 +414,38 @@ export function Assistant({ hidden, onClose, say }: Props) {
               {m.file ? <p className="tz-msg__file">Файл: {m.file}</p> : null}
             </div>
           ) : (
-            <div key={i} className={`tz-msg tz-msg--bot${m.kind === "error" ? " tz-msg--bad" : ""}`}>
-              {m.steps.length > 0 ? (
-                <ol className="tz-did" aria-label="Что сделал помощник">
-                  {m.steps.map((s) => (
-                    <li key={s.id} data-status={s.status}>
-                      <i aria-hidden="true">{STEP_MARK[s.status] ?? "•"}</i>
-                      <span>
-                        {s.title}
-                        {s.brief ? <small>{s.brief}</small> : null}
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              ) : null}
-              <p className="tz-msg__text">{m.text}</p>
-              {m.more.map((x) => (
-                <p key={x} className="tz-msg__more">
-                  {x}
-                </p>
-              ))}
-              {m.alarm ? (
-                <div className="tz-alarm" role="alert">
-                  <strong>Похоже на обман</strong>
-                  {m.alarm.signals.map((s) => (
-                    <p key={s}>{s}</p>
-                  ))}
-                  {m.alarm.advice ? <p>{m.alarm.advice}</p> : null}
-                  <p>Банк приостановил документ: пока идёт пауза, код не выдаётся и подпись не принимается.</p>
-                </div>
-              ) : null}
-              {m.checks.length > 0 ? (
-                <ul className="tz-checks" aria-label="Проверки перед отправкой">
-                  {m.checks
-                    .filter((c) => c.result !== "passed")
-                    .map((c) => (
-                      <li key={c.code} data-result={c.result}>
-                        {c.text}
-                      </li>
-                    ))}
-                  <li data-result="passed">Проверок без замечаний: {m.checks.filter((c) => c.result === "passed").length}</li>
-                </ul>
-              ) : null}
-              {m.notes.map((x) => (
-                <p key={x} className="tz-msg__note">
-                  {x}
-                </p>
-              ))}
-              {m.doc ? (
-                <div className="tz-msg__acts">
-                  <button type="button" className={m.alarm ? "tz-second" : "tz-primary"} disabled={busy} onClick={() => void openSign(m.doc?.id ?? "")}>
-                    {m.alarm ? "Подписать после паузы" : "Подписать и отправить"}
-                  </button>
-                  <button type="button" className="tz-second" onClick={() => leave(`/tz/create/payment?doc=${m.doc?.id}`)}>
-                    Открыть в форме
-                  </button>
-                  <button type="button" className="tz-second" onClick={() => leave(`/tz/documents/${m.doc?.id}`)}>
-                    Показать в документах
-                  </button>
-                </div>
-              ) : null}
-              {m.found.length > 0 ? (
-                <button
-                  type="button"
-                  className="tz-second"
-                  onClick={() => leave(m.found.length === 1 ? `/tz/documents/${m.found[0]}` : `/tz/documents?ids=${m.found.join(",")}`)}
-                >
-                  {m.found.length === 1 ? `Показать документ № ${m.found[0]}` : `Показать в документах: ${m.found.length}`}
-                </button>
-              ) : null}
-              {m.options.map((o) => (
-                <button key={o.id} type="button" className="tz-chip" disabled={busy} onClick={() => void send("", { optionId: o.id, label: o.label })}>
-                  {o.label}
-                </button>
-              ))}
-              {i === lastBot && m.kind !== "note" && (m.steps.length > 0 || m.kind !== "answer") && !m.text.startsWith("Объясняю") ? (
-                <button type="button" className="tz-why" disabled={busy} onClick={() => void send(WHY)}>
-                  {WHY}
-                </button>
-              ) : null}
-            </div>
+            <BotMessage
+              key={i}
+              m={m}
+              last={i === lastBot}
+              busy={busy}
+              onOption={(o) => void send("", { optionId: o.id, label: o.label })}
+              onWhy={() => (m.why ? setWhy(m.why) : void send(WHY))}
+              onSign={(id) => void openSign(id)}
+              leave={leave}
+            />
           ),
         )}
-        {busy ? <div className="tz-msg tz-msg--bot tz-msg--wait">Думаю…</div> : null}
+        {busy ? (
+          <div className="tz-msg tz-msg--bot tz-msg--wait" role="status" aria-live="polite">
+            {live.length === 0 ? (
+              <p className="tz-live">
+                <i className="tz-live__dot" aria-hidden="true" />
+                Смотрю данные банка…
+              </p>
+            ) : (
+              <ol className="tz-live tz-live--steps">
+                {live.map((s, n) => (
+                  <li key={s.id} data-status={s.status}>
+                    <i aria-hidden="true">{n === live.length - 1 && s.status !== "ok" ? "" : STEP_MARK[s.status] ?? "•"}</i>
+                    {s.title}
+                    {s.brief ? <small> → {s.brief}</small> : null}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        ) : null}
         <div ref={end} />
       </div>
       {file ? (
@@ -471,7 +503,7 @@ export function Assistant({ hidden, onClose, say }: Props) {
               e.currentTarget.form?.requestSubmit();
             }
           }}
-          placeholder="Напишите помощнику"
+          placeholder="Спросите или поручите…"
           aria-label="Сообщение помощнику"
           maxLength={1000}
         />
@@ -503,6 +535,242 @@ export function Assistant({ hidden, onClose, say }: Props) {
           }}
         />
       ) : null}
+      {why ? <WhySheet why={why} onClose={() => setWhy(null)} /> : null}
+    </section>
+  );
+}
+
+type BotProps = {
+  m: Bot;
+  last: boolean;
+  busy: boolean;
+  onOption: (o: Option) => void;
+  onWhy: () => void;
+  onSign: (id: string) => void;
+  leave: (to: string) => void;
+};
+
+/** Ответ помощника: короткая фраза, родной элемент приложения, «что я сделал» свёрнуто. */
+function BotMessage({ m, last, busy, onOption, onWhy, onSign, leave }: BotProps) {
+  const tz = useTz();
+  const lines = m.text.split("\n").filter(Boolean);
+  const draft = m.doc ? tz.docs.find((d) => String(d.id) === m.doc?.id) : undefined;
+  // фраза — первая строка; остальное либо показано карточкой, либо уходит в «подробнее»
+  const native = Boolean(m.money || (m.doc && draft) || m.why);
+  const head = m.why ? "Объяснение открыто отдельным листом." : m.money ? (lines.find((l) => l.startsWith("Всего")) ?? lines[0]) : native ? lines[0] : null;
+  // у черновика карточка уже показывает сумму, получателя, назначение и счёт; важные пояснения остаются строками
+  const rest = m.doc && draft ? lines.slice(1).filter((l) => !/^(Платёж №|Назначение:|Счёт списания —)/.test(l)) : native ? [] : lines;
+  const warn = m.checks.filter((c) => c.result !== "passed");
+  const passed = m.checks.filter((c) => c.result === "passed");
+  const found = m.found.map((id) => tz.docs.find((d) => d.id === id)).filter((d): d is Doc => Boolean(d));
+  return (
+    <div className={`tz-msg tz-msg--bot${m.kind === "error" ? " tz-msg--bad" : ""}`}>
+      {head ? <p className="tz-msg__text">{head}</p> : null}
+      {rest.length && !(m.doc && draft) ? <p className="tz-msg__text">{rest.join("\n")}</p> : null}
+      {m.more.map((x) => (
+        <p key={x} className="tz-msg__more">
+          {x}
+        </p>
+      ))}
+      {m.money ? <MoneyCards /> : null}
+      {m.alarm ? (
+        <div className="tz-alarm" role="alert">
+          <strong>Похоже на обман</strong>
+          {m.alarm.signals.map((s) => (
+            <p key={s}>{s}</p>
+          ))}
+          {m.alarm.advice ? <p>{m.alarm.advice}</p> : null}
+          <p>Банк приостановил документ: пока идёт пауза, код не выдаётся и подпись не принимается.</p>
+        </div>
+      ) : null}
+      {m.doc && draft ? <DraftCard doc={draft} /> : null}
+      {m.doc && draft && rest.length ? <p className="tz-msg__more">{rest.join("\n")}</p> : null}
+      {m.doc && !draft ? <p className="tz-msg__text">{lines.slice(1).join("\n")}</p> : null}
+      {warn.map((c) => (
+        <p key={c.code} className="tz-warn" data-result={c.result}>
+          {c.text}
+        </p>
+      ))}
+      {passed.length > 0 ? (
+        <details className="tz-fold">
+          <summary>Проверено: {passed.length}</summary>
+          <ul>
+            {passed.map((c) => (
+              <li key={c.code}>{c.text}</li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      {m.doc ? (
+        <div className="tz-msg__acts">
+          <button type="button" className={m.alarm ? "tz-second" : "tz-primary"} disabled={busy} onClick={() => onSign(m.doc?.id ?? "")}>
+            {m.alarm ? "Подписать после паузы" : "Подписать и отправить"}
+          </button>
+          <button type="button" className="tz-second" onClick={() => leave(`/tz/create/payment?doc=${m.doc?.id}`)}>
+            Изменить
+          </button>
+          <button type="button" className="tz-link tz-center" onClick={() => leave(`/tz/documents/${m.doc?.id}`)}>
+            Показать в документах
+          </button>
+        </div>
+      ) : null}
+      {found.length > 0 ? (
+        <div className="tz-found-docs">
+          {found.slice(0, 3).map((d) => (
+            <DocRow key={d.id} doc={d} onOpen={() => leave(`/tz/documents/${d.id}`)} />
+          ))}
+          {found.length > 1 ? (
+            <button type="button" className="tz-link tz-left" onClick={() => leave(`/tz/documents?ids=${found.map((d) => d.id).join(",")}`)}>
+              Показать в документах: {found.length}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {m.options.length > 0 ? (
+        <div className="tz-msg__options">
+          {m.options.map((o) => (
+            <button key={o.id} type="button" className="tz-chip" disabled={busy} onClick={() => onOption(o)}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {m.notes.length > 0 ? (
+        <details className="tz-fold tz-fold--notes">
+          <summary>Допущения: {m.notes.length}</summary>
+          <ul>
+            {m.notes.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      {m.steps.length > 0 ? (
+        <details className="tz-fold tz-did" aria-label="Что сделал помощник">
+          <summary>
+            Что я сделал · {m.steps.length} {m.steps.length === 1 ? "шаг" : m.steps.length < 5 ? "шага" : "шагов"}
+          </summary>
+          <ol>
+            {m.steps.map((s) => (
+              <li key={s.id} data-status={s.status}>
+                <i aria-hidden="true">{STEP_MARK[s.status] ?? "•"}</i>
+                <span>
+                  {s.title}
+                  {s.brief ? <small>{s.brief}</small> : null}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </details>
+      ) : null}
+      {last && m.kind !== "note" && !m.why && (m.steps.length > 0 || m.kind !== "answer") ? (
+        <button type="button" className="tz-why" disabled={busy} onClick={onWhy}>
+          {WHY}
+        </button>
+      ) : null}
+      {m.why ? (
+        <button type="button" className="tz-why" onClick={onWhy}>
+          Открыть объяснение
+        </button>
+      ) : null}
     </div>
+  );
+}
+
+/** Остатки — те же карточки счетов, что на главной: номер, вид счёта, сумма крупно. */
+function MoneyCards() {
+  const tz = useTz();
+  const shown = tz.accounts.filter((a) => a.listed);
+  return (
+    <div className="tz-mini-accs">
+      {shown.map((a) => {
+        const b = tz.balances[a.number];
+        return (
+          <button key={a.number} type="button" className="tz-mini-acc" onClick={() => undefined} tabIndex={-1}>
+            <small>{accountTitle(a)}</small>
+            <strong>{b && "amount" in b ? `${money(b.amount)} BYN` : b && "failed" in b ? "Остаток недоступен" : "—"}</strong>
+            <span>{iban(a.number).slice(-9)}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Черновик — как последний шаг формы: получатель, счёт, сумма крупно, назначение, счёт списания. */
+function DraftCard({ doc }: { doc: Doc }) {
+  return (
+    <div className="tz-draft">
+      <p className="tz-draft__kind">
+        {DOC_TITLE} № {doc.id}
+      </p>
+      <p className="tz-draft__sum">
+        {money(attr(doc, A.amount))} <small>BYN</small>
+      </p>
+      <dl>
+        <dt>Получатель</dt>
+        <dd>{attr(doc, A.payee)}</dd>
+        <dt>Счёт получателя</dt>
+        <dd>{iban(attr(doc, A.payeeAccount))}</dd>
+        <dt>Назначение</dt>
+        <dd>{attr(doc, A.purpose)}</dd>
+        <dt>Со счёта</dt>
+        <dd>{iban(attr(doc, A.account))}</dd>
+      </dl>
+    </div>
+  );
+}
+
+/** Строка документа — как в «Документах»: статус, сумма, получатель; нажатие — карточка. */
+function DocRow({ doc, onOpen }: { doc: Doc; onOpen: () => void }) {
+  return (
+    <button type="button" className="tz-docrow" onClick={onOpen}>
+      <span>
+        <StatusLine doc={doc} />
+        <strong>{attr(doc, A.payee)}</strong>
+        <small>
+          № {doc.id} · {attr(doc, A.date)}
+        </small>
+      </span>
+      <b>{money(attr(doc, A.amount))} BYN</b>
+    </button>
+  );
+}
+
+/** «Почему ты так решил?» — лист из трёх частей; запросы к банку короткими строками, полный путь — по нажатию. */
+function WhySheet({ why, onClose }: { why: Why; onClose: () => void }) {
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <Sheet title="Почему я так решил" onClose={onClose}>
+      <p className="tz-why__about">{why.about}</p>
+      <h3 className="tz-why__head">Что получил из банка</h3>
+      <ul className="tz-why__list">
+        {why.got.map((line) => {
+          const call = requestLine(line);
+          return call ? (
+            <li key={line}>
+              <button type="button" className="tz-why__call" aria-expanded={open === line} onClick={() => setOpen(open === line ? null : line)}>
+                {call.short}
+              </button>
+              {open === line ? <code>{call.full}</code> : null}
+            </li>
+          ) : (
+            <li key={line}>{line}</li>
+          );
+        })}
+      </ul>
+      <h3 className="tz-why__head">Что вывел</h3>
+      <ul className="tz-why__list">
+        {why.derived.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+      <h3 className="tz-why__head">Что предположил и чего нет в данных</h3>
+      <ul className="tz-why__list">
+        {[...why.assumed, ...why.tail].map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+    </Sheet>
   );
 }

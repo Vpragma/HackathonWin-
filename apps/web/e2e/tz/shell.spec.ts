@@ -275,11 +275,11 @@ test("продукты и инфо: заглушка честная, профи�
   await page.getByRole("button", { name: "Назад" }).click();
   // чат: окно открывается; помощника в этой сборке может не быть — тогда об этом сказано, а не тишина
   await page.getByRole("button", { name: "Написать в чат" }).click();
-  await expect(page.getByRole("dialog", { name: "Помощник" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Помощник" })).toBeVisible();
   await page.getByLabel("Сообщение помощнику").fill("Сколько у меня денег?");
   await page.getByRole("button", { name: "Отправить" }).click();
   await expect(page.locator(".tz-msg--bot").last()).not.toHaveText("Думаю…");
-  await page.getByRole("button", { name: "Закрыть чат" }).click();
+  await page.getByRole("link", { name: "Инфо" }).click();
   // выход возвращает к выбору клиента
   await page.getByRole("button", { name: /Выйти/ }).click();
   await expect(page.locator(".tz-login__row")).toHaveCount(10);

@@ -493,6 +493,10 @@ export function DocumentCard() {
             <span>Редактировать</span>
           </button>
         ) : null}
+        <button type="button" onClick={() => tz.openChat(`Что с платежом № ${doc.id}?`)}>
+          <Icon name="spark" />
+          <span>Спросить помощника</span>
+        </button>
         <button type="button" onClick={() => navigate(`/tz/create/payment?from=${doc.id}`)}>
           <Icon name="repeat" />
           <span>Создать такой же</span>

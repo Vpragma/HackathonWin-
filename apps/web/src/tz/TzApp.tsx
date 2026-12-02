@@ -36,11 +36,12 @@ type Tz = {
   /** Перечитать данные, не меняя экран: без «Загрузка…»; банк не ответил — остаётся то, что было. */
   refresh: () => Promise<void>;
   logout: () => void;
-  enter: (clientId: number) => Promise<void>;
+  enter: (clientId: number, keep?: boolean) => Promise<void>;
   stub: (what?: string) => void;
   toast: (text: string) => void;
-  /** Открыть окно помощника; с фразой — она сразу уходит помощнику. */
-  openChat: (say?: string) => void;
+  /** Открыть вкладку помощника; с фразой — она сразу уходит помощнику. `back` — куда вернуть кнопкой «Назад» (и каким
+   * клиентом): так «Проверка по ТЗ» не теряет ни страницу, ни прежнего клиента. */
+  openChat: (say?: string, back?: { path: string; clientId: number }) => void;
   prefs: Prefs;
   savePrefs: (prefs: Prefs) => void;
   /** Учебные сбои, включённые на экране «Сбои банка». */
@@ -135,6 +136,7 @@ function Login({ onEnter }: { onEnter: (clientId: number) => Promise<void> }) {
 const TABS: [string, string, string][] = [
   ["/tz", "home", "Главная"],
   ["/tz/documents", "docs", "Документы"],
+  ["/tz/assistant", "spark", "Помощник"],
   ["/tz/create", "plus", "Создать"],
   ["/tz/products", "grid", "Продукты"],
   ["/tz/info", "info", "Инфо"],
@@ -144,7 +146,7 @@ function BottomNav() {
   return (
     <nav className="tz-nav" aria-label="Разделы">
       {TABS.map(([to, icon, title]) => (
-        <NavLink key={to} to={to} end={to === "/tz"} className={({ isActive }) => (isActive ? "is-on" : "")}>
+        <NavLink key={to} to={to} end={to === "/tz"} className={({ isActive }) => `${isActive ? "is-on" : ""}${icon === "spark" ? " tz-nav__ai" : ""}`}>
           <Icon name={icon} size={24} />
           <span>{title}</span>
         </NavLink>
@@ -154,19 +156,13 @@ function BottomNav() {
 }
 
 /** Экраны с нижним меню: пять разделов. Остальные экраны — второго уровня, меню на них нет (как в образце). */
-function Shell({ children, chat = false }: { children: ReactNode; chat?: boolean }) {
-  const tz = useTz();
+function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="tz-screen">
       <div className="tz-scroll">
         <FaultStrip />
         {children}
       </div>
-      {chat ? (
-        <button type="button" className="tz-fab" onClick={() => tz.openChat()} aria-label="Чат с помощником">
-          <Icon name="chat" size={24} />
-        </button>
-      ) : null}
       <BottomNav />
     </div>
   );
@@ -204,8 +200,7 @@ export default function TzApp() {
   const [error, setError] = useState("");
   const [stubText, setStubText] = useState<string | null>(null);
   const [toastText, setToastText] = useState("");
-  const [chat, setChat] = useState(false);
-  const [chatUsed, setChatUsed] = useState(false); // окно открывали: разговор живёт, пока человек ходит по приложению
+  const [returnTo, setReturnTo] = useState<{ path: string; clientId: number } | null>(null);
   const [say, setSay] = useState<{ text: string; n: number } | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(NO_PREFS);
   const [faults, setFaults] = useState<Faults>({});
@@ -226,7 +221,6 @@ export default function TzApp() {
     setDocs([]);
     setBalances({});
     setFaults({});
-    setChat(false);
     setSay(null);
     navigate("/tz", { replace: true });
   }, [navigate]);
@@ -285,17 +279,17 @@ export default function TzApp() {
   }, [session, load]);
 
   const enter = useCallback(
-    async (clientId: number) => {
+    async (clientId: number, keep = false) => {
       const next = await bank.login(clientId);
       saveSession(next);
       setClient(null);
       setDocs([]);
       setBalances({});
       setFaults({});
-      setChat(false);
       setSay(null); // фраза прошлого клиента новому не уходит
       setSession(next);
-      navigate("/tz", { replace: true });
+      // «Проверка по ТЗ» переживает смену клиента: жюри проходит её по строкам
+      navigate(keep && window.location.pathname.startsWith("/tz/") ? window.location.pathname : "/tz", { replace: true });
     },
     [navigate],
   );
@@ -326,9 +320,9 @@ export default function TzApp() {
       enter,
       stub: (what) => setStubText(what ?? ""),
       toast,
-      openChat: (text) => {
-        setChatUsed(true);
-        setChat(true);
+      openChat: (text, back) => {
+        setReturnTo(back ?? null);
+        navigate("/tz/assistant");
         if (text) setSay((prev) => ({ text, n: (prev?.n ?? 0) + 1 }));
       },
       faults,
@@ -348,7 +342,7 @@ export default function TzApp() {
         }
       },
     };
-  }, [session, client, docs, balances, directory, state, error, load, logout, enter, toast, prefs, faults]);
+  }, [session, client, docs, balances, directory, state, error, load, logout, enter, toast, prefs, faults, navigate]);
 
   if (!session || !value) {
     return (
@@ -364,7 +358,8 @@ export default function TzApp() {
       <div className="tz-app" data-path={location.pathname}>
         <div className="tz-frame">
           <Routes>
-            <Route index element={<Shell chat><Home /></Shell>} />
+            <Route index element={<Shell><Home /></Shell>} />
+            <Route path="assistant" element={<Shell>{null}</Shell>} />
             <Route path="requisites/:account" element={<Guard><Requisites /></Guard>} />
             <Route path="statement/:account" element={<Guard><Statement /></Guard>} />
             <Route path="accounts" element={<Guard><AccountSettings /></Guard>} />
@@ -383,7 +378,19 @@ export default function TzApp() {
             <Route path="about" element={<About />} />
             <Route path="*" element={<Navigate to="/tz" replace />} />
           </Routes>
-          {chatUsed ? <Assistant key={session.accessToken} hidden={!chat} say={say} onClose={() => setChat(false)} /> : null}
+          {/* разговор живёт, пока человек ходит по вкладкам: вкладка «Помощник» только показывает его */}
+          <Assistant
+            key={session.accessToken}
+            hidden={location.pathname !== "/tz/assistant"}
+            say={say}
+            onClose={() => undefined}
+            back={returnTo ? { label: returnTo.path === "/tz/check" ? "К проверке по ТЗ" : "Назад", go: () => {
+              const to = returnTo;
+              setReturnTo(null);
+              if (to.clientId !== session.clientId) void enter(to.clientId, true).then(() => navigate(to.path));
+              else navigate(to.path);
+            } } : undefined}
+          />
           {stubText !== null ? (
             <Dialog
               title="В прототипе не подключено"

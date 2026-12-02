@@ -124,6 +124,33 @@ function OrgSwitch({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** Вход к помощнику с главной: строка вопроса и подсказки из состояния клиента. */
+function AskLine({ toSign }: { toSign: number }) {
+  const tz = useTz();
+  const navigate = useNavigate();
+  const hints = [
+    ...(toSign > 0 ? [[`Подписать: ${toSign}`, ""] as const] : []),
+    ["Хватит ли до конца месяца?", "Хватит ли денег до конца месяца?"] as const,
+    ["Сколько потратил в месяце?", "Сколько я потратил в этом месяце?"] as const,
+  ].slice(0, 3);
+  return (
+    <section className="tz-ask" aria-label="Помощник">
+      <button type="button" className="tz-ask__line" onClick={() => tz.openChat()}>
+        <Icon name="spark" size={20} />
+        <span>Спросите или поручите…</span>
+        <Icon name="mic" size={20} />
+      </button>
+      <div className="tz-ask__hints">
+        {hints.map(([label, say]) => (
+          <button key={label} type="button" onClick={() => (say ? tz.openChat(say) : navigate("/tz/documents?tab=sign"))}>
+            {label}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 const TILES: [string, string][] = [
   ["Узнать кредитные возможности", "coins"],
   ["Пакеты услуг", "briefcase"],
@@ -274,6 +301,8 @@ export function Home() {
               </div>
             </>
           )}
+
+          <AskLine toSign={toSign} />
 
           <div className="tz-tiles">
             <button type="button" className="tz-tile" onClick={() => navigate("/tz/documents?tab=sign")}>

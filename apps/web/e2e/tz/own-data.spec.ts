@@ -28,7 +28,7 @@ async function login(page: Page) {
 async function say(page: Page, text: string) {
   await page.getByLabel("Сообщение помощнику").fill(text);
   await page.getByRole("button", { name: "Отправить" }).click();
-  await expect(page.getByText("Думаю…")).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.locator(".tz-msg--wait")).toHaveCount(0, { timeout: 30_000 });
 }
 
 const lastBot = (page: Page) => page.locator(".tz-msg--bot").last();
@@ -111,7 +111,7 @@ test("свой набор: документы во всех статусах —
 
 test("свой набор: прогноз по ежемесячным платежам и «где мой платёж?»", async ({ page }) => {
   await login(page);
-  await page.getByRole("button", { name: "Чат с помощником" }).click();
+  await page.getByRole("link", { name: "Помощник" }).click();
   await say(page, "Хватит ли денег до конца месяца?");
   await expect(lastBot(page)).toContainText("ежемесячные платежи до конца декабря — 1 995,00 BYN");
   await expect(lastBot(page)).toContainText("05.12 — ООО Лямбда — 1 450,00 BYN");

@@ -301,6 +301,13 @@ export function PaymentForm() {
               <em>Подробнее</em>
             </span>
           </button>
+          <button type="button" className="tz-plaque tz-plaque--ai" onClick={() => tz.openChat()}>
+            <Icon name="spark" size={18} />
+            <span>
+              Заполнить с помощником
+              <em>Голосом или фото счёта</em>
+            </span>
+          </button>
           <h2 className="tz-h">Получатель</h2>
           <Segmented
             label="Откуда получатель"

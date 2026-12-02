@@ -407,6 +407,10 @@ export type AttachmentId = string | null;
 export type Channel1 = "web" | "telegram" | "voice" | "mcp";
 export type Message = string;
 /**
+ * Модель, которую выбрал этот посетитель (чип помощника банка из ТЗ). Нет — общая, как в пульте
+ */
+export type Model1 = ("claude" | "gigachat" | "rules") | null;
+/**
  * Выбранный вариант уточнения или действия
  */
 export type OptionId = string | null;
@@ -468,7 +472,7 @@ export type ToolCalls = {
   [k: string]: unknown;
 }[];
 export type Messages = LlmMessageView[];
-export type Model1 = string;
+export type Model2 = string;
 /**
  * understand | step | summary
  */
@@ -922,6 +926,7 @@ export interface ChatRequest {
   attachment_id?: AttachmentId;
   channel?: Channel1;
   message?: Message;
+  model?: Model1;
   option_id?: OptionId;
   session_id?: SessionId1;
   voice?: Voice;
@@ -981,7 +986,7 @@ export interface LlmExchange {
   event_id: EventId1;
   labels_used?: LabelsUsed;
   messages?: Messages;
-  model: Model1;
+  model: Model2;
   purpose?: Purpose;
   response_text?: ResponseText;
   response_tool_calls?: ResponseToolCalls;

@@ -28,7 +28,7 @@ async function openCheck(page: Page) {
 }
 
 const lastBot = (page: Page) => page.locator(".tz-msg--bot").last();
-const answered = (page: Page) => expect(page.getByText("Думаю…")).toHaveCount(0, { timeout: 30_000 });
+const answered = (page: Page) => expect(page.locator(".tz-msg--wait")).toHaveCount(0, { timeout: 30_000 });
 
 async function noOverflow(page: Page, where: string) {
   const wide = await page.evaluate(() => {
@@ -60,24 +60,26 @@ test("проверка по ТЗ: 23 строки, фраза уходит по�
   await shot(page, "22-check.png");
 
   await page.getByRole("button", { name: "«Сколько у меня денег?»" }).first().click();
-  await expect(page.getByRole("dialog", { name: "Помощник" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Помощник" })).toBeVisible();
   await answered(page);
   await expect(lastBot(page)).toContainText("44 780,00");
-  await page.getByRole("button", { name: "Закрыть чат" }).click();
+  await page.getByRole("button", { name: "К проверке по ТЗ" }).click();
 
   // сбой 500 на поиске операций — кнопкой из строки рубрики
   await page.getByRole("button", { name: /Включить сбой и спросить: «Найди последний платёж Альфе»/ }).click();
   await answered(page);
   await expect(lastBot(page)).toContainText("Банк сейчас не отвечает");
-  const strip = page.getByRole("dialog", { name: "Помощник" }).locator(".tz-faultstrip");
+  const strip = page.getByRole("region", { name: "Помощник" }).locator(".tz-faultstrip");
   await expect(strip).toContainText("документы (поиск операций) — 500");
   await noOverflow(page, "чат со сбоем");
   await shot(page, "23-check-fault.png");
   // «Почему ты так решил?» после сбоя: что не смог и почему
-  await page.getByRole("dialog", { name: "Помощник" }).getByRole("button", { name: "Почему ты так решил?", exact: true }).click();
+  await page.getByRole("region", { name: "Помощник" }).getByRole("button", { name: "Почему ты так решил?", exact: true }).click();
   await answered(page);
-  await expect(lastBot(page)).toContainText("Объясняю");
-  await page.getByRole("button", { name: "Закрыть чат" }).click();
+  const sheet = page.getByRole("dialog", { name: "Почему я так решил" });
+  await expect(sheet).toContainText("Что получил из банка");
+  await sheet.getByRole("button", { name: "Закрыть" }).click();
+  await page.getByRole("button", { name: "К проверке по ТЗ" }).click();
 
   // полоса ведёт к переключателям; там сбой виден и выключается одной кнопкой
   await page.locator(".tz-page .tz-faultstrip").click();
@@ -109,11 +111,11 @@ test("сбои на экране: «пусто» и «500» видны в сам
   await page.getByRole("link", { name: "Инфо" }).click();
   await page.getByRole("button", { name: "Проверка по ТЗ" }).first().click();
   await page.getByRole("button", { name: "«Повтори платёж Дзете»" }).click();
-  await expect(page.getByRole("dialog", { name: "Помощник" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Помощник" })).toBeVisible();
   await answered(page);
   await expect(lastBot(page)).toContainText("не хватает 902,40");
-  await expect(page.getByRole("dialog", { name: "Помощник" }).locator(".tz-faultstrip")).toHaveCount(0);
-  await page.getByRole("button", { name: "Закрыть чат" }).click();
+  await expect(page.getByRole("region", { name: "Помощник" }).locator(".tz-faultstrip")).toHaveCount(0);
+  await page.getByRole("button", { name: "К проверке по ТЗ" }).click();
   await expect(page.locator(".tz-faultstrip")).toHaveCount(0);
 });
 
@@ -151,7 +153,7 @@ test("мёртвых кнопок нет: каждый переключател�
   const phrases = page.locator(".tz-checkrow .tz-chip");
   await expect(phrases).toHaveCount(20);
   await phrases.nth(1).click();
-  await expect(page.getByRole("dialog", { name: "Помощник" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Помощник" })).toBeVisible();
   await expect(page.locator(".tz-msg--me").last()).toHaveText("переведи денег");
 });
 
