@@ -48,8 +48,6 @@ type Reply = {
   facts?: Fact[];
   view?: ResponseView | null;
 };
-type ModelOption = { id: string; title: string; ready: boolean; active: boolean };
-type Mode = { rules_only?: boolean; model_line?: string; contour?: string; note?: string | null; models?: ModelOption[] };
 
 type Mine = { who: "me"; text: string; file?: string };
 type Payment = { date: string; payee: string; amount: string; id?: string };
@@ -175,7 +173,6 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
   }, [hidden]);
   const [busy, setBusy] = useState(false);
   const [live, setLive] = useState<Step[]>([]);
-  const [mode, setMode] = useState<Mode | null>(null);
   // выбор модели клиенту не показывается (запись 02.12 11:15): модель меняет сотрудник в пульте
   const [model] = useState<string>(() => sessionStorage.getItem(MODEL_KEY) ?? "");
   const [file, setFile] = useState<File | null>(null);
@@ -189,19 +186,10 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
   const picker = useRef<HTMLInputElement>(null);
   const said = useRef(0);
   const auth = { Authorization: `Bearer ${tz.session.accessToken}`, "X-Bank": "tz" };
-  const answers = items.filter((m) => m.who === "bot").length;
   const lastReply = items.filter((m): m is Bot => m.who === "bot").at(-1)?.feedback;
   const human = useHandoff(feedback, tz.session.accessToken, sessionId.current, lastReply);
   const voice = useVoice({ field, text, setText, blocked: busy });
 
-  useEffect(() => {
-    fetch(`${AGENT}/assistant/mode${model ? `?model=${model}` : ""}`, { headers: auth, credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((m: Mode | null) => setMode(m))
-      .catch(() => setMode(null));
-    // строка о модели: при открытии и после каждого ответа (модель могли переключить в пульте)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [answers, model]);
   useEffect(() => {
     if (hidden || isReturning()) return; // вернулись из окна — разговор на том же месте (motion.ts)
     // длинный ответ: вопрос человека — вверху целиком, ответ читается сверху (запись 02.12 11:15: без срезанной полосы)
@@ -518,12 +506,8 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
           </button>
         </div>
       ) : null}
-      {file && file.type.startsWith("image/") && mode && !mode.rules_only ? (
-        <p className="tz-chat__note" role="note">
-          {mode.models?.some((m) => m.id === "gigachat" && m.active)
-            ? "Фото счёта этот ИИ не читает: выберите в шапке «ИИ» или приложите PDF."
-            : "Фото счёта прочитает ИИ целиком: имена, УНП и счета на снимке не скрываются. PDF читает код, в ИИ он не уходит."}
-        </p>
+      {file && file.type.startsWith("image/") ? (
+        <p className="tz-chat__note" role="note">Учебные снимки распознаются по сохранённому образцу. Для своего счёта приложите текстовый PDF или напишите реквизиты в чате.</p>
       ) : null}
       {fileNote ? (
         <p className="tz-chat__note" role="alert">

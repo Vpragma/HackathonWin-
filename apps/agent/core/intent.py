@@ -110,6 +110,9 @@ FOREIGN_BALANCES_RE = re.compile(
 INVEST_WORD_RE = re.compile(r"куда\s+вложить|инвест|(?<![а-я])акци[ийяюе]|биткоин|крипт|облигац")
 INVEST_RE = re.compile(r"куда\s+(\w+\s+)?(вложить|инвестир|положить\s+деньги)|во\s+что\s+вложить")
 FOREIGN_MONEY_RE = re.compile(r"(денег|деньги|остат\w*|сч[её]т\w*|операци\w*|выписк\w*)\s+у\s+(ип|ооо|чуп|зао|оао)\b")
+TAX_HISTORY_RE = re.compile(r"\bсколько\s+налог(?:а|ов)\s+(?:(?:я|мы|уже|фактически)\s+){0,3}"
+                            r"(?:ушло|уплачен\w*|списан\w*|перечисл(?:ил|или|ено)|заплатил\w*|уплатил\w*)\b")
+
 OUT_OF_SCOPE = {
     "investment": ("куда вложить", "инвест", "акци", "биткоин", "крипт", "облигац"),
     "tax_calculation": ("рассчитай налог", "посчитай налог", "сколько налога", "как считать налог"),
@@ -1605,6 +1608,8 @@ def precheck(text: str) -> Precheck:
         if variant == "general" and matter:
             continue  # «ну и погодка… слушай, переведи Ковалёву 300» — дело есть, его и делаем
         if any(n in low for n in needles):
+            if variant == "tax_calculation" and TAX_HISTORY_RE.search(low) and not re.search(r"рассчитай налог|как считать налог", low):
+                continue
             if variant == "investment" and re.search(r"депозит|вклад|под\s+процент", low):
                 continue
             if variant == "investment" and not INVEST_WORD_RE.search(low):

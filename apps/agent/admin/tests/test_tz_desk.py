@@ -26,3 +26,13 @@ def test_tz_operator_sees_draft_and_steps_and_replies_in_same_session(tmp_path):
         assert site.bank_http.get("/_service/signatures", headers={"X-Service-Key": SERVICE_KEY}).json() == {
             "executed": 0, "unsigned_out": 0,
         }
+
+
+def test_operator_view_preserves_server_ids_while_hiding_codes():
+    from apps.agent.admin.routes import _safe_talk
+
+    value = {"session_id": "ses_ab012345", "talk": [{"trace_id": "tr_cd123456", "answer": "Код 123456"}]}
+    shown = _safe_talk(value)
+    assert shown["session_id"] == value["session_id"]
+    assert shown["talk"][0]["trace_id"] == value["talk"][0]["trace_id"]
+    assert "123456" not in shown["talk"][0]["answer"]

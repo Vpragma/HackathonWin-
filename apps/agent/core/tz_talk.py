@@ -187,13 +187,31 @@ def _month(word: str) -> int:
     return next(i for i, stem in enumerate(MONTHS, start=1) if re.match(stem, word))
 
 
+# «с декабрьскими» в пояснении не задаёт начало периода. Диапазон с двумя полными датами
+# можно написать без предлога, например в подписи из выписки.
+DATE_RANGE_RE = re.compile(r"(?<![\d.])(\d{1,2}[./]\d{1,2}[./]\d{4})\s*(?:по|до|[-–—])\s*(\d{1,2}[./]\d{1,2}[./]\d{4})(?!\d)")
+SINGLE_DAY_RE = re.compile(A + r"за\s+(\d{1,2}\s+" + MONTH + r"(?:\s+\d{4})?)")
+
+
+def _range(low: str) -> re.Match[str] | None:
+    explicit = DATE_RANGE_RE.search(low)
+    if explicit:
+        return explicit
+    for match in SINCE_RE.finditer(low):
+        if not re.search(r"ск[а-я]*$", match.group(1)):
+            return match
+    return None
+
+
 def since(low: str, today: date) -> tuple[date, date] | None:
     """«с августа», «с 01 09 до сегодня», «с 1 сентября по 15 октября»: начало и конец. None — так не сказано.
     «с 15 по 20 ноября» — месяц назван один раз, в конце: он и у начала (К4 отчёта 02.12, не весь ноябрь)."""
     low = re.sub(r"(?<![\d.])(\d{1,2})\s*(по|до|-|–)\s*(\d{1,2})\s+(" + MONTH + r")", r"\1 \4 \2 \3 \4", low)
-    m = SINCE_RE.search(low)
+    m = _range(low)
     if m is None:
-        return None
+        solo = SINGLE_DAY_RE.search(low)
+        day = _day(solo.group(1), today) if solo else None
+        return (day, day) if day else None
     start = _day(m.group(1), today)
     finish = _day(m.group(2), today, end=True) if m.group(2) else today
     if start is None or finish is None or start > finish:
@@ -223,7 +241,7 @@ def bad_period(low: str, today: date) -> tuple[str, str] | None:
         except ValueError:
             return "invalid", m.group(0).strip()
     spread = re.sub(r"(?<![\d.])(\d{1,2})\s*(по|до|-|–)\s*(\d{1,2})\s+(" + MONTH + r")", r"\1 \4 \2 \3 \4", low)
-    m = SINCE_RE.search(spread)
+    m = _range(spread)
     if m is None or not m.group(2):
         return None
     first, last = _dm(m.group(1)), _dm(m.group(2))
@@ -541,6 +559,27 @@ def simple(run: Run, text: str, *, offer: bool = True) -> bool:
     run.summary_key, run.keep_template, run.keep_lines = "answer", True, 4
     run.extra_options = offtopic.buttons(run) if offer else []
     return True
+
+
+# Вопросы о границах доступа требуют объяснения до выбора банковской операции.
+HELP_TOPICS = (
+    ("staff", re.compile(r"(?:что|какие данные) (?:видит|увидит|получит) (?:оператор|сотрудник)|как связаться с сотрудником")),
+    ("private", re.compile(r"как скрываются .*реквизиты|видит ли (?:помощник|модель) (?:мой )?пароль")),
+    ("code", re.compile(r"(?:человек|сотрудник|звонящий) просит (?:назвать|продиктовать|сообщить) код|может ли сотрудник банка узнать код")),
+    ("sign", re.compile(r"кто (?:вправе|может|теперь может) (?:подписать|отправить) (?:плат[её]ж|документ)|"
+                        r"без моего (?:решения|согласия) сможешь перечислить|подпись оста[её]тся за мной|"
+                        r"вместо ввода кода|нет кода[.?! ]+можно оставить поручение")),
+    ("check", re.compile(r"почему .*проверить сч[её]т получателя перед подписью")),
+)
+
+
+def security_help(run: Run) -> bool:
+    if not mine(run):
+        return False
+    for topic, pattern in HELP_TOPICS:
+        if pattern.search((run.raw_message or run.message).lower()):
+            return simple(run, texts.t(f"tz.security_help.{topic}"), offer=False)
+    return False
 
 
 # «отправь / пришли / скинь остаток» без получателя и суммы — два смысла: показать или перевести всё оставшееся

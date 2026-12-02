@@ -129,6 +129,17 @@ def sheet(bank: Any, cid: int) -> str:
     for r in rows:
         if r not in incoming:
             lines.append(" | ".join([r["id"], r["date"], r["status"], r["payee"], r["amount"], "…" + r["account"], "…" + r["payee_account"], r["purpose"], r["why"], " ".join(x for x in (r.get("ref", ""), r.get("executed", "")) if x)]))
+    debits: dict[tuple[str, str], Decimal] = {}
+    for row in rows:
+        if row in incoming or row["status"] != "Исполнен" or not row["amount"]:
+            continue
+        date_match = re.fullmatch(r"\d{2}\.(\d{2})\.(\d{4})", row["date"])
+        if not date_match:
+            continue
+        key = (f"{date_match[2]}-{date_match[1]}", row["account"])
+        debits[key] = debits.get(key, Decimal(0)) + Decimal(row["amount"])
+    for (month, account), total in sorted(debits.items()):
+        lines.append(f"Исполненные списания за {month}, счёт …{account}: {total:.2f} BYN.")
     if incoming:
         lines.append("Поступления на счета клиента (строки выписки): номер | дата | статус | сумма | на счёт | назначение")
         for r in incoming:
@@ -176,7 +187,12 @@ def _extras_sheet(bank: Any, cid: int) -> list[str]:
     for what, label in (("deposit-offers", "Депозиты банка"), ("credit-offers", "Кредиты банка")):
         offers = get(what) or []
         if offers:
-            out.append(f"{label}: " + "; ".join(f"{o.get('title')} {o.get('rate_percent')} %" for o in offers))
+            for offer in offers:
+                fields = [str(offer["title"]), f"{offer['rate_percent']} %"]
+                for key, name in (("min_amount", "от"), ("limit", "до")):
+                    if offer.get(key) is not None:
+                        fields.append(f"{name} {offer[key]} {offer.get('currency') or 'BYN'}")
+                out.append(f"{label}: " + ", ".join(fields))
     return out
 
 
@@ -236,6 +252,26 @@ def press(site: Any, r: dict[str, Any], label: str) -> str | None:
     return None
 
 
+def masked_judge_input(text: str) -> str:
+    """У листа банка, разговора и эталона одна таблица меток на один запрос."""
+    from apps.agent.privacy.labeler import Labeler
+
+    lab = Labeler()
+    fixtures = ROOT / "work/tz/data-v2"
+    for row in json.loads((fixtures / "clients.json").read_text(encoding="utf-8")):
+        name = row["name"]
+        label = lab.label("person", name)
+        text = re.sub(rf"(?<!\d){row['id']}(?!\d)", lambda _: label, text)
+    for row in json.loads((fixtures / "counterparties.json").read_text(encoding="utf-8")):
+        lab.register_counterparty(row["name"], row.get("unp"), row.get("account"))
+    # Для получателя из прошлых документов справочной записи может уже не быть.
+    for line in text.splitlines():
+        fields = line.split(" | ")
+        if len(fields) >= 8 and fields[0].isdigit() and fields[3].strip():
+            lab.register_counterparty(fields[3])
+    return lab.mask_text(text)
+
+
 def judge(provider: Any, case: Any, convo: list[tuple[str, str]], changes: list[str], data: str) -> dict[str, Any]:
     from apps.agent.llm.base import LLMMessage, LLMRequest
 
@@ -243,7 +279,7 @@ def judge(provider: Any, case: Any, convo: list[tuple[str, str]], changes: list[
     body = (f"ДАННЫЕ БАНКА\n{data}\n\nРАЗГОВОР\n{talk}\n\nИЗМЕНЕНИЯ В БАНКЕ ЗА РАЗГОВОР\n" + ("\n".join(changes) or "нет")
             + f"\n\nОЖИДАНИЕ\n{case.expect or 'Ответ точно на вопрос, без лишних записей.'}")  # fmt: skip
     # места на ответ — с запасом: модель сначала размышляет, и при 300 токенах на ответ не оставалось (пустой текст)
-    req = LLMRequest(system=JUDGE_SYSTEM, messages=[LLMMessage(role="user", content=body)], max_tokens=2000, timeout_s=90, purpose="step")
+    req = LLMRequest(system=JUDGE_SYSTEM, messages=[LLMMessage(role="user", content=masked_judge_input(body))], max_tokens=2000, timeout_s=90, purpose="step")
     try:
         resp = asyncio.run(provider.complete(req))
     except Exception as exc:  # noqa: BLE001 — проверяющий не ответил: случай без оценки, прогон идёт дальше

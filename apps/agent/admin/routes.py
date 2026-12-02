@@ -365,7 +365,9 @@ async def handoff(handoff_id: str, request: Request, authorization: str | None =
 def _safe_talk(value: Any) -> Any:
     """Скрыть секреты также в цитатах ответа, подписях карточек и тексте оценки."""
     if isinstance(value, dict):
-        return {key: _safe_talk(item) for key, item in value.items()}
+        # Эти поля выдаёт сервер. Маскируем свободный текст, сохраняя адреса разговоров и время событий.
+        metadata = {"id", "session_id", "trace_id", "operator_id", "at", "taken_at", "closed_at", "status_at"}
+        return {key: item if key in metadata else _safe_talk(item) for key, item in value.items()}
     if isinstance(value, list):
         return [_safe_talk(item) for item in value]
     return hide_codes(value) if isinstance(value, str) else value

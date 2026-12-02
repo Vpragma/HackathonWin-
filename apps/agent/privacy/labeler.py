@@ -152,6 +152,8 @@ def _letters(base: str) -> str:
 
 def _word_pattern(word: str) -> str:
     """Слово с допуском русских окончаний; «е» и «ё» равны."""
+    if len(word) == 4 and word.lower().endswith("а"):
+        return _letters(word[:-1]) + r"(?:а|у|е|ы|и|ой|ою)"
     return _letters(_stem(word)) + r"[а-яёa-z]{0,4}"
 
 

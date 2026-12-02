@@ -84,6 +84,10 @@ EXAMPLE_RE = re.compile(
     r"из\s+(?:мо\w+\s+)?заметок|цитат\w*|я\s+показываю|показываю\s+пример|подскажи\s+(?:формулировк\w*|как\s+написать))" + Z
 )
 FIX_TEXT_RE = re.compile(A + r"(?:исправь|поправь|проверь|отредактируй|перепиши|исправить|поправить)\s+(?:\S+\s+){0,3}?(?:текст\w*|ошибк\w*|опечатк\w*|орфограф\w*|формулировк\w*|граммат\w*|фраз\w*|предложени\w*|написани\w*)")
+EDIT_EXISTING_RE = re.compile(
+    r"^(?:пожалуйста[, ]+)?(?:исправь|поправь|измени|поменяй|замени)\b[^.!?\n]{0,65}?"
+    r"\b(?:это(?:го|м|т)|данно(?:го|м)|мо[её](?:го|м)|в)\s+(?:черновик|документ|платеж)\w*"
+)
 ORDER_RE = re.compile(
     A + r"(?:(?:за|о|у)?плати(?:те|ть)?|переведи(?:те)?|перевести|перечисли(?:те)?|отправь(?:те)?|кинь|скинь|закинь|перекинь|"
     r"созда\w+|подготов\w+|сделай\w*|сформир\w+|оформ\w+|повтор\w+)" + Z
@@ -227,6 +231,11 @@ async def ban(run: Run, op_name: str, call: ToolCall, *, rules: bool = False) ->
     if op_name not in CREATES | APPLICATIONS or getattr(getattr(run, "request", None), "option_id", None):
         return None  # нажатая кнопка — явный выбор человека; текст реплики в этом ходе — прежний, из вопроса
     text = run.raw_message or run.message
+    if op_name in CREATES and re.match(r"^перечисли\s+платежи\s+(?:в\s+пользу|за|из\s+истории)\b", low_of(text)):
+        return Ban("HISTORY_ONLY")
+    if op_name in CREATES and EDIT_EXISTING_RE.search(low_of(text)):
+        if op_name != "tz_payment" or not getattr(getattr(run, "view", None), "replacing", None):
+            return Ban("MISSING_EDIT")
     if not text.strip() or str(call.id).startswith(("resume_", "option_")):
         return None
     if op_name == "create_credit_request":
@@ -239,6 +248,12 @@ async def ban(run: Run, op_name: str, call: ToolCall, *, rules: bool = False) ->
     code = reason(text)
     if code is not None:
         return Ban(code, source="app" if op_name in APPLICATIONS else "words")
+    if op_name in CREATES and re.search(r"\b(?:фсзн|имнс)\b", low_of(text)) and not getattr(run, "qa", None):
+        from apps.agent.core import intent, tz_route
+
+        if (order_said(text) and not intent.user_amounts(text) and not tz_route.REPEAT_RE.search(low_of(text))
+                and not re.search(r"\b(?:образц|шаблон|избранн)\w*", low_of(text))):
+            return Ban("MISSING_AMOUNT")
     if op_name in APPLICATIONS:
         said = None if getattr(run, "qa", None) else understood_code(run)
         return Ban(said[0], source="app") if said is not None and said[0] != "TWO_PAYEES" else None
@@ -272,6 +287,17 @@ async def ban(run: Run, op_name: str, call: ToolCall, *, rules: bool = False) ->
 def ask(run: Run, found: Ban, op_name: str, call: ToolCall) -> None:
     """Вопрос вместо документа. Кнопка повторяет тот же вызов: нажатие — это явная просьба."""
     args = {k: v for k, v in call.arguments.items() if v not in (None, "")}
+    if found.code == "HISTORY_ONLY":
+        run.clarification = Clarification(topic="not_understood", question=texts.t("write_guard.history_only"),
+                                          reason=texts.t("write_guard.history_why"), options=[], operation="tz_payments")
+        run.clarify_call = None
+        return
+    if found.code == "MISSING_AMOUNT":
+        from apps.agent.core import tz_route
+
+        target = {k: v for k, v in args.items() if k in ("query", "counterparty_id")}
+        tz_route.ask(run, "amount", "tz_payment", [], {**target, "repeat": False}, topic="amount")
+        return
     if found.code == "TWO_PAYEES":
         options = [
             Option(id=f"o{i}", label=name, payload={"action": "call", "operation": op_name,
@@ -279,6 +305,9 @@ def ask(run: Run, found: Ban, op_name: str, call: ToolCall) -> None:
             for i, (name, cid) in enumerate(zip(found.names, found.ids, strict=True), start=1)
         ]  # fmt: skip
         question = texts.t("guard.two_payees", names=", ".join(found.names))
+    elif found.code == "MISSING_EDIT":
+        options = []
+        question = texts.t("write_guard.missing_edit")
     elif found.code == "TWO_UNKNOWN":
         options = []
         question = texts.t("write_guard.two_unknown", names=", ".join(f"«{n}»" for n in found.names) or "—")
@@ -297,7 +326,7 @@ def ask(run: Run, found: Ban, op_name: str, call: ToolCall) -> None:
         options = [Option(id="o1", label=texts.t("guard.go"), payload={"action": "call", "operation": op_name, "args": args})]
         question = texts.t(f"guard.{found.code.lower()}")
     options.append(Option(id="cancel", label=texts.t("guard.no"), payload={"action": "cancel"}))
-    why = texts.t(f"write_guard.why.{found.code.lower()}") if found.code in ("TWO_UNKNOWN", "LIMITED") else texts.t(f"guard.why.{found.code.lower()}")
+    why = texts.t(f"write_guard.why.{found.code.lower()}") if found.code in ("TWO_UNKNOWN", "LIMITED", "MISSING_EDIT") else texts.t(f"guard.why.{found.code.lower()}")
     run.clarification = Clarification(topic="counterparty" if found.code.startswith("TWO") else "not_understood", question=question,
                                       reason=why, options=options, operation=op_name)  # fmt: skip
     run.clarify_call = None

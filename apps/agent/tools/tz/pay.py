@@ -64,6 +64,7 @@ STATUS_WORDS = {"draft": "черновик", "awaiting_signature": "ждёт п�
 # --- назначение — только суть (запись 02.12 11:45, п. 2) -------------------------------------------------------------
 _W = r"(?<![а-яё])"
 SERVICE_RES = [
+    re.compile(r"[.!;,]\s*(?:я\s+(?:проверю|подпишу|сверю)\b|(?:я\s+)?(?:подпишу|подтвержу)\s+сам\b|хочу\s+(?:увидеть|проверить)\s+карточку\b).*", re.I),
     # «…, получателя уточню», «сумму скажу следующим сообщением», «счёт укажу отдельно», «остальные детали дам дальше»
     re.compile(r"[,;.]?\s*" + _W + r"(?:получател\w*|сумм\w*|сч[её]т\w*(?:\s+получател\w*)?|реквизит\w*|назначени\w*|детал\w*|остальн\w*(?:\s+детал\w*)?|номер\w*\s+договор\w*)\s+(?:\S+\s+){0,2}?(?:уточн\w*|скаж\w*|назов\w*|пришл\w*|дам|сообщ\w*|укаж\w*|подбира\w*|позже|потом|отдельн\w*|следующ\w*|дальше|пока\s+не\s+\w+)\b.*$", re.I),
     re.compile(r"[,;.]?\s*" + _W + r"(?:втор\w+|лишн\w+)\s+(?:документ\w*|плат[её]ж\w*|черновик\w*)\s+не\s+нуж\w*.*$", re.I),
@@ -255,7 +256,9 @@ async def _replacing(ctx: OpContext) -> Any | None:
     for doc_id in reversed(ctx.session.replacing):
         try:
             doc = await ctx.gw.get_document(doc_id)
-        except BankError:
+        except BankError as err:
+            if err.code is not BankErrorCode.NOT_FOUND:
+                raise
             continue
         if doc.status in EDITABLE_STATUSES and doc.fields is not None and doc.type == "payment_order":
             return doc
@@ -451,6 +454,10 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
     await ctx.begin_phase("tz_account")
     found = await purses(ctx)
     target = await _replacing(ctx)  # поправка черновика: правим его, а не создаём второй
+    if ctx.session.replacing and target is None:
+        line = texts.t("write_guard.missing_edit")
+        await ctx.end_phase(line, "error")
+        return OpResult(summary_lines=[line], summary_key="answer", keep_template=True, brief=line)
     named_account = args.from_account_id or str(ctx.session.resolved.get("tz_account") or "") or None
     if target is not None and not named_account:
         named_account = target.fields.from_account_id  # счёт списания поправка не меняет, если о нём не сказали

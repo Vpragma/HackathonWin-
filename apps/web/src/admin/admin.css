@@ -1960,7 +1960,7 @@ label.adm-setting > span {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  color: var(--tz-c1);
+  color: var(--tz-c2);
   font-family: inherit;
   font-size: 1.125rem;
   font-weight: 700;
@@ -2116,5 +2116,5 @@ label.adm-setting > span {
   background: radial-gradient(ellipse at 98% 0, var(--tz-c12), transparent 40rem), var(--tz-c13);
 }
 .adm .adm-side { border-right: 1px solid var(--tz-c6); }
-.adm .adm-brand { color: var(--tz-c2); }
+.adm .adm-brand, .adm .adm-back { color: var(--tz-c2); }
 .adm .adm-nav__item[aria-current="page"] { color: var(--tz-c2); background: var(--tz-c22); }
