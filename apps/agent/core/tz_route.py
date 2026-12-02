@@ -278,6 +278,11 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] 
             run.log.emit("verification", "system", tool="tz_route", status="warning", error_code="ROUTE_NOT_A_WRITE",
                          result_brief=f"маршрут понял поручение ({picked.name}), разбор — вопрос ({', '.join(run.understood.asks)}): решает модель")  # fmt: skip
             return None
+    if rest and isinstance(picked, ToolCall) and agrees(run, picked):
+        # «Хватит ли денег заплатить Бете 699? Ничего пока не оформляй»: разбор модели понял то же, что маршрут (прогноз),
+        # а лишние слова — отказ от записи; без этого ход уходил модели, и она звала чужую операцию (q135, full-4)
+        run.log.emit("verification", "system", tool="tz_route", result_brief=f"разбор подтвердил маршрут ({picked.name}), лишние слова: {', '.join(rest[:5])}")
+        rest = []
     if rest:
         # код понял не всё: просьбу целиком разбирает модель (без модели отвечает код — больше некому)
         run.clarification, run.clarify_call, run.allowed_drafts = None, None, set()
@@ -333,6 +338,19 @@ async def by_understanding(run: Run, picked: ToolCall | bool | None) -> ToolCall
     run.log.emit("verification", "system", tool="tz_route", status="warning", error_code="ROUTE_YIELDS",
                  result_brief=f"маршрут кода ({route}) уступил разбору модели: {calls}")  # fmt: skip
     return one if one is not None else items
+
+
+# что спросили (разбор) → какая операция маршрута это исполняет; только чтения и прогноз: поручения ведёт защита записи
+AGREES = {"forecast": "tz_forecast", "balance": "tz_money", "track": "tz_payments", "why_rejected": "tz_payments",
+          "payments": "tz_payments", "total": "tz_payments", "spending": "tz_spending"}  # fmt: skip
+
+
+def agrees(run: Run, picked: ToolCall) -> bool:
+    """Разбор модели — одна часть, и она о том же, что понял маршрут (без признаков пример/правка текста/два кандидата)."""
+    u = run.understood
+    if u is None or len(u.parts) != 1 or u.flags & {"example", "fix_text", "two_candidates"}:
+        return False
+    return AGREES.get(u.parts[0].ask) == picked.name
 
 
 def offtopic_rules(orch: Orchestrator, run: Run) -> bool:

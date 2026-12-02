@@ -655,3 +655,23 @@ def test_q086_near_name_is_asked_not_guessed(site, fake, said: str) -> None:
 def test_declension_is_not_another_name(site, fake) -> None:
     got = text_of(say(site, fake, "Сколько я заплатил Гамме в ноябре?", [{"ask": "total", "payee": "Гамме", **NOV}]))
     assert "среди ваших контрагентов нет" not in got and "10 950,80" in got, got
+
+
+@need_v2
+@pytest.mark.parametrize(
+    ("phrase", "statuses"),
+    [
+        ("Покажи документы, которые ждут моей подписи", ["ready"]),
+        ("какие документы ждут подписи", ["ready"]),
+        ("покажи документы на подписи", ["ready"]),
+        ("что у меня висит в обработке", ["processing"]),
+        ("документы ждущие подписи покажи", ["ready", "draft"]),
+        ("покаж доки на подпись", ["ready"]),
+    ],
+)
+def test_k1b_statuses_of_work_go_to_track(site, fake, phrase: str, statuses: list[str]) -> None:
+    """k1b (full-4): разбор «payments» со статусами документов в работе исполнялся списком исполненных платежей — 23 строки
+    вместо Беты 720,00 «ждёт подписи». Статусы в работе — судьба документов (track)."""
+    got = text_of(say(site, fake, phrase, [{"ask": "payments", "statuses": statuses}]))
+    assert "20095232" in got and "720,00" in got, got
+    assert "Ваши платежи: 23" not in got, got

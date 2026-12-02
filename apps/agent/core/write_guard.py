@@ -233,7 +233,10 @@ async def ban(run: Run, op_name: str, call: ToolCall, *, rules: bool = False) ->
     many = await two_payees(run)
     if many:
         return Ban("TWO_PAYEES", tuple(cp.name for cp in many), tuple(cp.id for cp in many))
-    if not getattr(run, "qa", None) and (said := understood_code(run)) is not None:
+    fixing = bool(getattr(run, "fix", None)) or str(call.id).startswith("fix_")
+    if not getattr(run, "qa", None) and not fixing and (said := understood_code(run)) is not None:
+        # поправка своего черновика («поправь сумму этого черновика на 667,03») — не новый документ: разбор моделью её не
+        # судит, иначе «поправь» читается как «исправь текст» (q137+138); запреты по словам действуют
         # разбор моделью — ещё один запрет (ответ на вопрос помощника он не судит: там слова — ответ, а не просьба)
         code, names = said
         if code == "TWO_PAYEES":

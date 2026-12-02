@@ -735,7 +735,10 @@ def _part_calls(run: Run, p: Part, i: int) -> list[ToolCall | str] | None:
                       date_to=first.end.isoformat(), then_from=second.start.isoformat(), then_to=second.end.isoformat())]  # fmt: skip
     if p.ask == "duplicates":
         return [_call(run, i, "tz_spending", mode="duplicates", accounts=accs, **who, **span)]
-    if p.ask in ("track", "why_rejected"):
+    # «документы, которые ждут моей подписи», «что в обработке», «отклонённые»: статусы документов в работе — это
+    # судьба документов (track), а не список исполненных платежей (k1b: вместо Беты 720 «на подписи» шли 23 исполненных)
+    work = set(p.statuses) & {"draft", "ready", "processing", "suspended", "rejected"}
+    if p.ask in ("track", "why_rejected") or (p.ask in ("payments", "total") and work and not p.period):
         if p.document:
             return [_call(run, i, "tz_payments", mode="track", document_id=p.document)]
         return [_call(run, i, "tz_payments", mode="track", **who)]

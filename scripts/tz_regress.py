@@ -100,7 +100,12 @@ def doc_row(doc: dict[str, Any]) -> dict[str, str]:
 
 
 def snapshot(bank: Any, cid: int) -> dict[str, dict[str, str]]:
-    return {r["id"]: r for r in (doc_row(d) for d in bank.documents.get(cid, []))}
+    rows = {r["id"]: r for r in (doc_row(d) for d in bank.documents.get(cid, []))}
+    for key, row in rows.items():
+        # пауза «похоже на обман» — внутренняя точка банка: статус документа прежний, а код и подпись банк не принимает;
+        # проверяющий должен её видеть, иначе считает паузу выдумкой (s18)
+        row["hold"] = "на паузе антимошенника: банк не выдаёт код и не принимает подпись" if key.isdigit() and int(key) in getattr(bank, "holds", {}) else ""
+    return rows
 
 
 def sheet(bank: Any, cid: int) -> str:
@@ -213,7 +218,8 @@ def diff(before: dict[str, dict[str, str]], after: dict[str, dict[str, str]]) ->
     out: list[str] = []
     for key, row in after.items():
         if key not in before:
-            out.append(f"НОВЫЙ № {key}: {row['status']}, {row['payee']}, {row['amount']} BYN, назначение «{row['purpose']}»")
+            held = f" ({row['hold']})" if row.get("hold") else ""
+            out.append(f"НОВЫЙ № {key}: {row['status']}{held}, {row['payee']}, {row['amount']} BYN, назначение «{row['purpose']}»")
         else:
             old = before[key]
             changed = [f"{f}: «{old[f]}» → «{row[f]}»" for f in ("status", "amount", "payee", "purpose") if old[f] != row[f]]
