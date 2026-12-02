@@ -681,13 +681,41 @@ function ReplyText({ text, message }: { text: string; message: Bot }) {
       return <p key={index} className="tz-msg__item">{line.replace(/^[•–]\s*/u, "")}</p>;
     return <p key={index}>{line}</p>;
   });
+  // длинный ответ — свёрнут: первые строки, итог («Итого», «Всего») и кнопка «Развернуть»
+  const [open, setOpen] = useState(false);
+  const shown = parts.filter((p) => p !== null);
+  const tableRows = table?.rows.length ?? 0;
+  const long = shown.length + tableRows > FOLD_AT;
+  if (!long || open)
+    return (
+      <div className="tz-msg__text">
+        {parts}
+        {table && <PaymentList {...table} />}
+        {long ? (
+          <button type="button" className="tz-fold" onClick={() => setOpen(false)}>
+            Свернуть
+          </button>
+        ) : null}
+      </div>
+    );
+  const head = shown.slice(0, FOLD_KEEP);
+  const totals = parts.filter((p, i) => p !== null && !head.includes(p) && TOTAL_RE.test(lines[i] ?? ""));
+  const hidden = shown.length - head.length - totals.length + Math.max(0, tableRows - FOLD_KEEP);
   return (
     <div className="tz-msg__text">
-      {parts}
-      {table && <PaymentList {...table} />}
+      {head}
+      {totals}
+      {table && <PaymentList rows={table.rows.slice(0, FOLD_KEEP)} total={table.total} />}
+      <button type="button" className="tz-fold" onClick={() => setOpen(true)} aria-expanded={false}>
+        Развернуть{hidden > 0 ? ` · ещё ${hidden}` : ""}
+      </button>
     </div>
   );
 }
+
+const FOLD_AT = 6;
+const FOLD_KEEP = 3;
+const TOTAL_RE = /^(?:Итого|Всего|Итог)/u;
 
 /** Ответ помощника: короткая фраза, родной элемент приложения, «что я сделал» свёрнуто. */
 function BotMessage({ m, last, busy, onOption, onWhy, onSign, leave }: BotProps) {
