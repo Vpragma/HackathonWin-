@@ -6,6 +6,7 @@ import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "reac
 import { A, attr, bank, BankError, type Client, type ClientRow, type Counterparty, type Doc, type FaultMode, type Faults, isCleared, isIncoming, loadSession, saveSession, type Session } from "./api";
 import { Assistant } from "./Assistant";
 import { CheckList, Faults as FaultsPage, FaultStrip } from "./Check";
+import { seen } from "./fresh";
 import { Privacy } from "./Privacy";
 import { CreateList, PaymentForm } from "./Create";
 import { DocumentCard, Documents } from "./Documents";
@@ -150,6 +151,8 @@ function BottomNav() {
         <NavLink key={to} to={to} end={to === "/tz"} className={({ isActive }) => `${isActive ? "is-on" : ""}${icon === "spark" ? " tz-nav__ai" : ""}`}>
           <Icon name={icon} size={24} />
           <span>{title}</span>
+          {/* метка «Новое» — до первого открытия помощника (запись 02.12 07:40, В) */}
+          {icon === "spark" && !seen("opened") ? <em className="tz-nav__new">Новое</em> : null}
         </NavLink>
       ))}
     </nav>
@@ -204,6 +207,7 @@ export default function TzApp() {
   const [returnTo, setReturnTo] = useState<{ path: string; clientId: number } | null>(null);
   const [say, setSay] = useState<{ text: string; n: number } | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(NO_PREFS);
+  const [backChat, setBackChat] = useState(false);
   const [faults, setFaults] = useState<Faults>({});
   const navigate = useNavigate();
   const location = useLocation();
@@ -345,6 +349,11 @@ export default function TzApp() {
     };
   }, [session, client, docs, balances, directory, state, error, load, logout, enter, toast, prefs, faults, navigate]);
 
+  const opened = Boolean((location.state as { fromChat?: boolean } | null)?.fromChat);
+  useEffect(() => {
+    if (opened) setBackChat(true);
+    else if (location.pathname === "/tz/assistant") setBackChat(false);
+  }, [opened, location.pathname]);
   if (!session || !value) {
     return (
       <div className="tz-app">
@@ -354,10 +363,18 @@ export default function TzApp() {
       </div>
     );
   }
+  // экран открыт из окна помощника: сверху полоса «← К разговору» (запись 02.12 07:40, А) — до возвращения в разговор,
+  // даже если на экране сменили отбор или открыли документ
+  const fromChat = backChat && location.pathname !== "/tz/assistant";
   return (
     <Ctx.Provider value={value}>
-      <div className="tz-app" data-path={location.pathname}>
+      <div className="tz-app" data-path={location.pathname} data-back={fromChat ? "chat" : undefined}>
         <div className="tz-frame">
+          {fromChat ? (
+            <button type="button" className="tz-backchat" onClick={() => navigate("/tz/assistant")}>
+              <Icon name="back" size={16} />К разговору
+            </button>
+          ) : null}
           <Routes>
             <Route index element={<Shell><Home /></Shell>} />
             <Route path="assistant" element={<Shell>{null}</Shell>} />

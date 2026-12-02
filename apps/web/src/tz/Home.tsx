@@ -1,6 +1,7 @@
 // Главная оболочки банка из ТЗ и экраны счёта: реквизиты, выписка, настройка счетов (кадры 001–015).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
+import { seen } from "./fresh";
 
 import { A, attr, bank, type ClientRow, type Doc, statusKind } from "./api";
 import { type Account, type Balance, useTz } from "./TzApp";
@@ -134,8 +135,17 @@ function AskLine({ toSign }: { toSign: number }) {
     ["Траты за месяц", "Сколько я потратил в этом месяце?"] as const,
     ["Где мой платёж?", "Где мой платёж?"] as const,
   ].slice(0, 3);
+  // «Новое — помощник»: карточка на видном месте, пока посетитель с помощником не разговаривал (запись 02.12 07:40, В)
+  const fresh = !seen("talked");
   return (
-    <section className="tz-ask" aria-label="Помощник">
+    <section className={`tz-ask${fresh ? " tz-ask--new" : ""}`} aria-label="Помощник">
+      {fresh ? (
+        <div className="tz-ask__new">
+          <em>Новое</em>
+          <strong>Помощник в банке</strong>
+          <p>Спросите про деньги или поручите платёж — подготовлю, вы подпишете.</p>
+        </div>
+      ) : null}
       <button type="button" className="tz-ask__line" onClick={() => tz.openChat()}>
         <Icon name="spark" size={20} />
         <span>Спросите или поручите…</span>
@@ -436,8 +446,10 @@ export function Statement() {
   const { account = "" } = useParams();
   const [onlyToday, setOnlyToday] = useState(false);
   const [byDay, setByDay] = useState(true);
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  // период из окна помощника: ?from=ГГГГ-ММ-ДД&to=ГГГГ-ММ-ДД
+  const [query] = useSearchParams();
+  const [from, setFrom] = useState(query.get("from") ?? "");
+  const [to, setTo] = useState(query.get("to") ?? "");
   const [filters, setFilters] = useState(false);
   const todayIso = new Date().toISOString().slice(0, 10);
   const all = operationsOf(tz.docs, account, tz.incomes);

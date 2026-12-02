@@ -2481,3 +2481,398 @@
 .tz-safe__row:first-child {
   border-top: 0;
 }
+
+/* «Окно в приложение» (запись 02.12 07:40, А; work/DESIGN-RESEARCH.md, решение 1): уменьшенный настоящий экран в рамке
+   телефона, подпись одной строкой и «Открыть». Весь блок — одна кнопка: область подписи растянута на окно. */
+.tz-win {
+  position: relative;
+  display: block;
+  margin: 10px 0 4px;
+  border-radius: 22px;
+  background: var(--tz-c10);
+  border: 1px solid var(--tz-line);
+  overflow: hidden;
+  view-transition-name: none;
+}
+.tz-win__screen {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(70% 28% at 0% 42%, var(--tz-c11), transparent 70%),
+    radial-gradient(70% 30% at 100% 55%, var(--tz-c12), transparent 70%),
+    var(--tz-c13);
+}
+.tz-win__screen::after {
+  /* кадр, а не весь экран: снизу мягко тает */
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 36px;
+  background: linear-gradient(transparent, var(--tz-c13));
+}
+.tz-win__inner {
+  display: block;
+  transform-origin: top left;
+  padding: 6px 12px 14px;
+}
+.tz-win__inner .tz-home__head,
+.tz-win__inner .tz-top {
+  position: static;
+}
+.tz-win__cap {
+  position: static;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  background: var(--tz-card);
+  border-top: 1px solid var(--tz-line) !important;
+  color: var(--tz-ink);
+  font-size: 15px !important;
+  text-align: left;
+}
+.tz-win__cap::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 22px;
+}
+.tz-win__cap:focus-visible::after {
+  outline: 2px solid var(--tz-teal-d);
+  outline-offset: -2px;
+}
+.tz-win__cap .tz-icon {
+  color: var(--tz-teal-d);
+}
+.tz-win__title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.tz-win__open {
+  flex: none;
+  color: var(--tz-teal);
+  font-weight: 600;
+}
+.tz-win__open::after {
+  content: " ›";
+}
+.tz-win:hover .tz-win__cap {
+  background: var(--tz-mint);
+}
+.tz-win__glow {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tz-teal) 55%, transparent), 0 0 24px color-mix(in srgb, var(--tz-teal) 35%, transparent) !important;
+  border-radius: 18px;
+}
+.tz-win__inner .tz-doc.is-found {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tz-teal) 55%, transparent);
+}
+.tz-win__accs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+.tz-win__acc {
+  margin: 0;
+  display: grid;
+  gap: 2px;
+}
+.tz-win__acc small {
+  color: var(--tz-muted);
+  font-size: 13px;
+}
+.tz-win__acc strong {
+  font-size: 18px;
+  font-weight: 600;
+}
+.tz-win__mark {
+  display: block;
+  margin-top: 2px;
+  color: var(--tz-teal-d);
+  font-size: 13px;
+  font-style: normal;
+}
+.tz-win__inner .tz-steps {
+  margin-bottom: 8px;
+}
+
+/* полоса «← К разговору» на экране, открытом из окна помощника */
+.tz-backchat {
+  position: absolute;
+  z-index: 30;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--tz-ink) !important;
+  color: var(--tz-c15) !important;
+  font-size: 15px !important;
+  font-weight: 500;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+}
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 240ms;
+  }
+}
+.tz-app[data-back="chat"] .tz-frame {
+  padding-top: 52px;
+}
+.tz-app[data-back="chat"] .tz-backchat {
+  top: 6px;
+}
+
+/* Чат — часть приложения (запись 02.12 07:30, блок 3, п. 2): основной текст 16, второстепенное 14, мельче 13 нет */
+.tz-chat .tz-msg {
+  font-size: 16px;
+  line-height: 1.45;
+}
+.tz-chat .tz-msg--win {
+  max-width: 100%;
+  width: 100%;
+  padding: 12px 12px 10px;
+  background: transparent;
+  box-shadow: none;
+}
+.tz-msg__lead {
+  font-size: 17px;
+  line-height: 1.4;
+  font-weight: 500;
+  padding: 0 4px;
+}
+.tz-chat .tz-msg__more,
+.tz-chat .tz-msg__note,
+.tz-chat .tz-did,
+.tz-chat .tz-fold {
+  font-size: 14px;
+}
+.tz-chat .tz-did small,
+.tz-chat .tz-msg__by {
+  font-size: 13px;
+}
+.tz-chat .tz-chip {
+  font-size: 15px;
+}
+.tz-msg__pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+}
+.tz-pill > summary,
+button.tz-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--tz-card) !important;
+  border: 1px solid var(--tz-line) !important;
+  color: var(--tz-teal-d) !important;
+  font-size: 15px !important;
+  font-weight: 500;
+  text-decoration: none !important;
+  cursor: pointer;
+  list-style: none;
+}
+.tz-pill > summary::-webkit-details-marker {
+  display: none;
+}
+details.tz-pill {
+  border: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+details.tz-pill[open] {
+  flex-basis: 100%;
+}
+details.tz-pill[open] > ol {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--tz-card);
+}
+.tz-fold--more {
+  margin-top: 8px;
+}
+.tz-fold--more > summary {
+  color: var(--tz-teal-d);
+  font-weight: 500;
+  cursor: pointer;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  padding: 0 4px;
+}
+.tz-msg--win .tz-msg__more {
+  padding: 0 4px;
+}
+
+/* плашки по смыслу (запись 02.12 07:30, блок 3, п. 2): сведения — спокойные, жёлтая — настоящее предупреждение,
+   красная — только ошибка */
+.tz-chat .tz-warn {
+  font-size: 14px;
+  border-left: 3px solid transparent;
+}
+.tz-chat .tz-warn[data-result="not_checked"] {
+  background: #eef2f4;
+  border-left-color: #8a99a6;
+  color: #24303b;
+}
+.tz-chat .tz-warn[data-result="warning"] {
+  background: #fff4d6;
+  border-left-color: #c48a00;
+  color: #4a3800;
+}
+.tz-chat .tz-warn[data-result="failed"] {
+  border-left-color: #c0392b;
+}
+
+/* пустой экран помощника (DESIGN-RESEARCH, решение 4): приветствие по имени и плитки 2×2 со значками */
+.tz-hello {
+  background: transparent !important;
+  box-shadow: none !important;
+  text-align: left !important;
+  padding: 8px 4px 0 !important;
+}
+.tz-hello h2 {
+  font-size: 24px !important;
+  font-weight: 600 !important;
+  line-height: 1.25;
+  margin-top: 12px !important;
+}
+.tz-hello p {
+  font-size: 16px !important;
+  color: var(--tz-muted);
+  margin: 6px 0 16px !important;
+}
+.tz-hello .tz-chat__spark {
+  margin: 0 !important;
+}
+.tz-tiles2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.tz-tile2 {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 96px;
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--tz-card) !important;
+  box-shadow: 0 1px 2px var(--tz-c14);
+  color: var(--tz-ink);
+  font-size: 15px !important;
+  font-weight: 500;
+  text-align: left;
+}
+.tz-tile2 .tz-icon {
+  color: var(--tz-teal-d);
+}
+
+/* «Новое»: метка во вкладке, карточка на главной, знакомство (запись 02.12 07:40, В) */
+.tz-nav a {
+  position: relative;
+}
+.tz-nav__new {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  transform: translateX(14px);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #ffd166;
+  color: #3a2a00;
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.tz-ask--new {
+  padding: 14px;
+  border-radius: 20px;
+  background: var(--tz-card);
+  box-shadow: 0 1px 2px var(--tz-c14);
+}
+.tz-ask__new {
+  margin-bottom: 10px;
+}
+.tz-ask__new em {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--tz-mint);
+  color: var(--tz-teal-d);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 600;
+}
+.tz-ask__new strong {
+  display: block;
+  margin-top: 6px;
+  font-size: 18px;
+  font-weight: 600;
+}
+.tz-ask__new p {
+  margin: 2px 0 0;
+  font-size: 15px;
+  color: var(--tz-muted);
+}
+.tz-ask__hints {
+  flex-wrap: wrap !important;
+  overflow: visible !important;
+}
+.tz-intro {
+  text-align: left;
+}
+.tz-intro__icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: var(--tz-mint);
+  color: var(--tz-teal-d);
+}
+.tz-intro__step {
+  margin-top: 12px !important;
+  color: var(--tz-muted);
+  font-size: 13px;
+}
+.tz-intro h2 {
+  font-size: 20px;
+  font-weight: 600;
+  margin: 4px 0 6px;
+}
+.tz-intro__text {
+  font-size: 16px;
+  color: var(--tz-ink);
+}
+.tz-intro__acts {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+}
+.tz-intro__acts .tz-primary {
+  width: auto;
+  flex: 1;
+  margin: 0 !important;
+}

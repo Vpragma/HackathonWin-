@@ -11,11 +11,13 @@ import { attachProblem, fileSize } from "../chat/Attachment";
 import { t } from "../texts";
 import { useVoice } from "../voice/useVoice";
 import { A, attr, bank, type Doc, statusKind } from "./api";
+import { AppWindow, type Win } from "./AppWindow";
+import { mark, seen } from "./fresh";
 import { FaultStrip } from "./Check";
 import { DOC_TITLE, SignSheet, StatusLine } from "./Documents";
 import { accountTitle } from "./Home";
 import { useTz } from "./TzApp";
-import { iban, Icon, money, Sheet } from "./ui";
+import { iban, Icon, money, Sheet, useModal } from "./ui";
 
 type Option = { id: string; label: string };
 type Step = { id: string; title: string; brief?: string | null; status: string; operation?: string | null };
@@ -49,6 +51,7 @@ type Bot = {
   options: Option[];
   doc?: { id: string; number: string };
   found: number[];
+  ops?: string[];
   alarm?: { advice: string; signals: string[] };
   more: string[];
   /** Остатки: ответ — карточки счетов. */
@@ -64,7 +67,6 @@ const MODEL_KEY = "tz-model"; // выбор модели этого посети
 export const WHY = "Почему ты так решил?";
 export const ACCEPTED_NOTE = "принят банком. Это ещё не исполнение: дальше проверки банка и расчёт, статус обновится на «Исполнен».";
 const NOT_CONNECTED = "Помощник сейчас не подключён к этому банку. Все операции доступны в разделах приложения.";
-const HINTS = ["Сколько у меня денег?", "Хватит ли до конца месяца?", "Повтори последний платёж поставщику", "Сколько я потратил в этом месяце?"];
 const STEP_MARK: Record<string, string> = { ok: "✓", error: "✕", clarification: "?", refused: "✕", skipped: "–" };
 const WHY_HEADS = { got: "Что я получил из банка:", derived: "Что из этого вывел:", assumed: "Что предположил и чего не знаю:" } as const;
 // запрос к API банка → коротко, как его назовёт человек
@@ -146,6 +148,11 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
   const navigate = useNavigate();
   const [items, setItems] = useState<Message[]>([]);
   const [text, setText] = useState("");
+  // знакомство при первом открытии (запись 02.12 07:40, В): один раз на посетителя; автотестам — только по ?intro=1
+  const [intro, setIntro] = useState(() => !seen("intro") && (!navigator.webdriver || new URLSearchParams(window.location.search).has("intro")));
+  useEffect(() => {
+    if (!hidden) mark("opened");
+  }, [hidden]);
   const [busy, setBusy] = useState(false);
   const [live, setLive] = useState<Step[]>([]);
   const [mode, setMode] = useState<Mode | null>(null);
@@ -221,6 +228,7 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
   };
 
   const send = async (message: string, o: { optionId?: string; label?: string; attached?: File | null } = {}) => {
+    mark("talked"); // после первого разговора карточка «Новое» на главной сворачивается в строку
     const shown = (o.label ?? message).trim();
     const attached = o.attached ?? null;
     if ((!shown && !attached) || busy) return;
@@ -280,6 +288,7 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
         alarm: stop && r.fraud ? { advice: r.fraud.advice ?? "", signals: (r.fraud.signals ?? []).map((s) => s.text || s.title) } : undefined,
         more: r.kind === "error" ? [r.error?.why ?? "", r.error?.next_text ?? ""].filter(Boolean) : [],
         money: r.kind === "answer" && ops.includes("tz_money"),
+        ops,
         why: explained ?? undefined,
       });
       if (explained) setWhy(explained);
@@ -392,16 +401,17 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
       {hidden ? null : <FaultStrip />}
       <div className="tz-chat__list">
         {items.length === 0 ? (
-          <div className="tz-chat__hello">
+          <div className="tz-chat__hello tz-hello">
             <span className="tz-chat__spark" aria-hidden="true">
               <Icon name="spark" size={28} />
             </span>
-            <h2>Спросите или поручите</h2>
-            <p>Покажу деньги и платежи, посчитаю и подготовлю платёж. Можно голосом или фото счёта. Отправляете вы — кодом.</p>
-            <div className="tz-chat__hints">
-              {HINTS.map((h) => (
-                <button key={h} type="button" className="tz-chip" disabled={busy} onClick={() => void send(h)}>
-                  {h}
+            <h2>{greeting(tz.client?.contacts?.chiefName)}</h2>
+            <p>Спросите про деньги или поручите платёж — подготовлю, вы подпишете своим кодом.</p>
+            <div className="tz-tiles2">
+              {tiles(tz.docs.filter((d) => statusKind(d) === "ready").length).map(([label, icon, phrase]) => (
+                <button key={label} type="button" className="tz-tile2" disabled={busy} onClick={() => (phrase ? void send(phrase) : leave("/tz/documents?tab=sign"))}>
+                  <Icon name={icon} size={22} />
+                  <span>{label}</span>
                 </button>
               ))}
             </div>
@@ -536,6 +546,14 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
         />
       ) : null}
       {why ? <WhySheet why={why} onClose={() => setWhy(null)} /> : null}
+      {!hidden && intro ? (
+        <Intro
+          onDone={() => {
+            mark("intro");
+            setIntro(false);
+          }}
+        />
+      ) : null}
     </section>
   );
 }
@@ -555,8 +573,10 @@ function BotMessage({ m, last, busy, onOption, onWhy, onSign, leave }: BotProps)
   const tz = useTz();
   const lines = m.text.split("\n").filter(Boolean);
   const draft = m.doc ? tz.docs.find((d) => String(d.id) === m.doc?.id) : undefined;
-  // фраза — первая строка; остальное либо показано карточкой, либо уходит в «подробнее»
+  // фраза — первая строка; остальное либо показано окном в приложение, либо уходит в «подробнее»
   const found = m.found.map((id) => tz.docs.find((d) => d.id === id)).filter((d): d is Doc => Boolean(d));
+  const win = windowOf(m, Boolean(draft), found, tz.accounts.find((a) => a.listed)?.number);
+  if (win) return <BotWithWindow m={m} win={win} last={last} busy={busy} onOption={onOption} onWhy={onWhy} onSign={onSign} leave={leave} />;
   const native = Boolean(m.money || (m.doc && draft) || m.why);
   const head = m.why ? "Объяснение открыто отдельным листом." : m.money ? (lines.find((l) => l.startsWith("Всего")) ?? lines[0]) : native ? lines[0] : null;
   // у черновика карточка уже показывает сумму, получателя, назначение и счёт; важные пояснения остаются строками
@@ -683,6 +703,136 @@ function BotMessage({ m, last, busy, onOption, onWhy, onSign, leave }: BotProps)
   );
 }
 
+/** «Добрый день, Александр»: имя руководителя из сведений о клиенте; нет — без имени. */
+function greeting(chief: string | null | undefined): string {
+  const h = new Date().getHours();
+  const part = h < 5 ? "Доброй ночи" : h < 12 ? "Доброе утро" : h < 18 ? "Добрый день" : "Добрый вечер";
+  const first = (chief ?? "").trim().split(/\s+/)[1] ?? "";
+  const name = first ? first[0].toUpperCase() + first.slice(1).toLowerCase() : "";
+  return name ? `${part}, ${name}` : part;
+}
+
+/** Плитки 2×2 пустого экрана — из состояния клиента: есть документы на подпись — первая плитка о них. */
+function tiles(toSign: number): [string, string, string][] {
+  return [
+    ["Сколько у меня денег?", "coins", "Сколько у меня денег?"],
+    toSign > 0 ? [`На подпись: ${toSign}`, "sign", ""] : ["Где мой платёж?", "docs", "Где мой платёж?"],
+    ["Повторить платёж", "repeat", "Повтори последний платёж"],
+    ["Траты за месяц", "statement", "Сколько я потратил в этом месяце?"],
+  ];
+}
+
+function isoOf(ddmmyyyy: string): string {
+  const [d, mo, y] = ddmmyyyy.split(".");
+  return `${y}-${mo}-${d}`;
+}
+
+/** Действие интерфейса из ответа: какой экран показать окном, с какими параметрами и что подсветить. Без окна —
+ *  вопросы не по теме, «почему», расчёты «хватит ли» и ошибки (запись 02.12 07:40, А). */
+export function windowOf(m: Bot, hasDraft: boolean, found: Doc[], account?: string): Win | null {
+  if (m.kind === "error" || m.kind === "refusal" || m.why) return null;
+  if (m.money) return { kind: "money" };
+  if (m.doc && hasDraft) {
+    const source = [...m.text.matchAll(/№\s?(\d{5,})/g)].map((x) => x[1]).find((n) => n !== m.doc?.id);
+    return { kind: "draft", id: m.doc.id, from: source };
+  }
+  if (found.length > 0) return { kind: "docs", ids: found.map((d) => d.id) };
+  if ((m.ops ?? []).includes("tz_spending") && account) {
+    const dates = [...m.text.matchAll(/(\d{2}\.\d{2}\.\d{4})/g)].map((x) => isoOf(x[1]));
+    return { kind: "statement", account, from: dates[0], to: dates[1], all: true }; // траты — по всем счетам, как в ответе
+  }
+  return null;
+}
+
+/** Ответ с окном: одна-две строки словами, окно в приложение, действия под ним; остальное — свёрнуто. */
+function BotWithWindow({ m, win, last, busy, onOption, onWhy, onSign, leave }: BotProps & { win: Win }) {
+  const lines = m.text.split("\n").filter(Boolean);
+  const head = win.kind === "money" ? (lines.find((l) => l.startsWith("Всего")) ?? lines[0]) : lines[0];
+  // то, что видно в окне, словами не повторяется: номера документов, реквизиты черновика, источник
+  const shown = /^(№|Источник|Платёж №|Назначение:|Счёт списания —|Счёт …|Всего:)/;
+  const more = lines.filter((l) => l !== head && !shown.test(l));
+  const warn = m.checks.filter((c) => c.result !== "passed");
+  const passed = m.checks.filter((c) => c.result === "passed");
+  return (
+    <div className="tz-msg tz-msg--bot tz-msg--win">
+      <p className="tz-msg__text tz-msg__lead">{head}</p>
+      <AppWindow win={win} />
+      {warn.map((c) => (
+        <p key={c.code} className="tz-warn" data-result={c.result}>
+          {c.text}
+        </p>
+      ))}
+      {m.alarm ? (
+        <div className="tz-alarm" role="alert">
+          <strong>Похоже на обман</strong>
+          {m.alarm.signals.map((s) => (
+            <p key={s}>{s}</p>
+          ))}
+          <p>Банк приостановил документ: пока идёт пауза, код не выдаётся и подпись не принимается.</p>
+        </div>
+      ) : null}
+      {win.kind === "draft" ? (
+        <div className="tz-msg__acts">
+          <button type="button" className={m.alarm ? "tz-second" : "tz-primary"} disabled={busy} onClick={() => onSign(win.id)}>
+            {m.alarm ? "Подписать после паузы" : "Подписать и отправить"}
+          </button>
+          <button type="button" className="tz-second" onClick={() => leave(`/tz/create/payment?doc=${win.id}`)}>
+            Изменить
+          </button>
+        </div>
+      ) : null}
+      {passed.length > 0 ? (
+        <details className="tz-fold">
+          <summary>Проверено: {passed.length}</summary>
+          <ul>
+            {passed.map((c) => (
+              <li key={c.code}>{c.text}</li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      {more.length > 0 ? (
+        <details className="tz-fold tz-fold--more">
+          <summary>Подробнее</summary>
+          <p className="tz-msg__more">{more.join("\n")}</p>
+        </details>
+      ) : null}
+      {m.options.length > 0 ? (
+        <div className="tz-msg__options">
+          {m.options.map((o) => (
+            <button key={o.id} type="button" className="tz-chip" disabled={busy} onClick={() => onOption(o)}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div className="tz-msg__pills">
+        {m.steps.length > 0 ? (
+          <details className="tz-fold tz-did tz-pill" aria-label="Что сделал помощник">
+            <summary>Что я сделал · {m.steps.length}</summary>
+            <ol>
+              {m.steps.map((s) => (
+                <li key={s.id} data-status={s.status}>
+                  <i aria-hidden="true">{STEP_MARK[s.status] ?? "•"}</i>
+                  <span>
+                    {s.title}
+                    {s.brief ? <small>{s.brief}</small> : null}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </details>
+        ) : null}
+        {last ? (
+          <button type="button" className="tz-why tz-pill" disabled={busy} onClick={onWhy}>
+            {WHY}
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 /** Остатки — те же карточки счетов, что на главной: номер, вид счёта, сумма крупно. */
 function MoneyCards() {
   const tz = useTz();
@@ -778,5 +928,41 @@ function WhySheet({ why, onClose }: { why: Why; onClose: () => void }) {
         ))}
       </ul>
     </Sheet>
+  );
+}
+
+const INTRO: [string, string, string][] = [
+  ["spark", "Помощник в банке", "Спросите о деньгах и платежах или поручите дело — словами, голосом или фото счёта."],
+  ["docs", "Ответ — с окном в раздел", "В ответе — экран приложения с тем, что нашёл помощник. Нажмите окно — откроется сам раздел."],
+  ["shield", "Подписываете только вы", "Помощник готовит черновик. Деньги уходят только после вашего кода, а ваши данные защищены."],
+];
+
+/** Знакомство поверх экрана: три подсказки, «Далее» и «Пропустить». */
+function Intro({ onDone }: { onDone: () => void }) {
+  const box = useRef<HTMLElement>(null);
+  const [step, setStep] = useState(0);
+  useModal(box, onDone);
+  const [icon, title, text] = INTRO[step];
+  return (
+    <div className="tz-veil tz-veil--center" role="presentation">
+      <section ref={box} tabIndex={-1} className="tz-dialog tz-intro" role="dialog" aria-modal="true" aria-label="Знакомство с помощником">
+        <span className="tz-intro__icon" aria-hidden="true">
+          <Icon name={icon} size={28} />
+        </span>
+        <p className="tz-intro__step">
+          {step + 1} из {INTRO.length}
+        </p>
+        <h2>{title}</h2>
+        <p className="tz-intro__text">{text}</p>
+        <div className="tz-intro__acts">
+          <button type="button" className="tz-link" onClick={onDone}>
+            Пропустить
+          </button>
+          <button type="button" className="tz-primary" onClick={() => (step + 1 < INTRO.length ? setStep(step + 1) : onDone())}>
+            {step + 1 < INTRO.length ? "Далее" : "Начать"}
+          </button>
+        </div>
+      </section>
+    </div>
   );
 }

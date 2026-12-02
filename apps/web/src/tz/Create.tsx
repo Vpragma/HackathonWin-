@@ -120,7 +120,8 @@ export function PaymentForm() {
     mode: "directory", payee: "", payeeUnp: "", payeeAccount: "", payeeBic: "", payeeBank: "",
     number: "", date: today(), urgency: "21", account: "", amount: "", purpose: "",
   }); // prettier-ignore
-  const [step, setStep] = useState(0);
+  // окно в приложение открывает черновик помощника сразу на последнем шаге (?step=4): поля уже заполнены
+  const [step, setStep] = useState(() => (editId && params.get("step") === "4" ? 3 : 0));
   const [docId, setDocId] = useState(editId);
   const [errors, setErrors] = useState<Partial<Record<keyof Form, string>>>({});
   const [dirty, setDirty] = useState(false);
