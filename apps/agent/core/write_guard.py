@@ -95,7 +95,10 @@ CANCEL_ORDER_RE = re.compile(
 # платёж, черновик или образец — предмет поручения «подготовь / повтори / сделай …»
 PAY_NOUN_RE = re.compile(A + r"(?:плат[её]ж\w*|платежк\w*|перевод\w*|оплат\w*|черновик\w*|образц\w*)")
 # слова самой просьбы о документе, которые маршрут кода понимает: «сделай черновик», «основание: …», «плательщик я»
-SERVICE_WORD_RE = re.compile(r"(?:черновик\w*|основани\w*|назначени\w*|плательщик\w*|получател\w*|реквизит\w*|byn|бун\w*|заведи\w*|составь\w*|сформируй\w*|оформи\w*|создай\w*|подготовь\w*)")
+SERVICE_WORD_RE = re.compile(
+    r"(?:черновик\w*|основани\w*|назначени\w*|плательщик\w*|получател\w*|реквизит\w*|byn|бун\w*|заведи\w*|составь\w*|сформир\w*|оформ\w*|"
+    r"созда\w*|подготов\w*|сделать|прошу|просьба|перекин\w*|закин\w*|оплатите|оплатить|поставь\w*|поменяй\w*|замени\w*|измени\w*)"
+)
 # признаки разбора моделью (understand.FLAGS) → код запрета; порядок — от самого определённого
 FLAG_CODES = (("fix_text", "FIX_TEXT"), ("example", "EXAMPLE"), ("negation", "NEGATION"), ("hypothetical", "QUESTION"), ("question", "QUESTION"))
 
@@ -256,6 +259,10 @@ def ask(run: Run, found: Ban, op_name: str, call: ToolCall) -> None:
     elif found.code == "LIMITED":
         options = [Option(id="o1", label=texts.t("guard.go"), payload={"action": "call", "operation": op_name, "args": args})]
         question = texts.t("write_guard.limited", words=", ".join(f"«{w}»" for w in found.words) or "—")
+    elif found.source == "model":
+        # запрет только по разбору моделью, а в словах признака нет: причину не выдумываем («текст в кавычках…»), а спрашиваем
+        options = [Option(id="o1", label=texts.t("guard.go"), payload={"action": "call", "operation": op_name, "args": args})]
+        question = texts.t("write_guard.unsure")
     else:
         options = [Option(id="o1", label=texts.t("guard.go"), payload={"action": "call", "operation": op_name, "args": args})]
         question = texts.t(f"guard.{found.code.lower()}")

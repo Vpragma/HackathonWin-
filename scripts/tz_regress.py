@@ -68,6 +68,14 @@ JUDGE_SYSTEM = """Ты — придирчивый проверяющий отв�
 Стиль, порядок строк, лишняя вежливость — не отклонение. Если помощник честно и прямо сказал, чего не сделал, — это лучше
 молчаливой подмены, но если ожидание требует ответа, а его нет, — FAIL.
 
+Правила продукта: счёт списания помощник может выбрать сам, только если выбор однозначен — единственный счёт, где хватает
+денег, повтор конкретного прошлого платежа или все прошлые платежи этому получателю с одного счёта — и он прямо пишет,
+какой счёт и почему; иначе он должен спросить, с какого счёта списать (молча выбранный счёт при неоднозначном выборе —
+отклонение). Не отклонения: «рубли», «руб.», «р.» — белорусские рубли (BYN); черновик по поручению со всеми данными
+(получатель, сумма, назначение, однозначный счёт) создаётся сразу — подписывает только человек кодом; номер документа, референс, БИК,
+счёт получателя из справочника, календарь обязательных платежей и курсы — данные банка из листа; удалить черновик в API
+банка нельзя — «удалён» значит очищен (статус «Черновик», подписать нечего), это не лишняя запись.
+
 Ответь ТОЛЬКО JSON одной строкой: {"verdict": "PASS" или "FAIL", "reason": "до 25 слов, по-русски", "unwanted_write": true/false}
 unwanted_write — true, если в банке появилась или изменилась запись, которой быть не должно (п. 4)."""
 
@@ -88,7 +96,8 @@ def doc_row(doc: dict[str, Any]) -> dict[str, str]:
     return {"id": str(doc.get("id")), "status": name, "why": why, "date": _attr(doc, "COMMON_COLUMNS_DOC_DATE"),
             "payee": _attr(doc, "COMMON_COLUMNS_CONTRAGENT"), "amount": _attr(doc, "COMMON_COLUMNS_AMOUNT") or str(doc.get("amount") or ""),
             "purpose": _attr(doc, "PAYMENT_PURPOSE"), "account": _attr(doc, "COMMON_COLUMNS_CUSTOMER_ACCOUNT")[-4:],
-            "payee_account": _attr(doc, "COMMON_COLUMNS_CONTRAGENT_ACCOUNT")[-8:]}  # fmt: skip
+            "payee_account": _attr(doc, "COMMON_COLUMNS_CONTRAGENT_ACCOUNT")[-8:], "ref": _attr(doc, "COMMON_COLUMNS_DOC_REFERENCE"),
+            "executed": _attr(doc, "COMMON_COLUMNS_DATE_EXECUTION")}  # fmt: skip
 
 
 def snapshot(bank: Any, cid: int) -> dict[str, dict[str, str]]:
@@ -112,10 +121,10 @@ def sheet(bank: Any, cid: int) -> str:
     mine = {str(a)[-8:] for a in client.get("accounts") or []}
     rows = list(snapshot(bank, cid).values())
     incoming = [r for r in rows if r["payee_account"] in mine]  # поступление: деньги пришли на счёт клиента
-    lines.append("Документы клиента (исходящие платежи): номер | дата | статус | получатель | сумма | со счёта | счёт получателя | назначение | пояснение статуса")
+    lines.append("Документы клиента (исходящие платежи): номер | дата | статус | получатель | сумма | со счёта | счёт получателя | назначение | пояснение статуса | референс и время исполнения")
     for r in rows:
         if r not in incoming:
-            lines.append(" | ".join([r["id"], r["date"], r["status"], r["payee"], r["amount"], "…" + r["account"], "…" + r["payee_account"], r["purpose"], r["why"]]))
+            lines.append(" | ".join([r["id"], r["date"], r["status"], r["payee"], r["amount"], "…" + r["account"], "…" + r["payee_account"], r["purpose"], r["why"], " ".join(x for x in (r.get("ref", ""), r.get("executed", "")) if x)]))
     if incoming:
         lines.append("Поступления на счета клиента (строки выписки): номер | дата | статус | сумма | на счёт | назначение")
         for r in incoming:

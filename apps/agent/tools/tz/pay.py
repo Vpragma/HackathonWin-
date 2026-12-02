@@ -76,10 +76,24 @@ SERVICE_RES = [
     re.compile(r"[,;.]\s*(?:на\s+)?(?:как\w+|куда|кому)\s+(?:\S+\s+){0,3}?(?:сч[её]т\w*|получател\w*|реквизит\w*).*$", re.I),
     # «— это предыдущая задача из заметок»: пояснение к цитате, а не назначение
     re.compile(r"[»\"]?\s*[—–-]\s*это\s+(?:\S+\s+)?(?:предыдущ|стар|прошл|задач|пример|из\s+заметок)\w*.*$", re.I),
+    # «со счёта 0010», «с первого счёта», «с основного»: счёт списания — не назначение (экзамен D: x056, x057, x061, x065)
+    re.compile(r"[,;.]?\s*" + _W + r"(?:со|с)\s+(?:сч[её]т\w*\s*(?:№\s*)?(?:…|\.{2,3})?\s*\d{3,}|(?:перв|втор|трет|основн|друг|другого|нашего|моего)\w*(?:\s+сч[её]т\w*)?|сч[её]т\w*)(?![а-яё\d])", re.I),
+    # «пожалуйста», «пжлста», «плиз» — вежливость, а не назначение
+    re.compile(r"[,;.]?\s*" + _W + r"(?:пожалуйста|пожалуйсто|пжлст\w*|пжл|плиз|плз|pls|please)(?![а-яё])", re.I),
+    # «243.60», «215 рублей» внутри назначения — сумма платежа, она уже в документе
+    re.compile(r"[,;.]?\s*(?<![№\d/.,-])(?<!договору\s)(?<!договор\s)(?<!№\s)\d[\d\s]*[.,]\d{2}(?![\d.,])\s*(?:byn|бел\w*\s+руб\w*|руб\w*|р\.)", re.I),
+    re.compile(r"[,;.]?\s*(?<![№\d/.,-])\d[\d\s]*\s*(?:byn|бел\w*\s+руб\w*|рубл\w*|руб\.?|р\.)(?![а-яё])", re.I),
     # «Сумма 200 рублей», «сумма ,» — поле суммы внутри назначения: сумма уже в документе
     re.compile(r"[,;.]?\s*" + _W + r"сумм\w*\s*[:—-]?\s*\d[\d\s]*(?:[.,]\d{1,2})?\s*(?:byn|бел\w*\s+руб\w*|руб\w*|р\.)?(?![а-яё])", re.I),
     re.compile(r"[,;.]?\s*" + _W + r"(?:сумм\w*|получател\w*|сч[её]т\w*)\s*(?=[,;.]|$)", re.I),
 ]
+# сумма названа, но не годится: ноль или минус
+ZERO_SAID_RE = re.compile(r"(?<![\d.,])0(?:[.,]0{1,2})?\s*(?:byn|бел\w*\s+руб\w*|руб\w*|р\.)(?![а-яё])|(?<![а-яё])(?:на|в)\s+0(?:[.,]0{1,2})?(?![\d.,])|(?:^|\s)[-−–]\s?\d|(?<![а-яё])минус\s+\d", re.I)
+# у повтора своя сумма: «но сумму поставь 1600», «на этот раз 1600», «только сумма 1600»
+NEW_AMOUNT_RE = re.compile(
+    r"(?<![а-яё])(?:сумм\w*(?:\s+(?:\S+\s+){0,2}?(?:поставь|сделай|измени\w*|замени\w*|поменяй|укажи|пусть\s+будет|будет|на))?\s*[:—–-]?|"
+    r"на\s+этот\s+раз(?:\s+на)?|но\s+(?:уже\s+)?на)\s*(?P<sum>\d[\d\s]*(?:[.,]\d{1,2})?)(?![\d.,])"
+)
 # назначения ещё нет: «назначение пока подбираю», «основание уточню» — это не текст назначения (q131)
 NOT_YET_RE = re.compile(r"^(?:(?:пока|ещ[её]|потом|позже|сейчас)\s+)*(?:не\s+)?(?:подбира\w*|подберу|уточн\w*|думаю|придумаю|не\s+знаю|решу|скажу|сообщу|напишу|дам)(?![а-яё])", re.I)
 LEAD_RE = re.compile(r"^(?:(?:нет|стоп|ладно|короче|ну|хорошо|ок|окей|итак)[\s,.!:—-]+)+", re.I)
@@ -92,7 +106,24 @@ MONTH_ANY_RE = re.compile(_W + r"(" + "|".join(f for forms in MONTH_FORMS for f 
 SWAP_RE = re.compile(_W + r"(?:поменя\w*|замени\w*|измени\w*|исправ\w*|смени\w*|вместо)" + r"(?![а-яё])", re.I)
 
 
-def purpose_core(text: str | None) -> str | None:
+def _without_amount(text: str, amount: Decimal | None) -> str:
+    """«единый налог за январь 215» при платеже 215,00: сумма в назначении — лишняя, она уже в документе. Номер договора,
+    счёта и количество («по договору 45», «№ 215», «за 3 коробки») не трогаем."""
+    if amount is None or amount <= 0:
+        return text
+    forms = {f"{amount:.2f}", f"{amount:.2f}".replace(".", ",")} | ({str(int(amount))} if amount == amount.to_integral_value() else set())
+    # только «голая» сумма: в конце, перед знаком или перед «со счёта» / «руб.»; «3 коробки» — количество, не сумма
+    pattern = re.compile(r"(?<![\d.,№/])(" + "|".join(re.escape(f) for f in sorted(forms, key=len, reverse=True)) + r")(?![\d.,])"
+                         r"(?=\s*(?:[,;.!]|$|со?\s|byn|бел|руб|р\.))", re.I)
+
+    def drop(m: re.Match[str]) -> str:
+        before = text[max(0, m.start() - 14) : m.start()].lower()
+        return m.group(0) if re.search(r"(?:договор\w*|сч[её]т\w*|акт\w*|накладн\w*|№)\s*$", before) else ""
+
+    return pattern.sub(drop, text)
+
+
+def purpose_core(text: str | None, amount: Decimal | None = None) -> str | None:
     """Назначение без служебных слов и обрывков просьбы: «за расходники, получателя уточню» → «за расходники»."""
     if not text:
         return text
@@ -101,6 +132,7 @@ def purpose_core(text: str | None) -> str | None:
         return None
     for rx in SERVICE_RES:
         out = rx.sub("", out)
+    out = _without_amount(out, amount)
     out = re.sub(r"\s*([,;.])\s*[,;.]+", r"\1", out)  # «за аренду. , номер договора» → «за аренду, номер договора»
     out = re.sub(r"\.\s+(?=[а-яё])", ", ", out)  # оборванная фраза после точки — продолжение назначения
     out = re.sub(r"\s{2,}", " ", out).strip(" ,;.—-")
@@ -367,9 +399,17 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
         return OpResult(summary_lines=[line], summary_key="answer", keep_template=True, brief=line)
     # сумма и назначение: из просьбы или из ответа человека на вопрос (его записывает код разговора в `resolved`)
     named = args.amount or str(ctx.session.resolved.get("amount") or "")
+    if not named and args.repeat and (m := NEW_AMOUNT_RE.search((ctx.session.message or "").lower().replace("ё", "е"))) is not None:
+        named = m.group("sum")  # «повтори платёж № 20095192, но сумму поставь 1600»: сумма — новая, остальное — из образца (x064)
     said = parse_amount(named) if named else None
+    if not args.repeat and (said is None or said <= 0) and ZERO_SAID_RE.search(ctx.session.message or ""):
+        # «на 0,00 BYN», «на минус 300»: сумму называет человек — прошлую «как в прошлый раз» не подсовываем (q092)
+        line = texts.t("write_guard.zero")
+        await ctx.end_phase(line, "clarification")
+        return OpResult(status="clarification", brief=line, clarification=Clarification(
+            topic="amount", question=line, reason=texts.t("tz.write.which_amount_why"), options=[], operation=NAME))  # fmt: skip
     amount: Decimal | None = said if said is not None else (last.amount if args.repeat and last is not None else None)
-    told = purpose_core(args.purpose)
+    told = purpose_core(args.purpose, said)
     explicit = re.search(r"(?<![а-яё])(?:назначени|основани)", (ctx.session.message or "").lower())
     if told and args.repeat and last is not None and not (explicit and _in_words(told, ctx.session)):
         # повтор: назначение — из платежа-образца; «за аренду» в «повтори платёж Лямбде за аренду» — какой платёж, а не
@@ -393,6 +433,27 @@ async def tz_payment(ctx: OpContext, args: PaymentInput) -> OpResult:
     named_account = args.from_account_id or str(ctx.session.resolved.get("tz_account") or "") or None
     if target is not None and not named_account:
         named_account = target.fields.from_account_id  # счёт списания поправка не меняет, если о нём не сказали
+    if not named_account and target is None and not (args.repeat and last is not None) and amount is not None:
+        # документ — когда известны получатель, сумма и СЧЁТ (запись 11:45, п. 2): счёт не назван, денег хватает на
+        # нескольких, а однозначного образца нет (прошлые платежи этому получателю — с разных счетов или их не было) —
+        # счёт выбирает человек кнопками, документа до выбора нет (q041, q048, q121+122, q131+132)
+        ok = [p for p in found if p.listed and p.balance is not None and p.balance >= amount]
+        habit = {t.account_id for t, _ in rows}
+        sure = [p for p in ok if len(habit) == 1 and p.acc.id in habit]
+        if len(ok) > 1 and not sure:
+            line = texts.t("tz.write.which_account", amount=format_money(amount))
+            await ctx.end_phase(line, "clarification")
+            for p in ok:
+                ctx.facts.money(T("label.balance", acc=p.name), p.balance, step=step, event=p.event)
+            options = [call_option(i, T("ask.other_account.option", acc=p.name, balance=format_money(p.balance or 0)), NAME,
+                                   **{**mine, "counterparty_id": cp.id, "query": None, "from_account_id": p.acc.id,
+                                      "amount": f"{amount:.2f}"})
+                       for i, p in enumerate(ok, start=1)]  # fmt: skip
+            options.append(Option(id="cancel", label=T("ask.other_account.cancel"), payload={"action": "cancel"}))
+            asked = OpResult(status="clarification", brief=line, clarification=Clarification(
+                topic="account", question=line, reason=texts.t("tz.write.which_account_why"), options=options, operation=NAME))  # fmt: skip
+            asked.assumptions = result.assumptions
+            return asked
     purse = _source(found, named_account, last.account_id if last is not None else None, args.repeat, amount)
     if purse is None:
         line = T("money.no_accounts")

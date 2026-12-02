@@ -875,6 +875,8 @@ class Orchestrator:
         m = undo.NOT_PAY_RE.search(low)
         if m is None or "?" in text or wishes.pay_clause(low[: m.start()] + " . " + low[m.end() :]):
             return False
+        if (run.ident.bank or "") == tz_talk.BANK and tz_route.ASKS_RE.search(low[m.end() :]):
+            return False  # «не плати Бете, лучше покажи, сколько я ей перевёл»: на вопрос отвечает маршрут (экзамен D: x081)
         if "set_assistant_rule" in intent.allowed_drafts(text):
             return False  # «никогда не плати ПромСнабу» — правило на будущее, а не отмена того, что ждёт подписи
         try:

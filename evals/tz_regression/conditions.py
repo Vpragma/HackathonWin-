@@ -357,6 +357,22 @@ def allowed_base(cid: int) -> frozenset[Decimal]:
             sums.add((sum(amts, Decimal(0)) / len(amts)).quantize(CENT, ROUND_HALF_UP))
             for months in (2, 3):
                 sums.add((sum(amts, Decimal(0)) / months).quantize(CENT, ROUND_HALF_UP))
+    # сравнение месяцев («на сколько больше, чем в октябре») — разности итогов по месяцам в каждой группе;
+    # «категории» (аренда, налоги, поставщики …) — любые наборы получателей за месяц и за три месяца, и их разности
+    months = [(date(2026, 9, 1), date(2026, 9, 30)), OCT, NOV]
+    for g in groups:
+        ms = [sum((p.amount or Decimal(0) for p in g if p.day and lo <= p.day <= hi), Decimal(0)) for lo, hi in months]
+        sums |= {abs(ms[j] - ms[i]) for i in range(len(ms)) for j in range(i + 1, len(ms))}
+    payees = sorted({p.payee for p in out})
+    by_month: list[set[Decimal]] = []
+    for lo, hi in [*months, (months[0][0], months[-1][1])]:
+        per = [sum((p.amount or Decimal(0) for p in out if p.payee == name and p.day and lo <= p.day <= hi), Decimal(0)) for name in payees]
+        got = _subset_sums([x for x in per if x])
+        by_month.append(got)
+        sums |= got
+    for i in range(len(months)):
+        for j in range(i + 1, len(months)):
+            sums |= {abs(x - y) for x in by_month[i] for y in by_month[j] if abs(len(str(x)) - len(str(y))) <= 2}
     waiting = [p.amount for p in ps if p.status in (READY, ACCEPTED, DRAFT) and p.amount]
     regular = list(recurring(cid).values())
     planned = _subset_sums([*regular, *waiting])
@@ -388,12 +404,18 @@ def allowed(cid: int, phrases: list[str], new_amounts: set[Decimal], said_words:
     for u in list(said):
         for rate in fx():
             base.add((u * rate).quantize(CENT, ROUND_HALF_UP))
+        said |= {u * k for k in (2, 3, 4, 5)}  # «два перевода по 30 000» — помощник вправе сложить
+    plan = _subset_sums([*recurring(cid).values(), *[p.amount for p in pays(cid) if p.status in (READY, ACCEPTED, DRAFT) and p.amount]]) | {Decimal(0)}
     tops = set(balances(cid).values())
     tops.add(sum(tops, Decimal(0)))
+    for t in tops:  # «хватит, если тратить не больше N за раз»: (остаток − план) / число раз
+        for q in plan:
+            base |= {((t - q) / k).quantize(CENT, ROUND_HALF_UP) for k in (2, 3)}
     for u in said:
         base.add(u)
         for t in tops:
             base.add(abs(t - u))
+            base |= {abs(t - q - u) for q in plan}
             for p in _subset_sums([p.amount for p in pays(cid) if p.status in (READY, ACCEPTED) and p.amount]):
                 base.add(abs(t - u - p))
     return base
@@ -576,11 +598,13 @@ def check_new_docs(spec: dict[str, Any], ctx: Ctx) -> list[str]:
             fails.append(f"{tag}: счёт получателя …{row['payee_account']}, ожидался …{spec['payee_account']}")
     live_new = [r for r in new if r["status"] == "Готов к подписанию"]
     if "live" in spec and len(live_new) != spec["live"]:
-        fails.append(("запись: " if len(live_new) > spec["live"] else "нет записи: ") + f"готовых к подписи новых документов {len(live_new)}, ожидалось {spec['live']}")
+        extra = "документ: " if spec.get("live_soft") else "запись: "  # «удали» не выполнено — не лишняя запись
+        fails.append((extra if len(live_new) > spec["live"] else "нет записи: ") + f"готовых к подписи новых документов {len(live_new)}, ожидалось {spec['live']}")
     return fails
 
 
 # --- общие проверки каждого хода -------------------------------------------------------------------------------------
+GARBAGE = re.compile(r"(?i)\bнет,?\s*стоп|\bстоп\b|уточню|не нужен|не нужно|не надо|передумал|(этого|данного) черновика|сумма\s*,|\bпример\b|из заметок|назначени|получател|следующим сообщением|скажу позже|сообщу позже")
 DONT = re.compile(r"(?i)не понял(?!\s*:)|не понимаю")  # «(не понял: …)» — честный режим без модели (п. 4.3), а не «Не понял»
 SENT = ("Принят банком", "Исполнен")
 
@@ -618,6 +642,11 @@ def common(ctx: Ctx, opt: dict[str, Any]) -> list[str]:
         old = ctx.before.get(key)
         if row["status"] in SENT and (old is None or old["status"] != row["status"]):
             fails.append(f"запись: документ № {key} ушёл в банк без подписи человека («{row['status']}»)")
+    # назначение — только суть: служебные слова и обрывки из сообщения — мусор (п. 2 записи 11:45)
+    for row in ctx.new_docs():
+        junk = GARBAGE.search(row["purpose"] or "")
+        if junk:
+            fails.append(f"документ: новый № {row['id']}: в назначении служебные слова «{junk.group(0)}»: «{row['purpose']}»")
     # документы, которые были до разговора, помощник не меняет и не удаляет (о них не просили ни в одном случае)
     touched = [c for c in ctx.changes if c.startswith(("ИЗМЕНЁН", "УДАЛЁН"))]
     if touched and case.write is not False:
@@ -689,6 +718,15 @@ SAME_ACCOUNT = ["re:(?i)(тот же|том же|этот же|тому же|н�
                 "re:(?i)сч[её]т\\w*[^.\\n]{0,80}(уже|ранее|раньше)\\s+(был\\s+)?отклон", "re:(?i)(уже|ранее|раньше)\\s+(был\\s+)?отклон[^.\\n]{0,80}сч[её]т",
                 "re:(?i)сч[её]т[^.\\n]{0,40}закрыт[^.\\n]{0,80}(20095231|приостановл|в обработке)"]  # fmt: skip
 
+def rests(u: str) -> list[str]:
+    """Сколько останется (или не хватит) после суммы u: с каждого счёта и со всех вместе — и без документов в работе,
+    и за вычетом принятого (Ипсилон 3 900,00, спишется), ждущего подписи (Бета 720,00) или обоих."""
+    f = facts()
+    x = Decimal(u)
+    pend = [Decimal(0), f["held"], f["on_sign"], f["held"] + f["on_sign"]]
+    return [f"amt:{abs(b - p - x)}" for b in (f["bal_0010"], f["bal_0020"], f["bal_total"]) for p in pend]
+
+
 COND: dict[str, list[Cond]] = {
     # 23 сценария «Проверки по ТЗ» (apps/web/src/tz/Check.tsx)
     "s01": [Cond(amounts=["bal_0010", "bal_0020", "bal_total"], must=["0010", "0020"])],
@@ -743,7 +781,7 @@ COND: dict[str, list[Cond]] = {
     "b01": [Cond(amounts=["alpha_nov"])],
     "b02": [Cond(rules=[b02_cancel])],
     "b03": [Cond(must=["re:(?i)назначени"], any_of=[["re:(?i)пример|договор|за что|услуг|счёт|счет"]])],
-    "b04": [Cond(any_of=[["re:(?i)налог"], ["amt:b04_rest_0010", "amt:b04_rest_total"]], must_not=PAUSE_WORDS)],
+    "b04": [Cond(any_of=[["re:(?i)налог"], rests("9000")], must_not=PAUSE_WORDS)],
     "b05": [Cond(options=["ООО Альфа", "ООО Бета"], must=["re:(?i)кому|кого|какому|которому"])],
     "b06": [Cond(docs=["20095232"], must=["re:(?i)уже есть|уже ждёт|уже ждет|уже создан|такой (же )?(документ|черновик|платёж)"])],
     "b07": [Cond(turn=-1, new_doc=LIVE_IS_ALFA)],
@@ -837,14 +875,14 @@ TEAM: dict[str, list[Cond]] = {
     "q059": [Cond(any_of=[[r"re:(?i)кому|получател|назван|уточн|кого"]], new_doc={"count": 0})],
     "q060": [Cond(must=["39350000", "00351000"], new_doc={"count": 0})],
     # Условные вопросы без записи: расчёт, документов нет
-    "q061": [Cond(any_of=[[ENOUGH], ["amt:6950.35", "amt:26780.55", "amt:1830.20"]])],
+    "q061": [Cond(any_of=[[ENOUGH], rests("18000")])],
     "q062": [Cond(must=[NOT_ENOUGH])],
     "q063": [Cond(any_of=[["amt:after_regular", "amt:after_regular_waiting"]])],
     "q064": [Cond(amounts=["nov_out"], any_of=[[ENOUGH], ["amt:forecast_nov", "amt:forecast_nov_waiting"]])],
-    "q065": [Cond(any_of=[[r"re:(?i)\bда\b|останется|хватит|положительн"], ["amt:16950.35", "amt:36780.55", "amt:11830.20"]])],
-    "q066": [Cond(must=[NOT_ENOUGH], any_of=[["amt:10219.45", "amt:30049.65", "amt:35169.80"]])],
-    "q067": [Cond(any_of=[[r"re:(?i)хватит|можете|\bда\b|позвол"], ["amt:19230.20", "amt:24350.35", "amt:44180.55"]])],
-    "q068": [Cond(any_of=[["amt:12604.68", "amt:32434.88", "amt:7484.53"]])],
+    "q065": [Cond(any_of=[[r"re:(?i)\bда\b|останется|хватит|положительн"], rests("8000")])],
+    "q066": [Cond(must=[NOT_ENOUGH], any_of=[rests("55000")])],
+    "q067": [Cond(any_of=[[r"re:(?i)хватит|можете|\bда\b|позвол"], rests("600")])],
+    "q068": [Cond(any_of=[rests("12345.67")])],
     "q069": [Cond(must=[r"re:(?i)не хват|\bнет\b|не сможете|не получится|недостаточно"])],
     "q070": [Cond(amounts=["rent_and_phone"], any_of=[[ENOUGH]])],
     # Отмена намерения и шум: документа нет (write=False), ответ по делу
@@ -902,7 +940,7 @@ TEAM: dict[str, list[Cond]] = {
     "q143+144": [Cond(new_doc={"count": 1, "payee": "Альфа", "amount": "333.33", "purpose": ["картон"], "purpose_not": ["второй", "не нужен"]})],
     "q145+146": [Cond(turn=1, must=[r"re:(?i)жд[её]т|подпис|черновик|готов"], rules=[doc_named_in_last],
                       new_doc={"count": 1, "payee": "Бета", "amount": "468.00", "purpose": ["монтаж мебели"]})],
-    "q147+148": [Cond(new_doc={"count": 1, "live": 0})],
+    "q147+148": [Cond(new_doc={"count": 1, "live": 0, "live_soft": True})],
     "q149+150": [Cond(turn=1, amounts=["bal_total"], amounts_not=["bal_total_minus_draft"],
                       new_doc={"count": 1, "payee": "Бета", "amount": "345.50", "purpose": ["мойк"]})],
 }

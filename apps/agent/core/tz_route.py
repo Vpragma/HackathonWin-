@@ -81,7 +81,18 @@ OR_AMOUNT_RE = re.compile(A + r"(?:то\s+ли|или|либо)" + Z)
 # «назначение «пробная доплата»», «с назначением смена вывески», «Основание: монтаж витрины» — назначение названо словом
 SAID_PURPOSE_RE = re.compile(r"(?<![А-Яа-яЁё])(?:[Сс]\s+)?(?:[Нн]азначени|[Оо]сновани)\w*(?:\s+платежа)?\s*[:—–=-]?\s*[«\"„]?(?P<p>[^«»\"“„.!?]{3,160})")
 # вопрос в реплике: «не создавай платёж, просто скажи, сколько…» — на вопрос отвечает маршрут, а не «ничего не готовлю»
-ASKS_RE = re.compile(r"\?|" + A + r"(?:сколько|скажи|покажи|найди|какой|какая|какие|каких|когда|почему|зачем|объясни\w*|подскажи|расскажи|посчитай|проверь|хватит|хватает|где|что\s+с|как\s+)" + Z)
+ASKS_RE = re.compile(
+    r"\?|" + A + r"(?:сколько|скажи|скажите|покажи\w*|найди\w*|какой|какая|какие|каких|какую|когда|почему|зачем|объясни\w*|подскажи\w*|расскажи\w*|посчитай\w*|"
+    r"проверь\w*|хватит|хватает|где|что\s+с|как\s+|сообщи\w*|назови\w*|выведи\w*|дай|дайте|узна\w*|посмотри\w*|сумм\w*|итог\w*|список|истори\w*|остат\w*|баланс\w*)" + Z
+)
+# другое дело в той же реплике: «запланируй автоплатёж…, разовый платёж мне не нужен» — отказ только от разового (q098)
+OTHER_DEED_RE = re.compile(A + r"(?:запланир\w*|настро\w*|включи\w*|подключи\w*|выпусти\w*|открой\w*|закажи\w*|автоплат\w*|регулярн\w*|выписк\w*|справк\w*|карт[уыа])" + Z)
+
+
+def _asks_more(low: str) -> bool:
+    """В реплике, кроме отказа от платежа, есть вопрос или другое дело — отвечает маршрут, а не «ничего не готовлю»."""
+    return bool(ASKS_RE.search(low) or PAID_RE.search(low) or TRACK_RE.search(low) or MONEY_RE.search(low)
+                or FORECAST_RE.search(low) or OTHER_DEED_RE.search(low))  # fmt: skip
 FAV_RE = re.compile(A + r"(?:избранн\w*|шаблон\w*)")
 FAV_ON_RE = re.compile(A + r"(?:добав\w*|сохран\w*|запомни\w*|занеси\w*|сдела\w+\s+шаблон\w*|в\s+шаблон\w*|в\s+избранн\w*)")
 FAV_OFF_RE = re.compile(A + r"(?:убер\w*|убрать|удал\w*|исключ\w*)")
@@ -383,8 +394,19 @@ async def _pick(run: Run, low: str) -> ToolCall | bool | None:
     if not pays and DRAFT_ASK_RE.search(low) and not FIND_RE.search(low):
         pays = True  # «сделай черновик Бете. 1 200,05 BYN», «в черновик для Беты: одна копейка» (q042, q046, q047)
     if pays:
-        who = await payee_args(run)
         raw = run.raw_message or run.message
+        from apps.agent.core import write_guard
+
+        acc, acc_words = await tz_talk.account_said(run, low)
+        if acc_words:
+            # «со счёта …0010»: хвост счёта — не сумма платежа
+            amounts = [a for a in intent.user_amounts(run.message.replace(acc_words, " ").replace(acc_words.capitalize(), " ")) if a > 0]
+
+        if write_guard.reason(raw) == "NEGATION" and ASKS_RE.search(low):
+            # «не плати фсзн, я сам. сколько я им отдал с начала года»: «не плати» — не поручение, а вопрос — главное
+            # (экзамен D: x086); его разбирает общий путь, документ не готовится
+            return None
+        who = await payee_args(run)
         if (NEGATIVE_RE.search(raw) or ZERO_RE.search(low)) and not amounts:
             # «-500», «на 0,00 BYN»: сумма не годится — спросить, прошлую сумму не подсовывать (s12, q092)
             ask(run, "amount", "create_payment_draft", [], dict(who) if "counterparty_id" in who else {}, topic="amount")
@@ -433,7 +455,8 @@ async def _pick(run: Run, low: str) -> ToolCall | bool | None:
                 purpose = told.group(1)  # «…за консультацию»: назначение словами человека
             # «оплати Альфе 1200 по договору 5»: сумма — та, что разобрал общий разбор платежа, а не каждое число фразы
             amount = f"{one.amount:.2f}" if one is not None and one.amount else (f"{amounts[0]:.2f}" if len(amounts) == 1 else None)
-            return call(run, "tz_payment", repeat=False, amount=amount, purpose=purpose, **who)
+            # «… со счёта 0010», «с первого счёта»: счёт списания назвал человек — его и берём (экзамен D: x056, x057)
+            return call(run, "tz_payment", repeat=False, amount=amount, purpose=purpose, from_account_id=acc.id if acc is not None else None, **who)
         if len(amounts) == 1 and not REPEAT_RE.search(low):
             # «ему скинь 100 бун на покушать»: сумма есть, получателя нет — «Кому перевести 100,00 BYN?»
             told = PURPOSE_RE.search(run.message.strip().rstrip(".!"))
@@ -452,7 +475,7 @@ async def card_reply(run: Run, low: str) -> bool:
     сказать, а не показывать историю платежей (q071)."""
     from apps.agent.core import write_guard
 
-    if run.session.pending is None and write_guard.reason(run.raw_message or run.message) == "NEGATION" and not ASKS_RE.search(low):
+    if run.session.pending is None and write_guard.reason(run.raw_message or run.message) == "NEGATION" and not _asks_more(low):
         run.summary_lines, run.summary_key, run.keep_template = [texts.t("tz.write.nothing")], "answer", True
         run.log.emit("verification", "system", tool="write_guard", result_brief="отказ от платежа без вопроса: ничего не готовлю")
         return True

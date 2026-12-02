@@ -370,12 +370,14 @@ async def _everyone(ctx: OpContext, args: PaymentsInput) -> OpResult:
             result.summary_lines, result.brief, result.keep_lines = [line], line, 1
             return result
         rows = [r for r in rows if r[1].id in {p.acc.id for p in chosen}]
-    if not rows and period.explicit:
-        line = T("spend.none", span=T("spend.span", date_from=format_date(period.date_from), date_to=format_date(period.date_to)),
-                 place=T("spend.place_all"))
+    span = T("spend.span", date_from=format_date(period.date_from), date_to=format_date(period.date_to))
+    if not rows and period.explicit and await all_payments(ctx, date(2000, 1, 1), date(2100, 1, 1)):
+        # спросили о платежах — и ответ о платежах, а не «трат нет» (q083)
+        line = T("payments.none_period", span=span, place=T("spend.place_all"))
         result.summary_lines, result.brief, result.keep_lines = [line, T("payments.source")], line, 2
         return result
     if not rows:
+        # платежей нет вовсе — «история пуста» и остаток, который есть (сценарий 14, q083, q089), за любой период
         lines = [T("payments.history_empty")]
         for p in (x for x in await purses(ctx) if x.listed and x.balance is not None):
             fact = ctx.facts.money(T("label.balance", acc=p.name), p.balance or Z, step=step, event=p.event)

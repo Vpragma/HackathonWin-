@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Any
 from apps.agent import texts
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.tz import work
+from apps.common.operations import RiskClass
 
 if TYPE_CHECKING:
     from apps.agent.core.orchestrator import Orchestrator, Run
@@ -57,12 +58,20 @@ TRACK_MARK = "track.source"
 PAYMENTS_RE = re.compile(A + r"(?:плат[её]ж\w*|платёжк\w*|платежк\w*|документ\w*|перевод\w*|оплат\w*|поручени\w*|что\s+(?:у\s+меня\s+)?(?:сейчас\s+)?(?:на|в)\s+|что\s+(?:там\s+)?вис\w*)")
 FORECAST_RE = re.compile(A + r"(?:хват(?:ит|ает|ило)|останется|остан(?:усь|емся)\s+(?:ли\s+)?(?:с|в)|не\s+хватать|не\s+хватит|смогу\s+ли|могу\s+ли\s+(?:я\s+)?себе\s+позволить|уйду\s+(?:ли\s+)?в\s+минус|в\s+минус)")
 UNKNOWN_PAYEE_RE = re.compile(r"Контрагента «([^»]+)» нет")
+# имя, которого нет в данных банка, в любом тексте ответа: «Контрагента «Омеге» нет», «…по запросу «Омеге» не нашёл»
+UNKNOWN_ANY_RE = re.compile(r"(?:Контрагента|контрагента|получателя|Получателя)(?:\s+по\s+запросу)?\s+«([^»]{3,40})»\s+(?:нет|не\s+наш[её]л)")
 MORE_RE = re.compile(r"^И ещё (?:платежей|документов): (\d+)\.$")
 ROW_RE = re.compile(r"^№ (\d+) от (\d{2}\.\d{2}\.\d{4})")
 ACC_IN_TEXT_RE = re.compile(r"(?:сч[её]т\w*|рахун\w*|account)\s+(?:с\s+окончанием\s+|на\s+|№\s*)?(?:…|\.\.\.)?(\d{4})(?!\d)", re.IGNORECASE)
 ONLY_ONE_RE = re.compile(A + r"(?:единственн\w*|одн(?:ом|ого)\s+(?:моём\s+|моем\s+)?(?:банковском\s+)?сч[её]т\w*)")
 BALANCE_OPS = frozenset({"get_balances", "get_balance", "get_account_summary"})
 GENERAL_DOC_OPS = ("get_document_status", "list_documents")
+PERIOD_SAID_RE = re.compile(r"(?i)обратн\w*\s+порядк|раньше\s+начала|такой\s+даты\s+нет|нет\s+в\s+календаре|несуществующ\w*\s+дат")
+# операции, чей успешный ответ — уже ответ на вопрос: проверщик его не подменяет списком документов в работе
+ANSWER_OPS = frozenset({"tz_money", "tz_spending", "tz_open", "tz_payments", "tz_forecast", "tz_favorite"})
+MONEY_IN_LINE_RE = re.compile(r"\d,\d{2}[\s\u00a0\u202f]*(?:BYN|USD|EUR)")
+# поручение или отказ от него: «заплати», «подготовь», «создай», «не создавай», «стоп» — не вопрос о документах в работе
+ORDER_WORDS_RE = re.compile(A + r"(?:за|о)?плати(?:те)?(?![а-яё])|переведи|перечисли|подготов\w*|созда\w*|сдела\w*\s+(?:плат|черновик|документ)|оформ\w*|не\s+(?:нужно|надо|созда\w*|готов\w*)|стоп(?![а-яё])|передумал\w*|отмен\w*|удали\w*")
 TRACK_WORDS_RE = re.compile(A + r"(?:что\s+(?:там\s+)?с\s+(?:мо\w+\s+)?(?:плат[её]ж\w*|оплат\w*|перевод\w*|документ\w*)|где\s+(?:мо[йяи]\s+)?(?:плат[её]ж\w*|перевод\w*|деньги)|статус\w*\s+(?:плат|док))")  # общие операции документов: этапов банка из ТЗ не знают
 # вопрос об остатке по-английски и по-белорусски: правила его не узнают — остаток всё равно должен быть (m1, m2)
 FOREIGN_MONEY_RE = {
@@ -389,7 +398,22 @@ class Checker:
             asked = {s for p in run.understood.parts for s in p.statuses}
             if asked and not groups:
                 groups = [g for g, stages in work.GROUPS.items() if asked & set(stages)] or groups
-        general = [s for s in run.steps if s.operation in GENERAL_DOC_OPS]
+        # Правило C1 и главного: заменяем, только если ответ дала общая операция документов или ответа нет вовсе.
+        # «успешные», «проведённые», «завершённые» — об исполненных: сами по себе замену не запускают
+        groups = [g for g in groups if g != "executed"]
+        if any(self.orch._risk(st.operation) is RiskClass.DRAFT for st in run.steps):  # noqa: SLF001
+            return  # в ходе была запись или отмена («удали этот черновик»): её ответ не подменяем
+        from apps.agent.core import write_guard
+
+        if ORDER_WORDS_RE.search(low(text)) or write_guard.reason(text) is not None:
+            return  # «заплати…, нет, стоп, не создавай черновик» — поручение или отказ от него, а не вопрос о документах (q075)
+        answered = [st for st in run.steps if st.status == "ok" and st.operation in ANSWER_OPS]
+        tracked = any(n == "tz_payments" and a.get("mode") == "track" for n, a in calls_made(run))
+        why_rejected = "rejected" in groups and bool(work.WHY_RE.search(low(text)))
+        if answered and not tracked and not why_rejected:
+            return  # ответ чтения уже есть (остатки, траты, раздел, платежи не в режиме track) — он и есть ответ (q016, q024, q027, q149)
+        # «почему отклонили платёж Ипсилону» — нужен сам отказ с кодом и причиной (К5), даже если ответила другая операция
+        general = [st for st in run.steps if st.operation in GENERAL_DOC_OPS]
         about_docs = PAYMENTS_RE.search(low(text)) or re.search(r"подп\w{0,2}с|обработ|обрабатыва|отклон|черновик", low(text))
         # «что там с платежом на 720», «где мой платёж Бете» без ответа операцией — тоже о документах в работе (x158)
         fate = TRACK_WORDS_RE.search(low(text)) and not any(o.startswith("tz_") for o in ops_done(run))
@@ -562,12 +586,16 @@ class Checker:
         run = self.run
         if run.error is not None or run.refusal is not None or run.drafts:
             return
+        if any(PERIOD_SAID_RE.search(x) for x in answer_lines(run)):
+            return  # ответ уже назвал ошибку периода — молчим
         for bad in bad_dates(run):
             self.note("period", f"даты {bad} нет в календаре", line=T("period_invalid", date=bad))
         asked = asked_period(run)
         if asked is None:
             return
         lines = answer_lines(run)
+        if any(PERIOD_SAID_RE.search(x) for x in lines):
+            return  # операция сама сказала, что даты в обратном порядке или такой даты нет: вторая строка только собьёт
         used = used_period(lines, run)
         if used == (asked.start, asked.end):
             if asked.reversed:
@@ -736,24 +764,33 @@ class Checker:
         return max(1, len(failed) + (0 if failed and len(failed) == len(sent) else 1)) if sent else 1
 
     def names(self) -> None:
-        """«Контрагента «Омеге» нет» — имя в именительном падеже: «Омега» (сценарий 10)."""
+        """«Контрагента «Омеге» нет» — имя в именительном падеже: «Омега» (сценарий 10). Везде, где человек видит текст:
+        ответ, вопрос, шаги «Что я сделал», строки под ответом, ошибка."""
         run = self.run
+        seen = list(answer_lines(run)) + [st.brief for st in run.steps if st.brief]
+        if run.error is not None:
+            seen.append(run.error.what)
+        found = {m.group(1) for x in seen for m in UNKNOWN_ANY_RE.finditer(x)}
+        swap = {w: nominative(w) for w in found if nominative(w) != w}
+        if not swap:
+            return
 
         def fix(text: str) -> str:
-            return UNKNOWN_PAYEE_RE.sub(lambda m: f"Контрагента «{nominative(m.group(1))}» нет", text)
+            for old, new in swap.items():
+                text = text.replace(f"«{old}»", f"«{new}»")
+            return text
 
-        changed = False
         if run.clarification is not None:
-            new = fix(run.clarification.question)
-            if new != run.clarification.question:
-                run.clarification.question = new
-                changed = True
-        if run.summary_lines:
-            new_lines = [fix(x) for x in run.summary_lines]
-            changed = changed or new_lines != run.summary_lines
-            run.summary_lines = new_lines
-        if changed:
-            self.note("names", "имя контрагента не в именительном падеже — исправлено", fixed=True)
+            run.clarification.question = fix(run.clarification.question)
+        run.summary_lines = [fix(x) for x in run.summary_lines]
+        run.summary_blocks = [[fix(x) for x in b] for b in run.summary_blocks]
+        for st in run.steps:
+            st.brief = fix(st.brief)
+        if run.layout is not None and run.layout.more_text:
+            run.layout = run.layout.model_copy(update={"more_text": [fix(x) for x in run.layout.more_text]})
+        if run.error is not None:
+            run.error = run.error.model_copy(update={"what": fix(run.error.what), "why": fix(run.error.why)})
+        self.note("names", "имя контрагента не в именительном падеже — исправлено везде: " + ", ".join(f"{a} → {b}" for a, b in swap.items()), fixed=True)
 
     def lang(self) -> None:
         """Вопрос по-английски или по-белорусски — главные строки ответа на его языке (шаблоны tz.lang.*)."""

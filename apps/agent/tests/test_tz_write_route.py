@@ -171,3 +171,66 @@ def test_conditional_payment_checks_money(site, text: str) -> None:
     r = site.chat(text)
     assert _docs(site) == before, r["summary"]
     assert "не хватает" in r["summary"] or "Не хватит" in r["summary"], r["summary"]
+
+
+@pytest.mark.parametrize(
+    ("text", "tail"),
+    [
+        ("зплати бете 2300 за услуги по договору 45 со второго счёта", "0020"),  # экзамен D: x061
+        ("заплати альфе 150 за товар с первого счёта", "0010"),
+        ("переведи Бете 300 за упаковку со счёта 0020", "0020"),
+        ("Оплати Альфе 120 за доставку со счета …0010, пожалуйста", "0010"),
+        ("отправь бете 99 за услуги с 2 счёта", "0020"),
+    ],
+)
+def test_named_source_account_and_clean_purpose(site, text: str, tail: str) -> None:
+    """x056, x057, x061, x065: счёт списания назвал человек — он и в документе; в назначении нет «со второго счёта»,
+    «пожалуйста» и самой суммы."""
+    before = _docs(site)
+    r = site.chat(text)
+    new = [d for k, d in _docs(site).items() if k not in before]
+    assert r["kind"] == "confirmation_required" and len(new) == 1, r["summary"]
+    assert _attr(new[0], "COMMON_COLUMNS_CUSTOMER_ACCOUNT").endswith(tail), _attr(new[0], "COMMON_COLUMNS_CUSTOMER_ACCOUNT")
+    purpose = _attr(new[0], "PAYMENT_PURPOSE").lower()
+    assert "сч" not in purpose.replace("счёту", "").replace("счету", "") and "пожалуйста" not in purpose, purpose
+    _clean(site, r)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "повтори платёж бете 20095195 но сумму поставь 1600",  # экзамен D: x064
+        "повтори платёж № 20095195, сумма 1600",
+        "повтори 20095195, только на этот раз 1600",
+        "сделай такой же платёж как 20095195, но на 1600",
+        "повтори документ 20095195, сумму измени на 1600",
+    ],
+)
+def test_repeat_with_new_amount(site, text: str) -> None:
+    before = _docs(site)
+    r = site.chat(text)
+    new = [d for k, d in _docs(site).items() if k not in before]
+    if r["kind"] == "clarification" and r.get("options"):  # без модели понято не всё — документ по кнопке
+        r = site.chat("", session_id=r["session_id"], option_id=r["options"][0]["id"])
+        new = [d for k, d in _docs(site).items() if k not in before]
+    assert len(new) == 1 and _attr(new[0], "COMMON_COLUMNS_AMOUNT") == "1600.00", (r["summary"], [_attr(d, "COMMON_COLUMNS_AMOUNT") for d in new])
+    _clean(site, r)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "не плати Бете пока, лучше покажи сколько я ей перевёл в ноябре",  # экзамен D: x081
+        "не плати Гамме а скажи сколько я ей отправил в октябре",  # x088
+        "Альфе не плати. Сколько я ей заплатил в ноябре?",
+        "не надо платить бете, скажи сколько ушло ей в ноябре",
+        "не переводи гамме ничего, покажи сколько я заплатил гамме в ноябре",
+    ],
+)
+def test_refusal_keeps_the_question(site, text: str) -> None:
+    """«Не плати X, а скажи, сколько…» — документа нет, а на вопрос ответ есть (не «ничего не делаю»)."""
+    before = _docs(site)
+    r = site.chat(text)
+    assert _docs(site) == before, r["summary"]
+    assert any(s["operation"] == "tz_payments" for s in r.get("steps") or []), r["summary"]  # на вопрос ответили
+    assert "ничего не делаю" not in r["summary"] and "не готовлю" not in r["summary"], r["summary"]
