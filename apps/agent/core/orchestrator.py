@@ -75,6 +75,7 @@ from apps.agent.core.prompt import (
     wrap_bank_data,
 )
 from apps.agent.core.sessions import Identity, LastAsk, PendingClarification, Session, Store
+from apps.agent.core.understand import Understanding
 from apps.agent.explain import answer_rules, balance_words
 from apps.agent.explain.errors import explain_agent_error, explain_bank_error
 from apps.agent.explain.numbers import (
@@ -443,6 +444,9 @@ class Run:
     clock_today: Any = None  # сегодня по часам сервиса
     tz_picked: ToolCall | None = None  # банк из ТЗ: что код уже понял в просьбе, которую передал модели целиком
     tz_rest: list[str] = field(default_factory=list)  # и какие слова остались неузнанными
+    # разбор просьбы моделью в структуру (core/understand.py, запись 02.12 11:45, п. 4.1): маршрут кода, защита записи и
+    # проверщик ответа сверяются с ним; без модели — None
+    understood: Understanding | None = None
     suspended: PendingClarification | None = None  # вопрос, посреди которого человек спросил о другом
     replaced: Document | None = None  # прежний документ, который заменяет новый (apps/agent/core/again.py)
     dropped: list[str] = field(default_factory=list)  # прежние документы, которые сторож отменил, когда новый был готов
