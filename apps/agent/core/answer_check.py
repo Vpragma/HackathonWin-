@@ -62,7 +62,8 @@ ROW_RE = re.compile(r"^№ (\d+) от (\d{2}\.\d{2}\.\d{4})")
 ACC_IN_TEXT_RE = re.compile(r"(?:сч[её]т\w*|рахун\w*|account)\s+(?:с\s+окончанием\s+|на\s+|№\s*)?(?:…|\.\.\.)?(\d{4})(?!\d)", re.IGNORECASE)
 ONLY_ONE_RE = re.compile(A + r"(?:единственн\w*|одн(?:ом|ого)\s+(?:моём\s+|моем\s+)?(?:банковском\s+)?сч[её]т\w*)")
 BALANCE_OPS = frozenset({"get_balances", "get_balance", "get_account_summary"})
-GENERAL_DOC_OPS = ("get_document_status", "list_documents")  # общие операции документов: этапов банка из ТЗ не знают
+GENERAL_DOC_OPS = ("get_document_status", "list_documents")
+TRACK_WORDS_RE = re.compile(A + r"(?:что\s+(?:там\s+)?с\s+(?:мо\w+\s+)?(?:плат[её]ж\w*|оплат\w*|перевод\w*|документ\w*)|где\s+(?:мо[йяи]\s+)?(?:плат[её]ж\w*|перевод\w*|деньги)|статус\w*\s+(?:плат|док))")  # общие операции документов: этапов банка из ТЗ не знают
 # вопрос об остатке по-английски и по-белорусски: правила его не узнают — остаток всё равно должен быть (m1, m2)
 FOREIGN_MONEY_RE = {
     "en": re.compile(r"\b(?:how\s+much\s+(?:money|cash)|balances?|my\s+accounts?|money\s+(?:do\s+i\s+have|on\s+my|in\s+my))\b", re.I),
@@ -262,7 +263,7 @@ def asked_period(run: Run) -> Asked | None:
             return None
         a, b = got  # type: ignore[misc]
         return Asked(min(a, b), max(a, b), a > b, m.group(0))
-    m = re.search(A + r"(?:за|на)\s+(\d{1,2}\.\d{1,2}\.\d{4})(?!\s*[–—-]|\s+по)", text)
+    m = re.search(A + r"(?:за|на)\s+(\d{1,2}\.\d{1,2}(?:\.\d{4})?)(?![\d.]|\s*[–—-]|\s+по)", text)
     if m and (one := _date(m.group(1), year)) is not None:
         return Asked(one, one, False, m.group(0))
     return None
@@ -332,13 +333,20 @@ class Checker:
             run.summary_blocks, run.summary_block_ops, run.layout, run.clarification, run.error = before
             run.summary_lines = [x for b in run.summary_blocks for x in b]
             return False
-        if run.error is not None or name not in run.summary_block_ops:
-            run.summary_blocks, run.summary_block_ops, run.layout, run.clarification, run.error = before
-            run.summary_lines = [x for b in run.summary_blocks for x in b]
-            return False
         drop = replace or set()
         old_ids = {id(b) for b in before[0]}
         fresh = [(b, o) for b, o in zip(run.summary_blocks, run.summary_block_ops, strict=False) if id(b) not in old_ids]
+        asked_back = run.clarification is not None and before[3] is None and run.clarification.operation == name
+        if asked_back and not fresh and run.error is None:
+            # «Платежей Бете с 03.11 по 12.11 нет. Показать за всё время?» — это и есть ответ на спрошенные дни (x036)
+            kept_old = [(b, o) for b, o in zip(before[0], before[1], strict=False) if o not in drop]
+            run.summary_blocks, run.summary_block_ops = [b for b, _ in kept_old], [o for _, o in kept_old]
+            run.summary_lines = [x for b in run.summary_blocks for x in b]
+            return True
+        if run.error is not None or not fresh:
+            run.summary_blocks, run.summary_block_ops, run.layout, run.clarification, run.error = before
+            run.summary_lines = [x for b in run.summary_blocks for x in b]
+            return False
         kept = [(b, o) for b, o in zip(run.summary_blocks, run.summary_block_ops, strict=False) if id(b) in old_ids and o not in drop]
         # новый ответ — первым, прежние блоки других операций (не заменённые) — после
         keep = [*fresh, *kept]
@@ -383,7 +391,9 @@ class Checker:
                 groups = [g for g, stages in work.GROUPS.items() if asked & set(stages)] or groups
         general = [s for s in run.steps if s.operation in GENERAL_DOC_OPS]
         about_docs = PAYMENTS_RE.search(low(text)) or re.search(r"подп\w{0,2}с|обработ|обрабатыва|отклон|черновик", low(text))
-        if not about_docs or not groups and not general:
+        # «что там с платежом на 720», «где мой платёж Бете» без ответа операцией — тоже о документах в работе (x158)
+        fate = TRACK_WORDS_RE.search(low(text)) and not any(o.startswith("tz_") for o in ops_done(run))
+        if not about_docs or not groups and not general and not fate:
             return
         failed_general = run.error is not None and general and general[-1].status == "error"
         if run.drafts or run.refusal is not None or self.track_shown() or run.error is not None and not failed_general:
@@ -572,7 +582,7 @@ class Checker:
                 new.pop("date_from", None)
                 new.pop("date_to", None)
                 was = f"{fmt(used[0])}–{fmt(used[1])}" if used else T("all_time")
-                if await self.call(name, new, replace={name}) and used_period(run.summary_lines, run) == (asked.start, asked.end):
+                if await self.call(name, new, replace={name}) and self.period_now(asked):
                     self.note("period", f"период был {was}, спросили {words} — посчитано заново", fixed=True)
                     if asked.reversed:
                         self.note("period", "даты названы в обратном порядке",
@@ -581,6 +591,21 @@ class Checker:
                 break
         was = f"{fmt(used[0])}–{fmt(used[1])}" if used else T("all_time")
         self.note("period", f"период {was} вместо {words}", line=T("period_other", used=was, asked=f"{fmt(asked.start)}–{fmt(asked.end)}"))
+
+    def period_now(self, asked: Asked) -> bool:
+        if self.run.clarification is not None:
+            return True  # операция ответила вопросом о спрошенных днях («платежей нет — показать за всё время?»)
+        """После повторного вызова ответ — за спрошенные дни: так написано в ответе, а если дат в нём нет («Ваши платежи:
+        1 на …»), — все платежи последнего шага попадают в эти дни."""
+        run = self.run
+        used = used_period(run.summary_lines, run)
+        if used is not None:
+            return used == (asked.start, asked.end)
+        last = run.steps[-1].id if run.steps else ""
+        rx = _pattern(texts.t("tz.label.payment", number="{n}", date="{d}"))
+        days = [_date(m.group("d"), asked.start.year) for f in run.facts.facts
+                if f.source_step_id and f.source_step_id.split(".")[0] == last and rx is not None and (m := rx.match(f.label))]
+        return all(d is not None and asked.start <= d <= asked.end for d in days)
 
     async def document(self) -> None:
         """Спросили о документе № X, а в ответе его нет — показать именно его (track по номеру)."""

@@ -5321,6 +5321,16 @@
     "lang": {
       "_about": "Главные строки ответа на языке вопроса (запись 11:45, п. 3): ключ повторяет путь русского шаблона в tz.*; проверщик ответа (core/answer_check.py) узнаёт строку по русскому шаблону и пишет её по-английски или по-белорусски. Значения — как в данных банка.",
       "en": {
+        "spend": {
+          "span": "from {date_from} to {date_to}",
+          "place_all": "across all accounts",
+          "place_one": "from account {acc}",
+          "total": "Spent {span} {place}: {amount}, payments: {count}.",
+          "none": "No spending {span} {place}.",
+          "account": "From account {acc}: {amount}.",
+          "payee": "{counterparty} — {amount}.",
+          "payee_why": "{counterparty} — {amount}: {purpose}."
+        },
         "money": {
           "account": "Account {acc}: {amount}.",
           "no_balance": "Account {acc}: the bank has no balance for it.",
@@ -5373,6 +5383,16 @@
         }
       },
       "be": {
+        "spend": {
+          "span": "з {date_from} па {date_to}",
+          "place_all": "па ўсіх рахунках",
+          "place_one": "з рахунку {acc}",
+          "total": "Патрачана {span} {place}: {amount}, плацяжоў — {count}.",
+          "none": "Трат {span} {place} няма.",
+          "account": "З рахунку {acc}: {amount}.",
+          "payee": "{counterparty} — {amount}.",
+          "payee_why": "{counterparty} — {amount}: {purpose}."
+        },
         "money": {
           "account": "Рахунак {acc}: {amount}.",
           "no_balance": "Рахунак {acc}: рэшты па ім у даных банка няма.",

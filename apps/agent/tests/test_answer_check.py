@@ -299,3 +299,23 @@ def test_long_message_reason_is_honest(tmp_path) -> None:
     err = r.json()["error"]
     assert err["code"] == "MESSAGE_TOO_LONG" and "слишком длинное" in err["what"] and "1000" in err["what"], err
     assert "не подключён" not in err["what"]
+
+
+# --- экзамен D: «что там с платежом на 720», день без года, пустой период ----------------------------------------------
+@pytest.mark.parametrize("phrase", ["что там с платежом на 720", "что там с платежом на 720 рублей", "где мой платёж на 720"])
+def test_fate_of_a_payment_by_amount(site, phrase: str) -> None:
+    got = text_of(site.chat(phrase))
+    assert "№ 20095232" in got and "720,00 BYN" in got and "ждёт вашей подписи" in got, got
+
+
+def test_day_without_year(site) -> None:
+    got = text_of(site.chat("какие платежи были за 11.11"))
+    assert "№ 20095192 от 11.11.2026 — 1 250,00 BYN" in got and "Ваши платежи: 1 " in got, got
+    assert "20095228" not in got  # платёж 28.11 — не за 11.11
+
+
+def test_empty_period_is_said_not_all_time(site) -> None:
+    r = site.chat("сколько я заплатил ООО Бета с 03.11 по 12.11")
+    got = text_of(r)
+    assert got.startswith("Платежей ООО Бета с 03.11.2026 по 12.11.2026 нет"), got
+    assert "9 200,00" not in got  # не «за всё время»
