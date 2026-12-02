@@ -166,6 +166,9 @@ class Settings(BaseSettings):
     password_analyst: SecretStr | None = Field(default=None, validation_alias="HW_PASSWORD_ANALYST")
     password_security: SecretStr | None = Field(default=None, validation_alias="HW_PASSWORD_SECURITY")
     password_admin: SecretStr | None = Field(default=None, validation_alias="HW_PASSWORD_ADMIN")
+    # Пульт банка на сайте без пароля — как дома: выбрал роль → вошёл (слово человека 02.12). Вход клиентов и гостей
+    # не меняется; «четыре глаза» остаются — вторая роль тоже входит кнопкой.
+    staff_no_password: bool = Field(default=False, validation_alias="HW_STAFF_NO_PASSWORD")
     # Открыт ли вход гостям, пока его не переключили в пульте («Клиенты» → «Гости сайта»). Кнопка пульта главнее.
     guests_open: bool = Field(default=False, validation_alias="HW_GUESTS_OPEN")
     # Пределы гостей
@@ -304,6 +307,11 @@ class Settings(BaseSettings):
         secret: SecretStr | None = getattr(self, f"password_{who}", None)
         value = secret.get_secret_value().strip() if secret else ""
         return value if len(value) >= PASSWORD_MIN else None
+
+    @property
+    def staff_password_needed(self) -> bool:
+        """Нужен ли сотруднику пароль: на сайте — да, если не включено HW_STAFF_NO_PASSWORD; дома — нет."""
+        return self.is_public and not self.staff_no_password
 
     @property
     def has_staff_passwords(self) -> bool:

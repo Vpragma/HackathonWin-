@@ -167,15 +167,16 @@ async def staff_list(request: Request):
     """Учебные сотрудники — для кнопок входа. Дома вход кнопкой, на сайте по ссылке — с паролем."""
     svc = request.app.state.admin.service
     settings = svc.settings
-    shown = [s for s in STAFF if not settings.is_public or settings.password(s.role.value)]
-    return {"items": [svc.person(s.id) for s in shown], "bank_name": settings.bank_name, "password": settings.is_public}
+    need = settings.staff_password_needed
+    shown = [s for s in STAFF if not need or settings.password(s.role.value)]
+    return {"items": [svc.person(s.id) for s in shown], "bank_name": settings.bank_name, "password": need}
 
 
 @router.post("/login")
 async def login(body: LoginBody, request: Request):
     svc = request.app.state.admin.service
     gate, addr = request.app.state.admin.gate, request.headers.get(ADDR_HEADER, "") or "-"
-    if svc.settings.is_public:
+    if svc.settings.staff_password_needed:
         # сайт по ссылке: только по паролю из окружения сервера; пять неверных подряд — пауза
         known = svc.staff.by_id(body.staff_id)
         secret = svc.settings.password(known.role.value) if known else None
