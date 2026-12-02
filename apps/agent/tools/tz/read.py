@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from apps.agent.core import topup
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.periods import Period, resolve_period
 from apps.agent.tools.registry import Operation, OpInput
@@ -446,6 +447,10 @@ async def tz_forecast(ctx: OpContext, args: ForecastInput) -> OpResult:
         have[p.acc.id] = p.balance
     balance = q(sum(have.values(), Z))
     asked = parse_amount(args.amount) if args.amount else None
+    # «если пополнение будет в 5000» — это приход, а не платёж (запись 02.12 08:15, п. 4)
+    top = topup.said(ctx.session.message)
+    if top and args.mode == "amount" and asked == top:
+        args = args.model_copy(update={"mode": "regular", "amount": None})
     if args.mode == "amount" and asked is not None and asked > 0:
         return await _one_payment(ctx, result, [p for p in found if p.balance is not None], asked)
     if args.mode == "upcoming":
@@ -489,21 +494,30 @@ async def tz_forecast(ctx: OpContext, args: ForecastInput) -> OpResult:
         for t, _acc, ev in planned
     ]  # fmt: skip
     payments = q(sum((t.amount for t, _, _ in planned), Z))
-    rest = q(balance - payments)
+    rest = q(balance + (top or Z) - payments)
     f_bal = ctx.facts.money(T("label.total"), balance, step=step, event=None, source="calc", derived_from=balance_ids,
                             formula=" + ".join(balance_ids))  # fmt: skip
     f_pay = ctx.facts.money(T("label.planned"), payments, step=step, event=None, source="calc", derived_from=pay_ids,
                             formula=" + ".join(pay_ids))  # fmt: skip
     f_cnt = ctx.facts.count(T("label.payments_count"), len(planned), step=step, event=None, source="calc")
+    f_top = ctx.facts.money(T("label.topup"), top, step=step, event=None, source="user") if top else None
+    plus = f" + {f_top.id}" if f_top else ""
     f_rest = ctx.facts.money(T("label.rest"), rest, step=step, event=None, source="calc",
-                             derived_from=[f_bal.id, f_pay.id], formula=f"{f_bal.id} − {f_pay.id}")  # fmt: skip
-    result.fact_ids += [*balance_ids, f_bal.id, f_pay.id, f_cnt.id, f_rest.id]
+                             derived_from=[f_bal.id, f_pay.id, *([f_top.id] if f_top else [])],
+                             formula=f"{f_bal.id}{plus} − {f_pay.id}")  # fmt: skip
+    result.fact_ids += [*balance_ids, f_bal.id, f_pay.id, f_cnt.id, f_rest.id, *([f_top.id] if f_top else [])]
     money = {"balance": format_money(balance), "payments": format_money(payments), "count": f_cnt.value, "what": what}
-    if rest >= 0:
+    if top:
+        key = "forecast.topup_enough" if rest >= 0 else "forecast.topup_short"
+        lines = [T(key, topup=format_money(top), rest=format_money(rest), lack=format_money(-rest))]
+        lines.append(T("forecast.topup_formula", balance=money["balance"], topup=format_money(top),
+                       payments=money["payments"], rest=format_money(rest)))  # fmt: skip
+    elif rest >= 0:
         lines = [T("forecast.enough", rest=format_money(rest), **money)]
     else:
         lines = [T("forecast.short", lack=format_money(-rest), **money)]
-    lines.append(T("forecast.formula", balance=money["balance"], payments=money["payments"], rest=format_money(rest)))
+    if not top:
+        lines.append(T("forecast.formula", balance=money["balance"], payments=money["payments"], rest=format_money(rest)))
     if due_dates:
         items = "; ".join(T("forecast.monthly_item", date=format_date(due_dates[t.id])[:5], counterparty=t.counterparty_name,
                             amount=format_money(t.amount)) for t, _, _ in planned[:MAX_ROWS])  # fmt: skip

@@ -13,6 +13,7 @@ from decimal import Decimal
 from pydantic import Field
 
 from apps.agent import texts
+from apps.agent.core import topup
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
@@ -375,6 +376,11 @@ async def forecast_balance(ctx: OpContext, args: ForecastBalanceInput) -> OpResu
         if value:
             f = ctx.facts.money(wlabel(label), value, step=step, event=ev, source=source)
             parts, formula = [*parts, f.id], f"{formula} − {f.id}"
+    # пополнение, которое назвал человек («если пополнение будет в 5000 бун»): приходит на счёт (запись 02.12 08:15, п. 4)
+    top = topup.said(ctx.session.message)
+    if top:
+        f_top = ctx.facts.money(wlabel("expected_topup"), top, step=step, event=None, source="user")
+        parts, formula, forecast = [*parts, f_top.id], f"{formula} + {f_top.id}", forecast + top
     f_res = ctx.facts.money(wlabel("forecast_balance"), forecast, step=step, event=None, source="calc",
                             derived_from=parts, formula=formula)  # fmt: skip
     result.fact_ids += [f_res.id, f_date.id, *parts, f_per.id]
@@ -409,7 +415,13 @@ async def forecast_balance(ctx: OpContext, args: ForecastBalanceInput) -> OpResu
         result.summary_lines.insert(1, wt("steps.forecast_no_salary"))
     if SPEND_RE.search(said):
         result.summary_lines.insert(1, wt("steps.forecast_spend_sum", date=format_date(until), total=money(going)))
-    if ENOUGH_RE.search(said):
+    if top and (ENOUGH_RE.search(said) or forecast < Z):
+        # «С пополнением 5 000,00 BYN к 31.12.2026 не хватит 1 751,69 BYN» — названная сумма видна в самом ответе
+        key = "steps.forecast_topup_ok" if forecast >= Z else "steps.forecast_topup_short"
+        result.summary_lines[0] = wt(key, topup=money(top), date=format_date(until), amount=money(forecast),
+                                     shortfall=money(-forecast))  # fmt: skip
+        result.brief = result.summary_lines[0]
+    elif ENOUGH_RE.search(said):
         # первая строка — ответ на вопрос «хватит ли»
         if forecast >= Z:
             result.summary_lines[0] = wt("steps.forecast_ok", date=format_date(until), amount=money(forecast))

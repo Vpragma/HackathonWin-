@@ -39,6 +39,7 @@ from apps.agent.core import (
     due,
     expected,
     foreign,
+    foreign_req,
     if_signed,
     intent,
     meanwhile,
@@ -997,6 +998,10 @@ class Orchestrator:
         run.clock_today = self.clock.today()
         # беда — первым, до любого разбора, банка и модели (запись 02.12 08:15, п. 1); всем банкам и каналам
         if not self._operator_leads(run) and crisis.answer(run):
+            self._log_user_message(run)
+            return
+        # реквизиты банка за пределами РБ и счёт до IBAN: объяснить, форму «Внутри РБ» не заполнять (08:15, п. 4)
+        if not self._operator_leads(run) and foreign_req.answer(run):
             self._log_user_message(run)
             return
         if not self._operator_leads(run) and (phrase := offtopic.said(run)) is not None:

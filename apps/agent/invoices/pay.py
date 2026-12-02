@@ -21,6 +21,7 @@ from typing import Any
 from pydantic import Field
 
 from apps.agent import texts
+from apps.agent.core import foreign_req
 from apps.agent.invoices.parse import InvoiceFields, parse_text
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
@@ -79,6 +80,15 @@ async def create_payment_from_file(ctx: OpContext, args: PayInvoiceFileInput) ->
             texts.t("invoice_file.not_invoice", what=read.what_is_it or texts.t("invoice_file.unknown"))
         ]
         result.brief = texts.t("invoice_file.not_invoice_brief")
+        return result
+
+    # реквизиты банка за пределами РБ или счёт до IBAN — в форму «Внутри РБ» не подставляем (запись 02.12 08:15, п. 4)
+    raw_iban = (fields.get("iban") or "").replace(" ", "").upper()
+    kind = foreign_req.detect(fields.text) or ("abroad" if raw_iban and not raw_iban.startswith("BY") else None)
+    if kind is not None:
+        result = OpResult(summary_key="answer", keep_template=True)
+        result.summary_lines = foreign_req.lines(kind)
+        result.brief = result.summary_lines[0]
         return result
 
     result = OpResult()
