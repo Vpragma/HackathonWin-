@@ -330,7 +330,9 @@ def allowed_base(cid: int) -> frozenset[Decimal]:
     получателю; средние и медианы (обычный платёж); ежемесячные и ждущие документы любыми наборами; разности с остатками."""
     bal = list(balances(cid).values())
     tops = set(bal) | ({sum(bal, Decimal(0))} if bal else set())
-    from apps.mockbank_tz.ext import CREDIT_OFFERS  # предложения банка по кредитам — тоже данные банка (подсказка «не хватает»)
+    from apps.mockbank_tz.ext import (
+        CREDIT_OFFERS,  # предложения банка по кредитам — тоже данные банка (подсказка «не хватает»)
+    )
 
     tops |= {Decimal(str(o[k])) for o in CREDIT_OFFERS for k in ("limit", "min_amount") if o.get(k)}
     ps = pays(cid)

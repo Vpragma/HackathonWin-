@@ -12,7 +12,6 @@ from typing import Literal
 from pydantic import Field
 
 from apps.agent import texts
-from apps.common.money import parse_amount
 from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
@@ -25,6 +24,7 @@ from apps.agent.tools.wave2.common import (
     wt,
 )
 from apps.common.bank import BankError, DocumentDraftInput
+from apps.common.money import parse_amount
 from apps.common.operations import RiskClass
 
 
