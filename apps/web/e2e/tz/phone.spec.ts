@@ -77,7 +77,7 @@ test("ширины 360–430: без горизонтальной прокрут
   }
 });
 
-test("ответ текстом → «Перейти в …» → «← К разговору» в шапке → обратно к кнопке; при вводе меню прячется", async ({ page }) => {
+test("ответ текстом → «Перейти в …» → «← К разговору» в шапке → обратно к кнопке; при вводе поле и меню на виду", async ({ page }) => {
   await page.setViewportSize({ width: 402, height: 874 });
   await login(page);
   await shot(page, "after-01-home.png");
@@ -100,10 +100,11 @@ test("ответ текстом → «Перейти в …» → «← К ра�
   await back.click();
   await expect(win).toBeInViewport();
   await shot(page, "after-04-back.png");
-  // клавиатура: при фокусе в поле меню спрятано, поле на месте
+  // клавиатура: приложение ужимается до видимой области, поле и меню остаются на виду (редизайн 76f0637 — нарочно,
+  // слово человека 02.12 16:05; раньше меню пряталось)
   await input.focus();
   await expect(page.locator(".tz-app")).toHaveAttribute("data-typing", "1");
-  await expect(page.getByRole("navigation", { name: "Разделы" })).toBeHidden();
+  await expect(page.getByRole("navigation", { name: "Разделы" })).toBeVisible();
   await expect(input).toBeInViewport();
   await shot(page, "after-05-typing.png");
   await input.blur();
