@@ -177,7 +177,7 @@ def install_admin(
     app: FastAPI, agent: AgentService, *, transport: httpx.AsyncBaseTransport | None = None, path: Path | None = None
 ) -> Admin | None:
     settings = agent.settings
-    if not settings.admin_console or (settings.is_public and not settings.has_staff_passwords):
+    if not settings.admin_console or (settings.staff_password_needed and not settings.has_staff_passwords):
         return None  # чужие люди в одном запуске: без паролей пульта банка в нём быть не должно
     if path is None and not is_testing():
         path = settings.service_data_dir("agent") / "admin.db"

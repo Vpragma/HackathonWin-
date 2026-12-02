@@ -224,6 +224,23 @@ def test_no_staff_passwords_no_desk(tmp_path):
 
 
 @pytest.mark.security
+def test_staff_no_password_setting(tmp_path):
+    """HW_STAFF_NO_PASSWORD=1 (слово человека 02.12): на сайте пульт — как дома, роль кнопкой, все четыре роли (вторая для
+    «четырёх глаз» тоже); пароли сотрудников не нужны и не заданы. Вход клиента — по-прежнему по паролю, гость — как был."""
+    site = Site(tmp_path, HW_STAFF_NO_PASSWORD=True, HW_PASSWORD_ADMIN="", HW_PASSWORD_ANALYST="")
+    got = site.client.get("/v1/admin/staff").json()
+    assert got["password"] is False
+    ids = [p["id"] for p in got["items"]]
+    assert len(ids) == 4
+    for who in ids:
+        r = site.staff(who, password="")
+        assert r.status_code == 200 and r.json()["token"], who
+    assert site.bank_client.post("/v1/auth/password-login", json={"login": "main", "password": "не тот"}).status_code == 401
+    assert site.ready()["access_token"] and site.guest()["access_token"]
+    assert load_settings(HW_PUBLIC=True).staff_password_needed is True  # без настройки — пароль, как раньше
+
+
+@pytest.mark.security
 def test_stand_board_is_for_staff_only_on_site(site):
     from apps.telegram import install
 
