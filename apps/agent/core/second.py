@@ -86,12 +86,16 @@ def asks(text: str) -> list[ToolCall]:
 
 
 # чтение, которое уже показало то же самое
+# у банка из ТЗ те же ответы дают свои операции: остаток — tz_money, прогноз — tz_forecast, документы в работе —
+# tz_payments (track), реквизиты — tz_open; без них второе дело звалось общей операцией, которой у банка нет, и в ответе
+# появлялась ложная строка «на второй вопрос ответить не получилось» (C2, 02.12)
 COVERS = {
-    "get_balances": {"get_balances", "daily_digest"},
+    "get_balances": {"get_balances", "daily_digest", "tz_money"},
     "list_obligations": {"list_obligations", "create_budget_payment"},
     "list_incoming_invoices": {"list_incoming_invoices", "create_payment_batch"},
-    "get_document_status": {"get_document_status", "cancel_document"},
-    "forecast_balance": {"forecast_balance", "daily_digest"},
+    "get_document_status": {"get_document_status", "cancel_document", "tz_payments"},
+    "forecast_balance": {"forecast_balance", "daily_digest", "tz_forecast"},
+    "get_my_requisites": {"get_my_requisites", "tz_open"},
 }
 LIMIT = 2
 
