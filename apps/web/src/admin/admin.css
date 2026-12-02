@@ -2067,3 +2067,30 @@ label.adm-setting > span {
     border-color: var(--tz-c1);
   }
 }
+
+/* имена и подписи на входе — тёмным по белому явно: общие стили тёмной темы красили абзацы светлым */
+.adm-login h1,
+.adm-login .adm-people__name,
+.adm-login .adm-password p,
+.adm-login .adm-field__label {
+  color: var(--tz-c4);
+}
+
+.adm-login .adm-people__name {
+  font-weight: 500;
+}
+
+.adm-login .adm-muted,
+.adm-login .adm-lead {
+  color: var(--tz-c5);
+}
+
+.adm-login .adm-people__role {
+  color: var(--tz-c1);
+}
+
+.adm-login .adm-input {
+  background: var(--tz-c7);
+  color: var(--tz-c4);
+  border: 1px solid var(--tz-c6);
+}

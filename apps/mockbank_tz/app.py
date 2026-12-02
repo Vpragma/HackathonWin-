@@ -28,7 +28,7 @@ import secrets
 import time
 import uuid
 from collections import OrderedDict
-from datetime import UTC, date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -39,7 +39,7 @@ from starlette.responses import JSONResponse, Response
 from apps.common.clock import Clock
 from apps.common.settings import ROOT, TZ_DATA_ORIGINAL, TZ_DATA_OWN, Settings, get_settings
 from apps.mockbank_tz import tokens
-from apps.mockbank_tz.store import ENDPOINTS, FAULT_MODES, ApiError, TzBank
+from apps.mockbank_tz.store import ENDPOINTS, FAULT_MODES, ApiError, TzBank, digest
 
 API = "/api/v1"
 INTERNAL = "/internal/v1"
@@ -163,6 +163,29 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
                 "ms": round((time.perf_counter() - started) * 1000, 1),
             })  # fmt: skip
         return response
+
+    NO_RESPONSE_AFTER = 15 * 60
+
+    def note_event(claims: dict[str, Any], event: str, actor: str, rid: str, doc_id: int | None = None,
+                   amount: str | None = None, payee: str | None = None) -> dict[str, Any]:
+        """Событие аудита в журнале действий: кто что подтвердил или отклонил. Кода подписи и паролей здесь нет."""
+        cid = int(claims["sub"])
+        doc_hash = ""
+        if doc_id is not None:
+            try:
+                doc = bank_of(claims).own(cid, doc_id)
+                attrs = {a.get("enumName"): a.get("value") for a in doc.get("attributes", [])}
+                amount = amount or attrs.get("COMMON_COLUMNS_AMOUNT")
+                payee = payee or attrs.get("COMMON_COLUMNS_CONTRAGENT")
+                doc_hash = digest(doc)
+            except ApiError:
+                pass
+        row = {"kind": "event", "event": event, "clientId": str(cid), "box": str(claims.get("box") or ""),
+               "at": clock.now().isoformat(timespec="milliseconds"), "requestId": rid, "actor": actor,
+               "documentId": doc_id, "amount": amount, "payee": payee, "hash": doc_hash,
+               "method": "", "path": "", "status": 0, "ms": 0}  # fmt: skip
+        bank.requests.append(row)
+        return row
 
     def who(request: Request, scope: str) -> dict[str, Any]:
         """Чей пропуск и хватает ли у него права. Без `X-Request-ID` запрос не принимается (так в описании)."""
@@ -290,7 +313,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         same_client(claims, cid)
         body = await body_of(request)
         await fault(claims, "sign", cid)
-        return JSONResponse(bank_of(claims).sign(cid, int(claims.get("uid") or 0), did, body, key))
+        signed = bank_of(claims).sign(cid, int(claims.get("uid") or 0), did, body, key)
+        note_event(claims, "SIGNED", "client", request.headers.get("x-request-id", ""), did)
+        return JSONResponse(signed)
 
     # --- внутреннее: вход, код подписи, «телефон» -------------------------------------------------------------------
     # своё дополнение: продукты «Вежи» в банке из ТЗ (запись 02.12 12:10) — отдельные точки, точки ТЗ не меняются
@@ -344,7 +369,10 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         claims = who(request, "sign")
         cid, did = _int(client_id, "id"), _int(document_id, "documentId")
         same_client(claims, cid)
-        return JSONResponse(bank_of(claims).send_code(cid, did))
+        sent = bank_of(claims).send_code(cid, did)
+        # человек нажал «Подписать» на карточке: это его подтверждение реквизитов (код уходит на его телефон)
+        note_event(claims, "CONFIRMED", "client", request.headers.get("x-request-id", ""), did)
+        return JSONResponse(sent)
 
     @app.post(INTERNAL + "/clients/{client_id}/documents/{document_id}/hold")
     async def hold_document(client_id: str, document_id: str, request: Request) -> Response:
@@ -375,9 +403,52 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
     async def actions(request: Request) -> Response:
         """Журнал действий клиента: запросы к API банка от его имени — метод, путь, X-Request-ID, код, время."""
         claims = who(request, "read")
-        mine = [x for x in bank.requests if x.get("clientId") == str(claims["sub"])
-                and x.get("box", "") == str(claims.get("box") or "") and x["path"].startswith(API)]
-        return JSONResponse(list(reversed(mine))[:200])
+        def mine_of() -> list[dict[str, Any]]:
+            return [x for x in bank.requests if x.get("clientId") == str(claims["sub"])
+                    and x.get("box", "") == str(claims.get("box") or "")
+                    and (x.get("kind") == "event" or x["path"].startswith(API))]  # fmt: skip
+        # черновик показан, а ответа нет дольше 15 минут — событие NO_RESPONSE (проверка при чтении журнала)
+        rows = mine_of()
+        done = {(x.get("documentId"), x.get("event")) for x in rows if x.get("kind") == "event"}
+        now = clock.now()
+        for x in rows:
+            if x.get("kind") != "event" or x.get("event") != "CONFIRMATION_REQUESTED" or x.get("documentId") is None:
+                continue
+            did = x["documentId"]
+            if any((did, e) in done for e in ("CONFIRMED", "DECLINED", "SIGNED", "NO_RESPONSE")):
+                continue
+            try:
+                age = (now - datetime.fromisoformat(x["at"])).total_seconds()
+            except ValueError:
+                continue
+            if age > NO_RESPONSE_AFTER:
+                note_event(claims, "NO_RESPONSE", "system", "", did)
+                done.add((did, "NO_RESPONSE"))
+        return JSONResponse(list(reversed(mine_of()))[:200])
+
+    @app.post(INTERNAL + "/audit")
+    async def audit(request: Request) -> Response:
+        """Событие аудита от помощника или приложения: показан черновик на подтверждение, человек отказался."""
+        claims = who(request, "read")
+        body = await body_of(request)
+        event = str(body.get("event") or "")
+        if event not in ("CONFIRMATION_REQUESTED", "DECLINED", "CONFIRMED"):
+            raise ApiError(400, "Поле event: CONFIRMATION_REQUESTED, CONFIRMED или DECLINED")
+        raw_id = body.get("documentId")
+        did = int(raw_id) if isinstance(raw_id, (int, str)) and str(raw_id).isdigit() else None
+        amount = str(body["amount"])[:32] if body.get("amount") is not None else None
+        payee = str(body["payee"])[:200] if body.get("payee") else None
+        # решение человека («да», «нет», кнопка) помощник передаёт от его имени; показ черновика — действие помощника
+        said = body.get("actor")
+        header_actor = "assistant" if request.headers.get("x-channel") else "client"
+        actor = said if said in ("client", "assistant") else header_actor
+        rid = request.headers.get("x-request-id", "")
+        if event == "CONFIRMATION_REQUESTED" and did is not None and any(
+            x.get("kind") == "event" and x.get("event") == event and x.get("documentId") == did
+            and x.get("clientId") == str(claims["sub"]) for x in bank.requests
+        ):
+            return JSONResponse({"duplicate": True})  # черновик правили — подтверждение по нему уже запрошено
+        return JSONResponse(note_event(claims, event, actor, rid, did, amount, payee))
 
     @app.get(INTERNAL + "/phone/messages")
     async def phone(request: Request) -> Response:

@@ -239,6 +239,10 @@ async def ban(run: Run, op_name: str, call: ToolCall, *, rules: bool = False) ->
         # судит, иначе «поправь» читается как «исправь текст» (q137+138); запреты по словам действуют
         # разбор моделью — ещё один запрет (ответ на вопрос помощника он не судит: там слова — ответ, а не просьба)
         code, names = said
+        if code != "TWO_PAYEES" and code != "NEGATION" and order_said(getattr(run, "raw_message", "") or getattr(run, "message", "")):
+            # явное поручение («Повтори платёж Лямбде, только поменяй в назначении месяц») — разбор моделью его не отменяет:
+            # «поменяй в назначении» здесь часть поручения, а не просьба исправить текст (проверка 02.12)
+            return None
         if code == "TWO_PAYEES":
             book = await _book(run)
             found: dict[str, Any] = {}

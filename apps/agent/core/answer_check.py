@@ -593,6 +593,8 @@ class Checker:
         asked = asked_period(run)
         if asked is None:
             return
+        if any(n == "tz_forecast" for n, _ in calls_made(run)):
+            return  # прогноз: история за прошлые месяцы — его основа, а не подмена спрошенных дат (проверка 02.12)
         lines = answer_lines(run)
         if any(PERIOD_SAID_RE.search(x) for x in lines):
             return  # операция сама сказала, что даты в обратном порядке или такой даты нет: вторая строка только собьёт

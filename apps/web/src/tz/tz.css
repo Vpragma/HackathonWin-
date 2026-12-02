@@ -1485,6 +1485,13 @@
   background: var(--tz-c61);
   color: var(--tz-red);
 }
+.tz-log__code--event {
+  background: var(--tz-teal);
+  color: var(--tz-c15);
+}
+.tz-log--event {
+  box-shadow: inset 3px 0 0 var(--tz-teal);
+}
 .tz-log strong,
 .tz-log span {
   display: block;
@@ -2011,14 +2018,28 @@
   font-size: var(--tz-type-caption);
   white-space: nowrap;
 }
+/* подписи всех пунктов — на одной линии снизу; значки одной высоты (26 px), пропорции сохраняются */
+.tz-nav a {
+  justify-content: flex-end;
+  padding-bottom: 8px;
+}
+.tz-nav a:not(.tz-nav__ai) svg {
+  width: auto;
+  height: 26px;
+}
+.tz-nav a span {
+  line-height: 16px;
+}
 .tz-nav a.tz-nav__ai {
   position: relative;
   color: var(--tz-c15);
 }
 .tz-nav a.tz-nav__ai svg {
   box-sizing: content-box;
-  padding: 7px;
-  margin-top: 0; /* круг 38 px целиком внутри тёмной панели; выше соседей за счёт размера */
+  width: 24px;
+  height: 24px;
+  padding: 6px;
+  margin-top: 0; /* круг 36 px целиком внутри тёмной панели; выше соседей за счёт размера */
   border-radius: 50%;
   background: linear-gradient(135deg, var(--tz-c1), var(--tz-c32));
   box-shadow: 0 6px 16px var(--tz-c19);

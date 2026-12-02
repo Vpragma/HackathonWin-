@@ -6,7 +6,7 @@ import { useLocation, useNavigate } from "react-router";
 import { type Action, bank, BankError } from "./api";
 import { shortName } from "./Home";
 import { BRAND, BRAND_NOTE, useTz } from "./TzApp";
-import { LoadingList, Empty, Icon, Page, Row, Skeleton } from "./ui";
+import { LoadingList, Empty, Icon, money, Page, Row, Skeleton } from "./ui";
 
 const FINANCE = ["Депозиты", "Кредиты", "Карты", "Заявка на продукт"];
 const SERVICE = ["Новый счет", "Пакеты услуг", "Выдача справки"];
@@ -214,6 +214,14 @@ function actionTitle(a: Action): string {
 }
 
 /** Журнал действий: каждый запрос к API банка от имени организации — время, что делали, код ответа, X-Request-ID. */
+const EVENT_TITLE: Record<string, string> = {
+  CONFIRMATION_REQUESTED: "Черновик показан на подтверждение",
+  CONFIRMED: "Человек подтвердил реквизиты",
+  DECLINED: "Человек отказался — ничего не создано и не отправлено",
+  NO_RESPONSE: "Нет ответа больше 15 минут — черновик не отправлен",
+  SIGNED: "Подпись принята: код верный",
+};
+
 export function ActionLog() {
   const tz = useTz();
   const [rows, setRows] = useState<Action[] | null>(null);
@@ -270,7 +278,26 @@ export function ActionLog() {
             <Empty title="Записей нет" text="Здесь появятся запросы к банку от имени организации — ваши и помощника." />
           </div>
         ) : (
-          rows.map((a, i) => (
+          rows.map((a, i) =>
+            a.kind === "event" ? (
+              <div key={`ev${i}`} className="tz-card tz-log tz-log--event">
+                <span className="tz-log__code tz-log__code--event">Событие</span>
+                <div>
+                  <strong>
+                    {a.at.slice(11, 19)}
+                    <em className="tz-log__who">{a.actor === "assistant" ? "Помощник" : a.actor === "system" ? "Банк" : "Вы"}</em>
+                  </strong>
+                  <span>{EVENT_TITLE[a.event ?? "CONFIRMED"]}</span>
+                  <small>
+                    {[a.documentId ? `№ ${a.documentId}` : "", a.amount ? `${money(a.amount)} BYN` : "", a.payee ?? ""].filter(Boolean).join(" · ") || "—"}
+                  </small>
+                  <small>
+                    {a.event} {a.requestId ? `· X-Request-ID ${a.requestId}` : ""}
+                    {a.hash ? ` · отпечаток ${a.hash.slice(0, 12)}…` : ""}
+                  </small>
+                </div>
+              </div>
+            ) : (
             <div key={a.requestId + i} className="tz-card tz-log">
               <span className={`tz-log__code${a.status >= 400 ? " is-bad" : ""}`}>{a.status}</span>
               <div>
@@ -285,7 +312,8 @@ export function ActionLog() {
                 <small>X-Request-ID {a.requestId}</small>
               </div>
             </div>
-          ))
+            ),
+          )
         )}
       </LoadingList>
     </Page>
