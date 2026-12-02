@@ -2933,3 +2933,24 @@ details.tz-pill[open] > ol {
     letter-spacing: -0.02em;
   }
 }
+
+/* входы к помощнику из разделов */
+.tz-ask-here {
+  margin: 0 12px 10px;
+  width: calc(100% - 24px);
+}
+.tz-docs > .tz-ask-here {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 24px;
+  background: var(--tz-card);
+  box-shadow: 0 1px 2px var(--tz-c14);
+  color: var(--tz-muted);
+  font-size: 15px;
+}
+.tz-docs > .tz-ask-here .tz-icon {
+  color: var(--tz-teal-d);
+}

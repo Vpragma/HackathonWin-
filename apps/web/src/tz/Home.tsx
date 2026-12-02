@@ -530,6 +530,18 @@ export function Statement() {
           <p className="tz-total">
             Списаний: {paid.length} на {money(sum)} BYN. {come.length > 0 ? `Поступлений: ${come.length} на ${money(sumIn)} BYN.` : "Поступлений в данных банка нет."}
           </p>
+          {/* вход к помощнику из раздела (запись 02.12 07:40, В) */}
+          <button
+            type="button"
+            className="tz-plaque tz-plaque--ai tz-ask-here"
+            onClick={() => tz.openChat(from && to ? `Сколько я потратил с ${from.split("-").reverse().join(".")} по ${to.split("-").reverse().join(".")}` : "Сколько я потратил в этом месяце?")}
+          >
+            <Icon name="spark" size={18} />
+            <span>
+              Объяснить траты
+              <em>Куда ушли деньги — по получателям и назначению</em>
+            </span>
+          </button>
           {[...groups.entries()].map(([day, items]) => (
             <section key={day || "all"} className="tz-daygroup">
               {day ? <h3 className="tz-day">{day}</h3> : null}

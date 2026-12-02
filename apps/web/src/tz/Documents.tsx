@@ -138,6 +138,11 @@ export function Documents() {
           </button>
         ))}
       </div>
+      {/* строка поиска с помощником (запись 02.12 07:40, В): «найди платёж Бете за ноябрь», «где мой платёж» */}
+      <button type="button" className="tz-ask__line tz-ask-here" onClick={() => tz.openChat()}>
+        <Icon name="search" size={20} />
+        <span>Найти с помощником: «платёж Бете за ноябрь»</span>
+      </button>
       {ids.length > 0 ? (
         <div className="tz-found" role="status">
           <span>Нашёл помощник: {ids.length}</span>
