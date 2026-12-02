@@ -1993,7 +1993,7 @@
 .tz-nav a.tz-nav__ai svg {
   box-sizing: content-box;
   padding: 9px;
-  margin-top: -22px;
+  margin-top: -6px; /* чуть выше соседей, но внутри тёмной панели */
   border-radius: 50%;
   background: linear-gradient(135deg, var(--tz-c1), var(--tz-c32));
   box-shadow: 0 6px 16px var(--tz-c19);

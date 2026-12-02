@@ -276,7 +276,7 @@ export default function TzApp() {
         setState("ready");
         // остатки — по одному запросу на счёт, как в описании API; нет остатка в данных — так и показываем
         const numbers = accountsOf(c, d.filter((x) => !isIncoming(x, c.accounts ?? []))).map((a) => a.number);
-        if (!quiet) setBalances({});
+        // прежние остатки не стираем: при перечитывании экран не мигает «…»; при смене клиента их чистят enter и logout
         await Promise.all(
           numbers.map(async (number) => {
             let value: Balance;
@@ -302,11 +302,14 @@ export default function TzApp() {
     [logout],
   );
 
+  // данные читаются при входе, а не при каждом переходе: load меняется вместе с navigate на любой смене экрана
+  const loadRef = useRef(load);
+  loadRef.current = load;
   useEffect(() => {
     if (!session) return;
     setPrefs(loadPrefs(session.clientId));
-    void load(session);
-  }, [session, load]);
+    void loadRef.current(session);
+  }, [session]);
 
   const enter = useCallback(
     async (clientId: number, keep = false) => {
