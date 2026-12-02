@@ -442,8 +442,11 @@ def explain(orch: Orchestrator, run: Run) -> None:
     name = str(r.model or "")
     lines.append(T("why.by_code") if not name or name.startswith(("stub", "replay")) else T("why.by_model"))
     derived = 0
+    said_steps: set[tuple[str, str]] = set()
     for s in r.steps:
-        if s.brief and s.status in ("ok", "clarification", "error"):
+        key = (s.title or s.operation, s.brief)
+        if s.brief and s.status in ("ok", "clarification", "error") and key not in said_steps:
+            said_steps.add(key)  # «Что я сделал» без дублей: два одинаковых «Остатки» — одна строка
             lines.append(T("why.step", title=s.title or s.operation, brief=s.brief))
             derived += 1
     for f in (f for f in r.facts if f.source == "calc" and f.formula):
@@ -457,6 +460,10 @@ def explain(orch: Orchestrator, run: Run) -> None:
         lines.append(T("why.item", text=a.text))
     if not r.assumptions:
         lines.append(T("why.assumed_nothing"))
+    gaps = ("Нет в данных банка", "Не знаю", "Расхождение")
+    if (seen or bank_facts) and not any(a.text.startswith(gaps) for a in r.assumptions):
+        # «чего не знаю» не пустой: пробелы данных банка есть всегда — зачисление у получателя, комиссии (сценарий 19)
+        lines.append(texts.t("tz.track.why_unknown"))
     if r.error is not None:
         lines.append(T("why.failed", what=r.error.what, why=r.error.why))
         lines += [T("why.tried", done=d) for d in r.error.done]

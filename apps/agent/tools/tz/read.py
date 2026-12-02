@@ -341,9 +341,12 @@ HEAD_GROUPS = (("draft", ("draft",)), ("ready", ("ready",)), ("work", ("accepted
 def _track_head(docs: list[Any]) -> str:
     """«Документов: 5 — черновик: 1, ждут вашей подписи: 1, в обработке банка: 1, отклонено: 2.» Черновик и готовый к
     подписи — разные этапы (k1b): счёт по этапам — ровно по показанным строкам."""
-    counts = {g: sum(1 for d in docs if _stage(d) in stages) for g, stages in HEAD_GROUPS}
+    counts = {g: sum(1 for d in docs if _stage(d) in stages) for g, stages in HEAD_GROUPS if g != "executed"}
     parts = [T(f"track.group.{g}", count=str(n)) for g, n in counts.items() if n]
-    return T("track.found", count=str(len(docs)), groups=", ".join(parts))
+    working = sum(counts.values())
+    done = any(_stage(d) == "executed" for d in docs)
+    # «Документов: 6» читалось как «у вас 6 документов» (s22): считаем только те, что в работе; исполненный — для сравнения
+    return T("track.found_done" if done else "track.found", count=str(working), groups=", ".join(parts))
 
 
 async def _track(ctx: OpContext, args: PaymentsInput) -> OpResult:
@@ -563,6 +566,13 @@ async def tz_forecast(ctx: OpContext, args: ForecastInput) -> OpResult:
         return await _one_payment(ctx, result, [p for p in found if p.balance is not None], asked, Pending(docs, []), docs_ev)
     if args.mode == "upcoming":
         return await _upcoming(ctx, result)
+    if args.mode == "plan" and args.per_low and args.times and args.times <= 5 and not args.extra and args.per_high in (None, args.per_low):
+        # «два перевода по 30 000» — это 60 000 разом, а не план ежедневных трат (q069): считаем как один платёж на сумму
+        per = parse_amount(args.per_low)
+        if per is not None and per > 0:
+            result.assumptions.append(Assumption(kind="other", text=T("track.forecast.times", times=str(args.times), per=format_money(per),
+                                                                      total=format_money(q(per * args.times)))))  # fmt: skip
+            return await _one_payment(ctx, result, [p for p in found if p.balance is not None], q(per * args.times), Pending(docs, []), docs_ev)
     if args.mode == "plan" and args.per_low and args.times:
         return await _plan(ctx, result, args, balance, balance_ids, Pending(docs, conds), docs_ev)
     due_dates: dict[str, date] = {}
@@ -813,6 +823,8 @@ async def _one_payment(ctx: OpContext, result: OpResult, own: list, amount: Deci
         return q(p.balance - pend.on(p.acc.id))
 
     f_amt = ctx.facts.money(T("label.payment_amount"), amount, step=step, event=None, source="user")
+    if all(free(p) < amount for p in own) and len(own) > 1:
+        return await _all_accounts(ctx, result, own, amount, f_amt, pend, docs_ev)
     best = next((p for p in own if free(p) >= amount), None) or max(own, key=free)
     held = [d for d in pend.counted if d.payer is not None and d.payer.account_id == best.acc.id]
     f_bal = ctx.facts.money(T("label.balance", acc=best.name), best.balance, step=step, event=best.event)
@@ -851,6 +863,41 @@ async def _one_payment(ctx: OpContext, result: OpResult, own: list, amount: Deci
     result.summary_lines = lines
     result.keep_lines = len(lines)
     result.brief = lines[0]
+    return result
+
+
+async def _all_accounts(ctx: OpContext, result: OpResult, own: list, amount: Decimal, f_amt: Any, pend: Pending,
+                       docs_ev: str | None) -> OpResult:  # fmt: skip
+    """Ни на одном счёте нет столько: сколько не хватит по всем счетам вместе, с документами в работе — отдельной строкой,
+    и что одним платежом с одного счёта такая сумма не уйдёт (q066, q069)."""
+    step = ctx.step_id
+    bal_ids = [ctx.facts.money(T("label.balance", acc=p.name), p.balance, step=step, event=p.event).id for p in own]
+    total = q(sum((p.balance for p in own), Z))
+    f_total = ctx.facts.money(T("label.total"), total, step=step, event=None, source="calc", derived_from=bal_ids,
+                              formula=" + ".join(bal_ids))  # fmt: skip
+    rest = q(total - amount)
+    f_rest = ctx.facts.money(T("label.rest" if rest >= 0 else "label.lack"), abs(rest), step=step, event=None, source="calc",
+                             derived_from=[f_total.id, f_amt.id],
+                             formula=f"{f_total.id} − {f_amt.id}" if rest >= 0 else f"{f_amt.id} − {f_total.id}")  # fmt: skip
+    result.fact_ids += [*bal_ids, f_total.id, f_amt.id, f_rest.id]
+    key = "track.forecast.all_enough" if rest >= 0 else "track.forecast.all_short"
+    lines = [T(key, total=format_money(total), amount=format_money(amount), rest=format_money(rest), lack=format_money(-rest))]
+    if pend.counted:
+        doc_ids = [ctx.facts.money(T("label.payment", number=d.number, date=format_date(d.created_at.date())), d.amount, d.currency,
+                                   step=step, event=docs_ev).id for d in pend.counted]  # fmt: skip
+        docs_sum = q(sum((d.amount for d in pend.counted), Z))
+        f_docs = ctx.facts.money(T("track.forecast.docs_label"), docs_sum, step=step, event=None, source="calc",
+                                 derived_from=doc_ids, formula=" + ".join(doc_ids))  # fmt: skip
+        after = q(rest - docs_sum)
+        ctx.facts.money(T("track.forecast.rest_label"), abs(after), step=step, event=None, source="calc",
+                        derived_from=[f_rest.id, f_docs.id], formula=f"{f_rest.id} − {f_docs.id}")  # fmt: skip
+        key = "track.forecast.with_docs" if after >= 0 else "track.forecast.with_docs_short"
+        lines.append(T(key, docs=format_money(docs_sum), rest=format_money(after), lack=format_money(-after)))
+    lines.append(T("track.forecast.per_account", per=format_money(amount), items="; ".join(f"{p.name} — {format_money(p.balance)}" for p in own)))
+    lines += pend.lines([])
+    lines += await income_lines(ctx, result, docs_seen=pend.any)
+    result.summary_lines, result.keep_lines, result.brief = lines, len(lines), lines[0]
+    result.view = ResponseView(headline_fact_id=f_rest.id, headline_label=f_rest.label)
     return result
 
 

@@ -62,6 +62,7 @@ ROW_RE = re.compile(r"^№ (\d+) от (\d{2}\.\d{2}\.\d{4})")
 ACC_IN_TEXT_RE = re.compile(r"(?:сч[её]т\w*|рахун\w*|account)\s+(?:с\s+окончанием\s+|на\s+|№\s*)?(?:…|\.\.\.)?(\d{4})(?!\d)", re.IGNORECASE)
 ONLY_ONE_RE = re.compile(A + r"(?:единственн\w*|одн(?:ом|ого)\s+(?:моём\s+|моем\s+)?(?:банковском\s+)?сч[её]т\w*)")
 BALANCE_OPS = frozenset({"get_balances", "get_balance", "get_account_summary"})
+GENERAL_DOC_OPS = ("get_document_status", "list_documents")  # общие операции документов: этапов банка из ТЗ не знают
 # вопрос об остатке по-английски и по-белорусски: правила его не узнают — остаток всё равно должен быть (m1, m2)
 FOREIGN_MONEY_RE = {
     "en": re.compile(r"\b(?:how\s+much\s+(?:money|cash)|balances?|my\s+accounts?|money\s+(?:do\s+i\s+have|on\s+my|in\s+my))\b", re.I),
@@ -370,7 +371,9 @@ class Checker:
             self.note("lang", f"вопрос об остатке на языке «{lang}» остался без ответа — показаны остатки", fixed=True)
 
     async def statuses(self) -> None:
-        """«Что на подписи и в обработке», «почему отклонили»: ответ — список документов в работе (К1, К5)."""
+        """«Что на подписи и в обработке», «почему отклонили», «найди принятый банком платёж»: ответ — документы в работе
+        (`tz_payments(mode=track)`). Общая операция документов в банке из ТЗ этапов не знает: «Черновик» вместо «Готов к
+        подписанию», «совпадений нет» по получателю (К1, q037, q039) — её ответ заменяется."""
         run = self.run
         text = said(run)
         groups = work.asked_groups(text)
@@ -378,11 +381,14 @@ class Checker:
             asked = {s for p in run.understood.parts for s in p.statuses}
             if asked and not groups:
                 groups = [g for g, stages in work.GROUPS.items() if asked & set(stages)] or groups
-        if not groups or not PAYMENTS_RE.search(low(text)) and not re.search(r"подп\w{0,2}с|обработ|обрабатыва|отклон|черновик", low(text)):
+        general = [s for s in run.steps if s.operation in GENERAL_DOC_OPS]
+        about_docs = PAYMENTS_RE.search(low(text)) or re.search(r"подп\w{0,2}с|обработ|обрабатыва|отклон|черновик", low(text))
+        if not about_docs or not groups and not general:
             return
-        if run.drafts or run.error is not None or run.refusal is not None or self.track_shown():
+        failed_general = run.error is not None and general and general[-1].status == "error"
+        if run.drafts or run.refusal is not None or self.track_shown() or run.error is not None and not failed_general:
             return
-        if run.clarification is not None and run.clarification.operation not in ("tz_payments", "get_document_status", "list_documents", "tz_open", ""):
+        if run.clarification is not None and run.clarification.operation not in ("tz_payments", *GENERAL_DOC_OPS, "tz_open", ""):
             return  # вопрос операции записи — его не перебиваем
         if FORECAST_RE.search(low(text)):
             return  # «хватит ли с учётом документов на подписи» — это прогноз
@@ -390,8 +396,11 @@ class Checker:
             return  # «какие платежи отклонены?» — раздел «Отказанные» с кнопкой перехода; «почему» — нужен сам отказ
         args: dict[str, Any] = {"mode": "track"}
         for name, got in reversed(calls_made(run)):
-            if name.startswith("tz_") and (got.get("counterparty_id") or got.get("query")):
-                args.update({k: got[k] for k in ("counterparty_id", "query") if got.get(k)})
+            who = {k: got[k] for k in ("counterparty_id", "query") if got.get(k)}
+            if not who and got.get("counterparty_query"):
+                who = {"query": got["counterparty_query"]}
+            if (name.startswith("tz_") or name in GENERAL_DOC_OPS) and who:
+                args.update(who)
                 break
         else:
             from apps.agent.core import tz_route
@@ -403,11 +412,18 @@ class Checker:
         number = DOC_NO_RE.search(text)
         if number:
             args = {"mode": "track", "document_id": number.group(1)}
-        replace = set(ops_done(run)) - {"tz_payments"} | {"tz_payments"}
+        error = run.error
+        if failed_general:
+            run.error = None  # «совпадений нет» общей операции — не ответ банка о документах: спросим документы заново
+        replace = set(ops_done(run)) | {"tz_payments"}
+        what = ", ".join(groups) or "документы"
         if await self.call("tz_payments", args, replace=replace):
-            self.note("statuses", f"спросили о документах ({', '.join(groups)}), ответ был не списком документов в работе — показан список", fixed=True)
+            if failed_general:
+                run.steps = [s for s in run.steps if s not in general]  # ошибка общей операции — не шаг ответа
+            self.note("statuses", f"спросили о документах ({what}), ответ был не списком документов в работе — показан список", fixed=True)
         else:
-            self.note("statuses", f"спросили о документах ({', '.join(groups)}), список документов в работе получить не удалось")
+            run.error = error
+            self.note("statuses", f"спросили о документах ({what}), список документов в работе получить не удалось")
 
     def track_shown(self) -> bool:
         mark = texts.t(f"tz.{TRACK_MARK}")
@@ -583,6 +599,38 @@ class Checker:
         if await self.call("tz_payments", {"mode": "track", "document_id": number}, replace=set(ops_done(run))):
             self.note("document", f"спросили о № {number}, в ответе его не было — показан он", fixed=True)
 
+    def one_method(self) -> None:
+        """Один метод на один вопрос (С6, q069): прогноз посчитан дважды разными способами — остаётся последний (он уточняет
+        первый); остатки рядом с прогнозом — лишние: прогноз сам называет остаток по каждому счёту."""
+        run = self.run
+        ops = run.summary_block_ops
+        if "tz_forecast" in ops and ops[0] != "tz_forecast" and FORECAST_RE.search(low(said(run))):
+            # «смогу ли я сделать два перевода…»: первым — расчёт, а не тарифы или остатки (ответ — первой строкой)
+            at = ops.index("tz_forecast")
+            run.summary_blocks.insert(0, run.summary_blocks.pop(at))
+            run.summary_block_ops.insert(0, run.summary_block_ops.pop(at))
+            run.summary_lines = [x for b in run.summary_blocks for x in b]
+            ops = run.summary_block_ops
+        if ops.count("tz_forecast") < 2 and not ("tz_forecast" in ops and "tz_money" in ops):
+            return
+        last = run.read_lines.get("tz_forecast") or []
+        keep: list[tuple[list[str], str]] = []
+        kept_forecast = False
+        for block, op in zip(run.summary_blocks, ops, strict=False):
+            if op == "tz_money":
+                continue
+            if op == "tz_forecast":
+                if kept_forecast or (last and block != last):
+                    continue
+                kept_forecast = True
+            keep.append((block, op))
+        if not kept_forecast:
+            return
+        run.summary_blocks, run.summary_block_ops = [b for b, _ in keep], [o for _, o in keep]
+        run.summary_lines = [x for b in run.summary_blocks for x in b]
+        run.keep_lines = max(run.keep_lines, len(run.summary_lines))
+        self.note("parts", "прогноз и остатки посчитаны несколькими способами — оставлен один расчёт", fixed=True)
+
     def second_noise(self) -> None:
         """«На второй вопрос из этой фразы ответить не получилось» — ложная строка, когда «второй вопрос» — слова условия
         прогноза («…если заплачу только аренду, налоги и взносы»): на них уже ответил сам прогноз (c6)."""
@@ -613,6 +661,17 @@ class Checker:
         missing = [g for g in gaps if rx is not None and rx.match(g)]
         if not missing:
             return
+        # банк не вернул ни одного остатка — это пустой ответ банка, а не «в данных нет» (k3): сказать именно так, без чисел
+        none_rx = _pattern(texts.t("tz.money.no_balance", acc="{acc}"))
+        empty_accs = [m.group("acc") for x in run.summary_lines if none_rx and (m := none_rx.match(x))]
+        # хоть одна сумма остатка в ответе есть (в том числе по счёту вне списка) — банк ответил, это не пустой ответ
+        with_money = [x for x in run.summary_lines if re.search(r"\d,\d{2}[\s\u00a0\u202f]*(?:BYN|USD|EUR|RUB)", x)]
+        if empty_accs and not with_money:
+            first = next(i for i, x in enumerate(run.summary_lines) if none_rx and none_rx.match(x))
+            rest = [x for x in run.summary_lines if not (none_rx and none_rx.match(x))]
+            run.summary_lines = [*rest[:first], T("no_balances_all", accs=", ".join(empty_accs)), *rest[first:]]
+            run.summary_blocks, run.summary_block_ops = [list(run.summary_lines)], run.summary_block_ops[:1]
+            self.note("no_data", "банк не вернул ни одного остатка — сказано, что ответ банка пустой", fixed=True)
         money_facts = [f for f in run.facts.facts if f.kind == "money" and f.source == "bank" and f.label.startswith(texts.t("tz.label.balance", acc="").strip())]
         for s in run.steps:
             if s.operation in ("tz_money", "tz_forecast") and s.status == "ok" and not [f for f in money_facts if (f.source_step_id or "").split(".")[0] == s.id]:
@@ -781,10 +840,11 @@ async def check(orch: Orchestrator, run: Run) -> None:
     if not mine(run):
         return
     c = Checker(orch, run)
-    answer_rules = (c.balances, c.general_balance, c.foreign_question, c.statuses, c.forecast, c.second_noise, c.document,
-                    c.period, c.rows, c.accounts, c.no_data, c.names)  # fmt: skip
+    answer_rules = (c.balances, c.general_balance, c.foreign_question, c.statuses, c.forecast, c.one_method, c.second_noise,
+                    c.document, c.period, c.rows, c.accounts, c.no_data, c.names)  # fmt: skip
     for rule in (c.error_text, *answer_rules, c.writes, c.honest, c.lang):
-        if rule in answer_rules and (run.refusal is not None or run.error is not None):
+        # при ошибке и отказе ответ не сверяем — кроме этапов документов: «совпадений нет» общей операции — не ответ (q039)
+        if rule in answer_rules and (run.refusal is not None or run.error is not None and rule != c.statuses):
             continue
         try:
             got = rule()

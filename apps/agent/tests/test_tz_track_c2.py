@@ -49,7 +49,7 @@ def test_k1_work_list_is_full_and_counted(site, phrase: str) -> None:
     r = site.chat(phrase)
     got = text_of(r)
     first = got.split("\n")[0]
-    assert first.startswith("Документов: 5") and "в обработке банка: 1" in first, got
+    assert first.startswith("Документов в работе: 5") and "в обработке банка: 1" in first, got
     assert "черновик: 1" in first and "ждут вашей подписи: 1" in first, got  # черновик и готовый к подписи — разные этапы (k1b)
     for must in ("№ 20095233", "№ 20095232", "720,00 BYN", "№ 20095231", "3 900,00 BYN"):
         assert must in got, (must, got)

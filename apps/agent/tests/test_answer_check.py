@@ -203,7 +203,7 @@ def test_empty_balance_step_does_not_say_received(tmp_path) -> None:
     got = text_of(r)
     assert not re.search(r"\d[\d ]*,\d\d", got), got  # ни одной суммы
     assert all("получены" not in (st.get("brief") or "") for st in r["steps"]), r["steps"]
-    assert any("Остатков в данных банка нет" in (st.get("brief") or "") for st in r["steps"])
+    assert any("Банк не вернул остатки" in (st.get("brief") or "") for st in r["steps"])
     assert not (r.get("view") or {}).get("total_fact_id")
 
 
