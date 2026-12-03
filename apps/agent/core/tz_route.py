@@ -311,10 +311,6 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] 
         return call(run, "tz_payments", query="ИМНС", mode="list", **dates)
     if orch.settings.tz_route and (history := await _requested_history(run, raw)) is not None:
         return history
-    if re.search(r"\bкак\s+(?:правильно\s+)?(?:оформ(?:ить|ляют)|заполн(?:ить|яют)|состав(?:ить|ляют))\s+(?:плат[её]ж(?:к\w*|ное\s+поручение)?)\b",
-                 low_of(run.raw_message or run.message)):
-        tz_talk.simple(run, T("payment_instructions"), offer=False)
-        return True
     if NEG_MATH_RE.search(low_of(run.raw_message or run.message)):
         # «500 * -2», «1000 разделить на минус 4»: сумма из умножения или деления на отрицательное число — не сумма платежа
         tz_talk.simple(run, T("math_negative"), offer=False)
