@@ -51,6 +51,9 @@ class Handoff:
     messages: list[Message] = field(default_factory=list)
     opened_by: set[str] = field(default_factory=set)  # кто из сотрудников уже открывал: запись в журнале — один раз
     seen_n: int = 0  # до какого сообщения клиент уже видел разговор на своём экране
+    # личные данные клиента оператор видит только с его согласия (03.12): до того имена, УНП, счета и телефоны — метками
+    revealed: bool = False
+    reveal_asked: bool = False  # оператор попросил раскрыть данные, клиент ещё не ответил
 
     @property
     def unread(self) -> int:
@@ -174,6 +177,7 @@ def view(item: Handoff, *, full: bool = True) -> dict[str, Any]:
         "operator": item.operator_name, "operator_id": item.operator_id,
         "taken_at": item.taken_at.isoformat() if item.taken_at else None,
         "closed_at": item.closed_at.isoformat() if item.closed_at else None, "messages_count": len(item.messages),
+        "revealed": item.revealed, "reveal_asked": item.reveal_asked,
     }  # fmt: skip
     if full:
         out["messages"] = messages(item)
@@ -185,6 +189,7 @@ def client_view(item: Handoff, after: int = 0) -> dict[str, Any]:
     return {
         "id": item.id, "status": item.status, "operator": item.operator_name, "at": item.at.isoformat(),
         "started_at": (item.taken_at or item.at).isoformat(), "messages": messages(item, after),
+        "revealed": item.revealed, "reveal_asked": item.reveal_asked,
     }  # fmt: skip
 
 

@@ -107,6 +107,35 @@ async def ask_human(session_id: str, request: Request, authorization: str | None
     return admin.handoff_view(session_id) or {}
 
 
+class RevealBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    show: bool
+
+
+@router.post("/sessions/{session_id}/handoff/reveal")
+async def reveal(session_id: str, body: RevealBody, request: Request, authorization: str | None = Header(default=None)):
+    """Клиент решает, видит ли сотрудник его данные: в ответ на просьбу оператора или сам. Можно передумать и скрыть."""
+    got = await _own_session(request, session_id, authorization)
+    if isinstance(got, JSONResponse):
+        return got
+    ident, sess = got
+    admin = request.app.state.admin
+    item = admin.handoffs.of_session(session_id)
+    if item is None:
+        return _not_found()
+    changed = item.revealed != body.show or item.reveal_asked
+    item.revealed, item.reveal_asked = body.show, False
+    if changed:
+        item.say("system", texts.t("handoff.revealed" if body.show else "handoff.kept_hidden"), request.app.state.agent.clock.now())
+        admin.note(item, "handoff_reveal")
+        request.app.state.agent.journal.emit(
+            labeler=sess.labeler, trace_id="", session_id=session_id, user=ident.user_label, actor="user", event="handoff",
+            input={"show": body.show}, result_brief="клиент раскрыл данные сотруднику" if body.show else "клиент не раскрыл данные сотруднику",
+        )  # fmt: skip
+    return admin.handoff_view(session_id) or {}
+
+
 @router.post("/sessions/{session_id}/handoff/messages")
 async def say(session_id: str, body: MessageBody, request: Request, authorization: str | None = Header(default=None)):
     got = await _own_session(request, session_id, authorization)

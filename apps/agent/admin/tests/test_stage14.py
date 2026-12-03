@@ -176,6 +176,8 @@ def test_operator_sees_documents_of_the_talk_with_their_state(svc):
     operator = Desk(svc, "st_operator")
     resp = svc.chat(PAY)
     svc.chat("позови сотрудника банка", session_id=resp["session_id"])
+    for h in svc.app.state.admin.handoffs.items():  # клиент раскрыл данные сотруднику (03.12): без согласия имена и документы — метками
+        h.revealed = True
     item = operator.get("/handoffs")["items"][0]
     assert "Подготовленные документы" not in item["summary"]  # изложение пишется раз, а документ меняется
     path = f"/handoffs/{item['id']}"

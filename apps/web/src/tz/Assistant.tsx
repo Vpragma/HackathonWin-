@@ -494,6 +494,13 @@ export function Assistant({ hidden, onClose, say, back }: Props) {
           </div>
         ) : null}
         <HandoffFeed chat={human} />
+        {sessionId.current && (human.state.status === "none" || human.state.status === "closed") ? (
+          <div className="handoff__call">
+            <button type="button" className="rate__send" onClick={human.call}>
+              {t("handoff.call_operator")}
+            </button>
+          </div>
+        ) : null}
         <div ref={end} />
       </div>
       {file ? (
