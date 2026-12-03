@@ -167,6 +167,19 @@ def _period_named(ctx: OpContext, args: SearchTransactionsInput) -> bool:
     return not is_all_time(args.period) and resolve_period(args.period, ctx.today).explicit
 
 
+# GigaChat 03.12 08:29: человек периода не называл, а модель передала «сегодня» в оба поля (или period «сегодня») —
+# «Посмотрел выписку с 03.12.2026 по 03.12.2026: подходящих операций нет». Такой день — выдумка модели, не период.
+SAID_DAY_RE = re.compile(r"\d{1,2}[./]\d{1,2}|сегодн|сёння|сення|today|за\s+день|этот\s+день", re.IGNORECASE)
+
+
+def _invented_today(ctx: OpContext, date_from: date | None, date_to: date | None) -> bool:
+    """Модель сузила поиск до сегодняшнего дня, хотя человек ни дня, ни периода не называл."""
+    if not (date_from == date_to == ctx.today):
+        return False
+    said = " ".join(ctx.session.human_messages[-1:] or [ctx.session.message or ""])
+    return not resolve_period(said, ctx.today).explicit and not SAID_DAY_RE.search(said)
+
+
 async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> OpResult:
     result = OpResult(summary_key="answer")
     chosen = ctx.session.resolved
@@ -191,7 +204,7 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
         phrase, explicit = str(chosen.get("period_phrase") or args.period or ""), True
     elif ambiguous:
         return _period_question(ambiguous, ctx.today)
-    elif args.date_from or args.date_to:
+    elif (args.date_from or args.date_to) and not _invented_today(ctx, args.date_from or args.date_to, args.date_to or args.date_from):
         date_from = args.date_from or args.date_to
         date_to = args.date_to or args.date_from
         assert date_from is not None and date_to is not None
@@ -200,6 +213,8 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
         phrase, explicit = args.period or f"{format_date(date_from)}–{format_date(date_to)}", True
     else:
         period = resolve_period(args.period, ctx.today)
+        if period.explicit and _invented_today(ctx, period.date_from, period.date_to):
+            period = resolve_period(None, ctx.today)  # «сегодня» от модели, а человек его не говорил
         if not period.explicit:
             # модель периода не передала — ищем его в словах человека («куда ушли деньги за этот месяц»)
             own = resolve_period(ctx.session.message, ctx.today)

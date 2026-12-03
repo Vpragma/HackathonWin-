@@ -156,13 +156,15 @@ export interface HandoffChat {
   active: boolean;
   call: () => void;
   say: (text: string) => Promise<void>;
+  /** Показать сотруднику личные данные или скрыть их снова (03.12): решает только клиент. */
+  reveal?: (show: boolean) => void;
 }
 
 /**
  * Разговор с сотрудником банка в той же ленте (docs/20, часть 2, п. 1). После каждого ответа один раз узнаём, не позвал ли
  * помощник сотрудника сам (клиент попросил словами или помощник не справился); пока обращение открыто — спрашиваем по кругу.
  */
-export function useHandoff(agent: Pick<AgentApi, "handoff" | "callHuman" | "sayToHuman">, token: string, sessionId: string | null | undefined, lastAnswer: Pick<AgentResponse, "trace_id"> | undefined): HandoffChat {
+export function useHandoff(agent: Pick<AgentApi, "handoff" | "callHuman" | "sayToHuman"> & Partial<Pick<AgentApi, "revealToHuman">>, token: string, sessionId: string | null | undefined, lastAnswer: Pick<AgentResponse, "trace_id"> | undefined): HandoffChat {
   const [state, setState] = useState<Talk>(NONE);
   const [watch, setWatch] = useState(false);
   const now = useRef<Talk>(NONE);
@@ -267,7 +269,17 @@ export function useHandoff(agent: Pick<AgentApi, "handoff" | "callHuman" | "sayT
     },
     [agent, token, sessionId, apply],
   );
-  return { state, active: state.status === "active", call, say };
+  const reveal = useCallback(
+    (show: boolean) => {
+      if (!sessionId || !agent.revealToHuman) return;
+      agent
+        .revealToHuman(token, sessionId, show)
+        .then((next) => apply({ ...next, messages: next.messages ?? [] }))
+        .catch(() => undefined);
+    },
+    [agent, token, sessionId, apply],
+  );
+  return { state, active: state.status === "active", call, say, reveal: agent.revealToHuman ? reveal : undefined };
 }
 
 function Messages({ talk }: { talk: HandoffState }) {
@@ -331,6 +343,31 @@ export function HandoffFeed({ chat }: { chat: HandoffChat }) {
         </p>
       ) : null}
       <Messages talk={state} />
+      {chat.reveal && (state.status === "active" || state.status === "waiting") ? <Reveal state={state} reveal={chat.reveal} /> : null}
     </section>
+  );
+}
+
+/** Данные клиента сотрудник видит только с его согласия: просьба оператора — выбор; без просьбы — переключатель. */
+function Reveal({ state, reveal }: { state: HandoffState; reveal: (show: boolean) => void }) {
+  if (state.reveal_asked) {
+    return (
+      <div className="handoff__reveal" role="group" aria-label={t("handoff.reveal_show")}>
+        <button type="button" className="rate__send" onClick={() => reveal(true)}>
+          {t("handoff.reveal_yes")}
+        </button>
+        <button type="button" className="rate__send" onClick={() => reveal(false)}>
+          {t("handoff.reveal_no")}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="handoff__reveal">
+      {!state.revealed ? <p className="handoff__line">{t("handoff.hidden_note")}</p> : null}
+      <button type="button" className="rate__send" onClick={() => reveal(!state.revealed)}>
+        {state.revealed ? t("handoff.reveal_hide") : t("handoff.reveal_show")}
+      </button>
+    </div>
   );
 }

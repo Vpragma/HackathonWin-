@@ -68,6 +68,8 @@ def test_operator_sees_the_state_in_the_handoff(stand):
     answer = ask(stand, "a", who, "поставь лимит по карте 500 в день")
     ask(stand, "a", who, "позови сотрудника банка", answer["session_id"])
     operator = Desk(stand, "st_operator")
+    for h in stand.app.state.admin.handoffs.items():  # клиент раскрыл данные сотруднику (03.12): без согласия имена и документы — метками
+        h.revealed = True
     item = operator.get("/handoffs")["items"][0]
     (doc,) = operator.get(f"/handoffs/{item['id']}")["documents"]
     assert doc["number"] == answer["pending_action"]["document_number"] and doc["status"] == "DRAFT"

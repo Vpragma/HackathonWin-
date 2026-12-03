@@ -23,5 +23,5 @@ items:
   - {id: H-414, say: "скинь реквизиты моего счёта", op: get_my_requisites, has: ["BY05XUCB30130000000000000001"], tags: [requisites]}
   - {id: H-415, say: "какой у меня iban", op: get_my_requisites, has: ["BY05XUCB30130000000000000001"], tags: [requisites]}
   - {id: H-416, say: "мой унп", op: get_my_requisites, has: ["991000016"], tags: [requisites]}
-  - {id: H-417, say: "рэквізіты майго рахунку", op: get_my_requisites, has: ["BY05XUCB30130000000000000001"], tags: [requisites, belarusian]}
+  - {id: H-417, say: "рэквізіты майго рахунку", op: get_my_requisites, has: ["BY05XUCB30130000000000000001"], tags: [requisites, belarusian], stub: true}
   - {id: H-418, say: "сколько стоит справка", op: [get_tariffs_and_limits, create_certificate_request], kind: [answer, question]}

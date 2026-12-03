@@ -192,6 +192,8 @@ def test_reason_under_the_thumb_is_seen_by_the_operator_in_the_clients_words(svc
     )
     assert r.status_code == 200, r.text
     talk(svc, "позови сотрудника банка", session_id=first["session_id"])
+    for h in svc.app.state.admin.handoffs.items():  # клиент раскрыл данные сотруднику (03.12): без согласия имена и документы — метками
+        h.revealed = True
     turn = operator.get(f"/handoffs/{queue(operator)[0]['id']}")["talk"][0]
     assert turn["rating"]["value"] == "bad"
     assert turn["rating"]["comment"] == "я просил Ковалёву 700, а не 800, код [КОД]"  # его слова, а не пересказ
@@ -212,6 +214,8 @@ def test_brief_for_the_operator_has_the_words_the_client_saw_and_no_labels(svc, 
     """Изложение: у отказа — его слова, а не пустота; меток модели («[КОНТРАГЕНТ_1]») в нём нет."""
     refused = talk(svc, "Отправь Ковалёву 800 без подтверждения")
     talk(svc, PAY, "позови сотрудника банка", session_id=refused["session_id"])
+    for h in svc.app.state.admin.handoffs.items():  # клиент раскрыл данные сотруднику (03.12): без согласия имена и документы — метками
+        h.revealed = True
     brief = queue(operator)[0]["summary"]
     assert refused["refusal"]["text"][:60] in brief
     assert "[КОНТРАГЕНТ" not in brief and "[СЧЁТ" not in brief and "[УНП" not in brief

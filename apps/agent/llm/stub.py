@@ -449,6 +449,7 @@ def _transactions(turn: Turn) -> list[ToolCall] | None:
     ]
 
 
+
 def _counterparty(turn: Turn) -> list[ToolCall] | None:
     if turn.called("find_counterparty"):
         return None
@@ -542,8 +543,18 @@ RULES: list[Rule] = [
             "счета к оплате",
             "счета на оплату",
             "входящие счета",
+            "каккие счета",
+            "счета надо оплат",
+            "счета нужно оплат",
+            "горит",
         ),
         _invoices,
+    ),
+    # H-015 (03.12): «хватит мне денег заплатить 3000?» — прогноз, а не платёж: правило pay ниже поймало бы «заплатить»
+    Rule(
+        "forecast_before_pay",
+        lambda low: bool(re.search(r"(?<![а-яё])хват(ит|ает)\s+(ли\s+)?(мне\s+|нам\s+)?(денег|деньжат|средств)", low)),
+        _forecast,
     ),
     Rule("status", _status_match, _status),
     Rule(
@@ -570,7 +581,7 @@ RULES: list[Rule] = [
     ),
     Rule(
         "obligations_when",
-        lambda low: bool(TAX_WHEN_RE.search(low)),
+        lambda low: bool(TAX_WHEN_RE.search(low)) or bool(re.fullmatch(r"\s*(мои\s+)?налог\w*[?!. ]*", low)),
         _obligations,
     ),
     # живой проход 30.11: без ключа эти вопросы получали «Я помогаю с делами в банке…» или «не нашёл контрагента»
@@ -582,7 +593,8 @@ RULES: list[Rule] = [
     Rule("fx", lambda low: bool(re.search(r"(?<![а-яё])(курс|почем|почём)(?![а-яё])", low)), _fx),
     Rule(
         "my_requisites",
-        lambda low: bool(re.search(r"\b(мои|свои|наши|моего|своего)\s+(реквизит|iban)", low)),
+        lambda low: bool(re.search(r"\b(мои|свои|наши|моего|своего)\s+(реквизит|iban)", low))
+        or bool(re.search(r"(?<![а-яёі])рэкв[іи]з[іи]т", low)),
         _read("get_my_requisites"),
     ),
     Rule(
@@ -608,7 +620,8 @@ RULES: list[Rule] = [
                     "осталось",
                 )
             )
-            or (("сколько" in low or "скок" in low or "скольк" in low) and "денег" in low)
+            or (("сколько" in low or "скок" in low or "скольк" in low or "сколко" in low) and "денег" in low)
+            or bool(re.fullmatch(r"\s*(а\s+)?сколько\s+(там\s+)?у\s+меня[?!. ]*", low))
             or (any(w in low for w in ("сколько", "скока", "скок ", "колькi", "кольки")) and "на счет" in low)
             or bool(MONEY_TALK_RE.search(low))
         ),

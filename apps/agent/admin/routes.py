@@ -13,6 +13,7 @@ import asyncio
 import csv
 import io
 import json
+import re
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Request
@@ -31,6 +32,7 @@ from apps.agent.admin.shown import shown
 from apps.agent.admin.staff import RIGHTS, SECTIONS, STAFF, Staff
 from apps.agent.admin.state import new_id
 from apps.agent.obs.integrity_routes import report_view
+from apps.agent.privacy.labeler import scrub
 from apps.common.gate import ADDR_HEADER, same
 
 router = APIRouter(prefix="/v1/admin", tags=["пульт банка"])
@@ -329,7 +331,38 @@ async def reveal(trace_id: str, request: Request, authorization: str | None = He
 @router.get("/handoffs")
 async def handoffs(request: Request, authorization: str | None = Header(default=None)):
     _sees(request, authorization, "queue")
-    return {"items": [handoff_module.view(h, full=False) for h in request.app.state.admin.handoffs.items()]}
+    admin = request.app.state.admin
+    return {"items": [_hidden(admin, h, handoff_module.view(h, full=False)) for h in admin.handoffs.items()]}
+
+
+# имя с заглавной буквы посреди фразы («Заплати Ковалёву 800»), которого ещё нет в метках сессии: клиент написал его
+# сотруднику сам, помощник его не разбирал
+NAME_WORD_RE = re.compile(r"(?<=[а-яёa-z0-9,»)]\s)[А-ЯЁ][а-яё]{2,}(?:-[А-ЯЁ]?[а-яё]+)?")
+
+
+def _hidden(admin: Any, item: Any, out: dict[str, Any]) -> dict[str, Any]:
+    """Оператор видит только разговор, и личные данные клиента в нём — метками, пока клиент сам их не раскрыл (03.12):
+    имя, УНП, счета, телефоны, почта, названия контрагентов. Раскрыл — видно как есть."""
+    if item.revealed:
+        return out
+    sess = admin.agent.store.sessions.get(item.session_id)
+    lab = sess.labeler if sess is not None else None
+    keep = {"id", "session_id", "trace_id", "operator_id", "operator", "at", "taken_at", "closed_at", "status_at", "status",
+            "channel", "reason", "author", "kind", "value", "n", "name"}  # fmt: skip
+
+    def mask(value: Any, key: str = "") -> Any:
+        if isinstance(value, dict):
+            return {k: (v if k in keep else mask(v, k)) for k, v in value.items()}
+        if isinstance(value, list):
+            return [mask(v, key) for v in value]
+        return NAME_WORD_RE.sub("[ИМЯ]", str(scrub(value, lab))) if isinstance(value, str) else value
+
+    hidden = mask({k: v for k, v in out.items() if k not in ("documents",)})
+    hidden["name"], hidden["user"] = texts.t("handoff.hidden_name"), ""
+    for m in hidden.get("messages", []):
+        if m.get("author") == "client":
+            m["name"] = ""
+    return hidden
 
 
 @router.get("/handoffs/{handoff_id}")
@@ -359,7 +392,8 @@ async def handoff(handoff_id: str, request: Request, authorization: str | None =
         talk.append(turn)
     documents = await _with_states(admin, _session_documents(sess), item.client_id)
     shown_docs = [{k: d[k] for k in ("number", "status", "status_text", "status_at")} for d in documents]
-    return _safe_talk({**handoff_module.view(item), "talk": talk, "documents": shown_docs, "mine": item.operator_id == staff.id})
+    whole = {**handoff_module.view(item), "talk": talk, "documents": shown_docs, "mine": item.operator_id == staff.id}
+    return _safe_talk(_hidden(admin, item, whole))
 
 
 def _safe_talk(value: Any) -> Any:
@@ -409,6 +443,23 @@ async def reply(handoff_id: str, body: ReplyBody, request: Request, authorizatio
     if await admin.push(item, texts.t("handoff.telegram", name=item.operator_name, text=said)):
         item.mark_seen()  # разговор идёт в Telegram, и ответ туда дошёл
     return handoff_module.view(item)
+
+
+@router.post("/handoffs/{handoff_id}/reveal-ask")
+async def reveal_ask(handoff_id: str, request: Request, authorization: str | None = Header(default=None)):
+    """Оператор просит клиента раскрыть данные: у клиента в чате — «Показать» и «Не показывать». Решает только клиент."""
+    staff = _sees(request, authorization, "queue")
+    admin = request.app.state.admin
+    admin.service.need(staff, "answer")
+    item = admin.handoffs.get(handoff_id)
+    if item is None or item.status != handoff_module.ACTIVE or item.operator_id != staff.id:
+        return _fail("NOT_FOUND", 404)
+    if not item.revealed and not item.reveal_asked:
+        item.reveal_asked = True
+        item.say("system", texts.t("handoff.reveal_asked", name=item.operator_name), admin.service.clock.now())
+        admin.service.log(staff, "reveal_ask", data={"handoff": item.id})
+        admin.note(item, "handoff_reveal_ask")
+    return _safe_talk(_hidden(admin, item, handoff_module.view(item)))
 
 
 @router.post("/handoffs/{handoff_id}/return")

@@ -71,6 +71,7 @@ export interface AdminApi {
   take(id: string): Promise<HandoffFull>;
   reply(id: string, text: string): Promise<HandoffFull>;
   giveBack(id: string): Promise<HandoffFull>;
+  revealAsk(id: string): Promise<HandoffFull>;
   ratings(value: string, guests: boolean): Promise<RatingsData>;
   guestTalks(): Promise<Blob>;
   decideRating(id: string, status: string): Promise<unknown>;
@@ -129,6 +130,7 @@ export function adminApi(call: Call, download: (path: string) => Promise<Blob>):
     take: (x) => post(`/handoffs/${id(x)}/take`),
     reply: (x, text) => post(`/handoffs/${id(x)}/messages`, { text }),
     giveBack: (x) => post(`/handoffs/${id(x)}/return`),
+    revealAsk: (x) => post(`/handoffs/${id(x)}/reveal-ask`),
     ratings: (value, guests) => call(`/ratings?value=${value}&guests=${guests}`),
     guestTalks: () => download("/guests/export"),
     decideRating: (x, status) => post(`/ratings/${id(x)}`, { status }),

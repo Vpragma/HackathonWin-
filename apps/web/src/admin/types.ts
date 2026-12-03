@@ -173,6 +173,10 @@ export interface Handoff {
   status: "waiting" | "active" | "closed";
   operator: string;
   messages_count: number;
+  /** Клиент раскрыл свои данные сотруднику; до того имена, УНП и счета — метками. */
+  revealed?: boolean;
+  /** Сотрудник попросил раскрыть данные, клиент ещё не ответил. */
+  reveal_asked?: boolean;
 }
 
 export interface HandoffFull extends Handoff {

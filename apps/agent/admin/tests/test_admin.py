@@ -519,10 +519,36 @@ def test_operator_talks_in_the_same_conversation(svc, operator):
     svc.client.post(f"/v1/sessions/{sid}/handoff/messages", json={"text": "мой код 483920"}, headers=headers)
     item = operator.get(f"/handoffs/{hid}")
     said = [m["text"] for m in item["messages"] if m["author"] == "client"]
-    assert said[0] == PAY and "483920" not in str(item)
+    # до согласия клиента имена у оператора — метками (03.12); коды не видны никогда
+    assert said[0] != PAY and "Ковал" not in said[0] and "483920" not in str(item)
     operator.post(f"/handoffs/{hid}/return")
     assert svc.chat("Сколько у меня денег?", session_id=sid)["kind"] == "answer"
     assert svc.client.get(f"/v1/sessions/{sid}/handoff", headers=headers).json()["status"] == "closed"
+
+
+def test_operator_sees_personal_data_only_after_the_client_agrees(svc, operator):
+    """03.12: оператор видит только разговор; имена, УНП, счета — метками, пока клиент не раскрыл. Оператор может попросить:
+    у клиента в чате — просьба и выбор; клиент может раскрыть и сам, и скрыть снова."""
+    headers = svc.auth(svc.main.access_token)
+    sid = svc.chat(PAY)["session_id"]
+    svc.client.post(f"/v1/sessions/{sid}/handoff", headers=headers)
+    hid = operator.get("/handoffs")["items"][0]["id"]
+    assert "Ковал" not in str(operator.get("/handoffs"))
+    operator.post(f"/handoffs/{hid}/take")
+    hidden = operator.get(f"/handoffs/{hid}")
+    assert "Ковал" not in str(hidden) and hidden["name"] == "Клиент (данные скрыты)" and "documents" not in hidden
+    assert hidden["revealed"] is False and hidden["talk"], hidden
+    operator.post(f"/handoffs/{hid}/reveal-ask")
+    seen = svc.client.get(f"/v1/sessions/{sid}/handoff", headers=headers).json()
+    assert seen["reveal_asked"] is True and "просит показать ему ваши данные" in seen["messages"][-1]["text"]
+    shown = svc.client.post(f"/v1/sessions/{sid}/handoff/reveal", json={"show": True}, headers=headers).json()
+    assert shown["revealed"] is True and shown["reveal_asked"] is False
+    assert "Ковал" in str(operator.get(f"/handoffs/{hid}"))
+    svc.client.post(f"/v1/sessions/{sid}/handoff/reveal", json={"show": False}, headers=headers)
+    assert "Ковал" not in str(operator.get(f"/handoffs/{hid}"))
+    other = svc.auth(svc.other.access_token) if hasattr(svc, "other") else None
+    if other is not None:
+        assert svc.client.post(f"/v1/sessions/{sid}/handoff/reveal", json={"show": True}, headers=other).status_code == 404
 
 
 def test_asking_for_a_human_puts_the_conversation_in_the_queue(svc, operator):

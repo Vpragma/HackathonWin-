@@ -591,6 +591,11 @@ function HandoffView({ id, siblings, onChange }: { id: string; siblings: Handoff
               {at("queue.take")}
             </Button>
           ) : null}
+          {data.status === "active" && answer && data.mine && !data.revealed && !data.reveal_asked ? (
+            <Button disabled={action.busy} onClick={() => void act(() => desk.api.revealAsk(id))}>
+              {at("queue.reveal_ask")}
+            </Button>
+          ) : null}
           {data.status === "active" && answer ? (
             <Button disabled={action.busy} onClick={() => void act(() => desk.api.giveBack(id))}>
               {at("queue.give_back")}
@@ -608,6 +613,10 @@ function HandoffView({ id, siblings, onChange }: { id: string; siblings: Handoff
           ))}
         </div>
       ) : null}
+      <p className="adm-muted adm-iconline">
+        <Icon name="lock" size={16} />
+        <span>{at(data.revealed ? "queue.reveal_open" : data.reveal_asked ? "queue.reveal_waiting" : "queue.reveal_hidden")}</span>
+      </p>
       <h3 className="adm-sub">{at("queue.summary")}</h3>
       <p className="adm-brief">{data.summary}</p>
       {data.documents?.map((d) => (

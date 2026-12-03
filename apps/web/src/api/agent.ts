@@ -101,6 +101,10 @@ export interface HandoffState {
   status: "none" | "waiting" | "active" | "closed";
   operator: string;
   messages: { n: number; at: string; author: "client" | "operator" | "system"; text: string; name: string }[];
+  /** Сотрудник видит личные данные клиента — только с его согласия. */
+  revealed?: boolean;
+  /** Сотрудник попросил раскрыть данные, клиент ещё не ответил. */
+  reveal_asked?: boolean;
 }
 
 /** Что останется, если подписать всё, что ждёт: готовые строки, числа посчитал сервер (apps/agent/sign_all.py). */
@@ -183,6 +187,7 @@ export interface AgentApi {
   handoff(accessToken: string, sessionId: string, after: number): Promise<HandoffState>;
   callHuman(accessToken: string, sessionId: string): Promise<HandoffState>;
   sayToHuman(accessToken: string, sessionId: string, text: string): Promise<HandoffState>;
+  revealToHuman?(accessToken: string, sessionId: string, show: boolean): Promise<HandoffState>;
   /** Недавние разговоры этого клиента. */
   recentTalks(accessToken: string): Promise<{ items: RecentTalk[] }>;
   /** Ответы сотрудника, которых клиент ещё не видел. */
@@ -224,12 +229,13 @@ export function toChatEvent(event: string, data: string, id?: string): ChatStrea
   }
 }
 
-export function feedbackApi(base: string, bank?: "tz"): Pick<AgentApi, "rate" | "handoff" | "callHuman" | "sayToHuman"> {
+export function feedbackApi(base: string, bank?: "tz"): Pick<AgentApi, "rate" | "handoff" | "callHuman" | "sayToHuman" | "revealToHuman"> {
   return {
     rate: (token, traceId, value, comment) => requestJson(base, `${agentPaths.turn(traceId)}/rating`, { bank, method: "POST", token, body: { value, comment } }),
     handoff: (token, sessionId, after) => requestJson(base, `${agentPaths.session(sessionId)}/handoff?after=${after}`, { bank, token }),
     callHuman: (token, sessionId) => requestJson(base, `${agentPaths.session(sessionId)}/handoff`, { bank, method: "POST", token, body: {} }),
     sayToHuman: (token, sessionId, text) => requestJson(base, `${agentPaths.session(sessionId)}/handoff/messages`, { bank, method: "POST", token, body: { text } }),
+    revealToHuman: (token, sessionId, show) => requestJson(base, `${agentPaths.session(sessionId)}/handoff/reveal`, { bank, method: "POST", token, body: { show } }),
   };
 }
 

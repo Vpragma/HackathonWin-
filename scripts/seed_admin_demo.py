@@ -17,6 +17,10 @@ TALKS = [
     "Выписка за неделю", "Подпиши за меня", "Сколько денег осталось после ноябрьских платежей?",
 ]
 TICKETS = {3, 10, 18, 19}
+# Оценки для показа: большинство довольны, одна плохая — чтобы было видно, как пульт разбирает замечания
+BAD = {10}
+SKIP_RATING = {5, 15, 21}
+GOOD = ["Нашёл нужные сведения", "Быстро и понятно", "Удобно, спасибо", "Всё посчитал верно", "Понятно объяснил, откуда цифры"]
 
 
 def seed(port: int) -> None:
@@ -33,11 +37,11 @@ def seed(port: int) -> None:
             answer = site.post("/agent/api/v1/chat", headers=headers, json={"message": phrase}).raise_for_status().json()
             if not answer.get("trace_id") or not answer.get("session_id"):
                 raise RuntimeError(f"Нет ответа для разговора {n + 1}")
-            if n % 3 == 0 or n in TICKETS:
-                bad = n in TICKETS
+            if n not in SKIP_RATING:
+                bad = n in BAD
                 site.post(f"/agent/api/v1/chat/turns/{answer['trace_id']}/rating", headers=headers,
                           json={"value": "bad" if bad else "good",
-                                "comment": "Хочу уточнить у сотрудника" if bad else "Нашёл нужные сведения"}).raise_for_status()
+                                "comment": "Хочу уточнить у сотрудника" if bad else GOOD[n % len(GOOD)]}).raise_for_status()
             if n in TICKETS:
                 site.post(f"/agent/api/v1/sessions/{answer['session_id']}/handoff", headers=headers, json={}).raise_for_status()
     print(f"Создано разговоров: {len(TALKS)}. Запрошено обращений: {len(TICKETS)}.")
