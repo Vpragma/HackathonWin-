@@ -10,7 +10,8 @@ def test_tz_operator_sees_draft_and_steps_and_replies_in_same_session(tmp_path):
         assert reply["pending_action"]
         url = f"/v1/sessions/{sid}/handoff"
         ticket = http.post(url, headers=site.head()).json()["id"]
-        http.post(url + "/reveal", headers=site.head(), json={"show": True}).raise_for_status()  # клиент раскрыл данные сотруднику (03.12): без согласия имена и документы — метками
+        # клиент раскрыл данные сотруднику (03.12): без согласия имена и документы — метками
+        http.post(url + "/reveal", headers=site.head(), json={"show": True}).raise_for_status()
         op = http.post("/v1/admin/login", json={"staff_id": "st_operator"}).json()
         staff = {"Authorization": "Bearer " + op["token"]}
         view = f"/v1/admin/handoffs/{ticket}"
