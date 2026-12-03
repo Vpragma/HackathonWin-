@@ -5093,6 +5093,7 @@
       "label_dup_count": "Похожих на задвоенные",
       "requisites_line": "Счёт {acc}: IBAN {iban}; получатель — {name}. БИК, банк и УНП — в окне реквизитов.",
       "no_account": "Счёта …{said} среди ваших нет. Ваши счета: {names}.",
+      "no_account_nth": "Счетов у вас меньше: {count}. Ваши счета: {names}.",
       "statement_in": "Поступления на счёт {acc} за {date_from}–{date_to}: {count} на {amount}.",
       "statement_out": "Списания со счёта {acc} за {date_from}–{date_to}: {count} на {amount}.",
       "statement_in_none": "Поступлений на счёт {acc} за {date_from}–{date_to} нет.",

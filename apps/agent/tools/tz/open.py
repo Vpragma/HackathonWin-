@@ -50,6 +50,15 @@ async def tz_open(ctx: OpContext, args: OpenInput) -> OpResult:
             result.summary_lines = [T("money.no_accounts")]
             return result
         said = (args.account or "").strip()[-4:]
+        if said.startswith("#") and said[1:].isdigit():
+            # «по второму счёту» — по порядку в списке банка; такого по счёту нет — говорим, какие есть (К2)
+            nth = int(said[1:])
+            if not 1 <= nth <= len(own):
+                names = ", ".join(p.name for p in own if p.listed) or "—"
+                line = T("answer.no_account_nth", count=str(len(own)), names=names)
+                result.summary_lines, result.brief, result.keep_lines = [line], line, 1
+                return result
+            said = own[nth - 1].acc.iban[-4:]
         pick = next((p for p in own if said and p.acc.iban.endswith(said)), None)
         if said and pick is None:
             # о каком счёте спросили — того и нет: молча показывать другой нельзя (К2)

@@ -20,6 +20,10 @@ if TYPE_CHECKING:
 A = r"(?<![а-яa-z])"
 NUMBER_RE = re.compile(r"(?<!\d)(\d{6,12})(?!\d)")
 ACCOUNT_RE = re.compile(r"(?:сч[её]т\w*|…|\.\.\.)\s*(?:№\s*)?(\d{4})(?!\d)")
+# «выписка по второму счёту», «реквизиты первого счёта»: счёт по порядку в списке банка (03.12, Qwen и правила
+# показывали первый счёт; у Claude это делал разбор просьбы)
+ORDINAL_RE = re.compile(A + r"(перв|втор|трет|четв[её]рт)\w*\s+(?:мо\w+\s+)?(?:сч[её]т|счет)\w*")
+ORDINALS = {"перв": 1, "втор": 2, "трет": 3, "четвёрт": 4, "четверт": 4}
 RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("bank", re.compile(A + r"(?:реквизит\w*\s+(?:вашего\s+|самого\s+)?банка|бик\s+банка|реквизит\w*\s+учебного\s+банка)")),
     ("requisites", re.compile(A + r"(?:(?:скинь|дай|покажи|поделись|пришли|отправь|нужны|какие)\s+(?:мне\s+)?(?:мои\s+|свои\s+|наши\s+)?реквизит\w*|реквизит\w*\s+(?:моего\s+|своего\s+|нашего\s+)?(?:сч[её]т|счета)|мои\s+реквизит\w*)")),
@@ -48,8 +52,10 @@ def pick(run: Run, low: str) -> ToolCall | None:
             args["document_id"] = number.group(1)
         if screen in ("requisites", "statement") and (acc := ACCOUNT_RE.search(low)):
             args["account"] = acc.group(1)
+        elif screen in ("requisites", "statement") and (nth := ORDINAL_RE.search(low)):
+            args["account"] = f"#{ORDINALS[nth.group(1)]}"
         if screen == "statement":
-            period = re.sub(A + r"(?:покажи|дай|скинь|пришли|выписк\w*|по\s+сч[её]ту\s+\S+|мне|пожалуйста)", " ", low).strip(" ,.?!")
+            period = re.sub(A + r"(?:покажи|дай|скинь|пришли|сделай|выписк\w*|по\s+сч[её]ту\s+\S+|по\s+\S+\s+сч[её]ту|мне|пожалуйста)", " ", low).strip(" ,.?!")
             if period:
                 args["period"] = period[:60]
         return ToolCall(id=f"code_{run.turn}", name="tz_open", arguments=args)
