@@ -160,3 +160,31 @@ def test_label_without_brackets_still_reaches_amount_checks(tmp_path: Path, said
         r = site.chat(said)
     assert "КОНТРАГЕНТ" not in text(r), text(r)
     assert r["kind"] != "confirmation_required", text(r)
+
+
+def scripted(calls: list[tuple[str, dict]]) -> OpenAICompatProvider:
+    """Модель одним ответом зовёт заданные операции, затем пишет «Готово.»."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if not body.get("tools"):
+            return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": "{}"}}]})
+        if [m for m in body.get("messages") or [] if m.get("role") == "tool"]:
+            return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": "Готово."}}]})
+        tool_calls = [
+            {"id": f"c{i}", "type": "function", "function": {"name": n, "arguments": json.dumps(a, ensure_ascii=False)}}
+            for i, (n, a) in enumerate(calls, start=1)
+        ]
+        message = {"role": "assistant", "content": None, "tool_calls": tool_calls}
+        return httpx.Response(200, json={"choices": [{"message": message}]})
+
+    return OpenAICompatProvider("https://cloud-model.invalid/v1", "giga-like", transport=httpx.MockTransport(handler))
+
+
+def test_named_payee_is_not_widened_to_everyone(tmp_path: Path) -> None:
+    # № 029: «Платежи на оба счёта Гаммы в ноябре» — модель попросила все платежи, ответ был обо всех получателях
+    site = site_with(tmp_path, scripted([("tz_payments", {"mode": "list", "everyone": True, "period": "в ноябре"})]))
+    with site.http:
+        r = site.chat("Платежи на оба счёта Гаммы в ноябре, назови ID обоих.")
+    assert "20095197" in text(r) and "20095196" in text(r), text(r)
+    assert "Альфа" not in text(r) and "Бета" not in text(r), text(r)

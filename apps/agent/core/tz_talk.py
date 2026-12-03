@@ -387,8 +387,12 @@ def hold_to(run: Run, calls: list[ToolCall]) -> None:
     picked = run.tz_picked
     if picked is None:
         return
+    named = bool(picked.arguments.get("counterparty_id") or picked.arguments.get("query"))
     for c in calls:
         if c.name == picked.name:
+            if named:
+                # получателя назвал человек — «все платежи» модели его не перекрывают (GigaChat, № 013, 029)
+                c.arguments.pop("everyone", None)
             c.arguments.update(picked.arguments)
             if c.name in DRAFTS:
                 run.allowed_drafts |= {c.name, "create_payment_draft"}
