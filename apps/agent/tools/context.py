@@ -132,6 +132,7 @@ class Shown:
     counterparty_name: str = ""
     amount: Decimal | None = None
     main: bool = False  # об этой строке сам ответ («больше всего платите ООО „Стройдрев“»)
+    number: str = ""  # номер документа, если строка — платёж: «более поздний из них — какой у него ID?»
 
 
 @dataclass

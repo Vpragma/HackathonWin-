@@ -137,6 +137,24 @@ def low_of(text: str) -> str:
     return text.lower().replace("ё", "е").strip()
 
 
+# «оставь только более поздний из них», «какой из этих двух раньше?»: строка из только что показанного списка платежей
+FROM_SHOWN_RE = re.compile(A + r"из\s+(?:них|этих|двух|списка|показанн\w*)" + Z)
+LATER_ONE_RE = re.compile(A + r"(?:поздн\w*|свеж\w*|нове\w*|последн\w*\s+по\s+дат\w*)" + Z)
+EARLIER_ONE_RE = re.compile(A + r"(?:ранн\w*|раньше|стар(?:ш|ее|ый|ую|ого)\w*|перв\w*\s+по\s+дат\w*)" + Z)
+
+
+def shown_by_date(run: Run, low: str) -> str | None:
+    """Номер документа строки, выбранной по дате из прошлого списка платежей (список — от новых к старым). «Оставь только
+    более поздний из них. Какой у него ID?» уходило в «на общие вопросы не отвечаю» (GigaChat и правила, № 118)."""
+    if not FROM_SHOWN_RE.search(low):
+        return None
+    late, early = bool(LATER_ONE_RE.search(low)), bool(EARLIER_ONE_RE.search(low))
+    rows = [s for s in run.session.shown if s.kind == "transaction" and s.number]
+    if late == early or len(rows) < 2:
+        return None
+    return rows[0].number if late else rows[-1].number
+
+
 def later_tail_cut(low: str) -> str:
     """«Готовлю платёжку Альфе за ремонт витрины. Сумму скажу следующим сообщением», «…, на какой из её счетов — не
     помню», «сумму и получателя назову чуть позже»: недостающее человек назовёт потом. «Сумму» и «какой» в таком хвосте
@@ -371,6 +389,9 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] 
         return True
     if not orch.settings.tz_route:
         return None  # круг на другой модели: операции выбирает она
+    if (number := shown_by_date(run, low)) is not None:
+        run.log.emit("verification", "system", tool="tz_route", result_brief=f"строка прошлого списка по дате: № {number}")
+        return call(run, "tz_payments", mode="track", document_id=number)
     if (bad := tz_talk.bad_period(low_of(run.raw_message or run.message), run.clock_today)) is not None and not (PAY_RE.search(low) or CREATE_RE.search(low)):
         # «с 30.11.2026 по 01.11.2026», «за 31 ноября»: даты местами не меняем и месяц целиком не берём — говорим прямо (q096)
         tz_talk.simple(run, T(f"parse.period_{bad[0]}", said=bad[1]), offer=False)

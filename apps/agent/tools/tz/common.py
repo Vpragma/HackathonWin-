@@ -245,4 +245,4 @@ def payment_line(t: Transaction) -> str:
 
 def shown_of(t: Transaction) -> Shown:
     return Shown(kind="transaction", id=t.id, title=t.purpose, counterparty_id=t.counterparty_id,
-                 counterparty_name=t.counterparty_name, amount=t.amount)  # fmt: skip
+                 counterparty_name=t.counterparty_name, amount=t.amount, number=t.document_id or "")  # fmt: skip

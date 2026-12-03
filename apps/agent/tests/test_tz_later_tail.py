@@ -77,3 +77,18 @@ def test_postponed_task_is_not_resumed(site: TzSite) -> None:
         r = site.chat("Подготовь перевод, сумму и получателя назову чуть позже.")
         r = site.chat("Сколько денег всего на моих счетах?", session_id=r["session_id"])
     assert "Вернёмся к делу" in text(r), text(r)  # без «отложим» дело ждёт ответа, как раньше
+
+
+@pytest.mark.parametrize(
+    ("said", "number"),
+    [
+        ("Оставь только более поздний из них. Какой у него ID?", "20095193"),
+        ("А какой из них раньше? Нужен ID.", "20095192"),
+    ],
+)
+def test_row_of_shown_list_by_date(site: TzSite, said: str, number: str) -> None:
+    # № 118: строка из только что показанного списка — не «на общие вопросы не отвечаю»
+    with site.http:
+        r = site.chat("Покажи ноябрьские оплаты Альфе, нужны ID.")
+        r = site.chat(said, session_id=r["session_id"])
+    assert f"№ {number}" in text(r) and "общие вопросы" not in text(r), text(r)
