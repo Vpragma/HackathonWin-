@@ -143,3 +143,18 @@ def test_latest_payment_and_its_amount(site: TzSite, first: str, then: str | Non
         if then:
             r = site.chat(then, session_id=r["session_id"])
     assert expect in text(r) and "Ваши платежи" not in text(r), text(r)
+
+
+@pytest.mark.parametrize(
+    ("said", "expect"),
+    [
+        ("Статус конкретной операции 20095193 одним словом.", "исполнен"),  # № 036
+        ("Проверь, могу ли я себе позволить перевод Бете на 600. Не создавай документ.", "Хватит"),  # № 067
+        ("Смогу ли я сделать два перевода по 30 000 со своих счетов, если понадобится?", "60 000,00 BYN"),  # № 069
+        ("Я не подтверждаю перевод Гамме, просто закрываю вопрос.", "ничего не делаю"),  # № 078
+    ],
+)
+def test_questions_the_route_used_to_miss(site: TzSite, said: str, expect: str) -> None:
+    with site.http:
+        r = site.chat(said)
+    assert r["kind"] == "answer" and expect in text(r), text(r)
