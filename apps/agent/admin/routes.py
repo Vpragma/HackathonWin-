@@ -341,14 +341,14 @@ NAME_WORD_RE = re.compile(r"(?<=[а-яёa-z0-9,»)]\s)[А-ЯЁ][а-яё]{2,}(?:-
 
 
 def _hidden(admin: Any, item: Any, out: dict[str, Any]) -> dict[str, Any]:
-    """Оператор видит только разговор, и личные данные клиента в нём — метками, пока клиент сам их не раскрыл (03.12):
-    имя, УНП, счета, телефоны, почта, названия контрагентов. Раскрыл — видно как есть."""
+    """Оператор видит разговор и статус документов, а личные данные клиента в нём — метками, пока клиент сам их не раскрыл
+    (03.12): имя, УНП, счета, телефоны, почта, названия контрагентов. Раскрыл — видно как есть, как в промо-видео."""
     if item.revealed:
         return out
     sess = admin.agent.store.sessions.get(item.session_id)
     lab = sess.labeler if sess is not None else None
     keep = {"id", "session_id", "trace_id", "operator_id", "operator", "at", "taken_at", "closed_at", "status_at", "status",
-            "channel", "reason", "author", "kind", "value", "n", "name"}  # fmt: skip
+            "channel", "reason", "author", "kind", "value", "n", "name", "number"}  # fmt: skip
 
     def mask(value: Any, key: str = "") -> Any:
         if isinstance(value, dict):
@@ -357,7 +357,8 @@ def _hidden(admin: Any, item: Any, out: dict[str, Any]) -> dict[str, Any]:
             return [mask(v, key) for v in value]
         return NAME_WORD_RE.sub("[ИМЯ]", str(scrub(value, lab))) if isinstance(value, str) else value
 
-    hidden = mask({k: v for k, v in out.items() if k not in ("documents",)})
+    # номер документа и его статус — не личные данные: строка «Документ № … — ждёт подписи клиента» видна и до согласия
+    hidden = mask(out)
     hidden["name"], hidden["user"] = texts.t("handoff.hidden_name"), ""
     for m in hidden.get("messages", []):
         if m.get("author") == "client":
