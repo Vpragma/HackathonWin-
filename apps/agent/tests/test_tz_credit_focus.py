@@ -129,3 +129,9 @@ def test_requests_status_decision_and_term(site) -> None:
     assert "на 20 000,00 BYN" in text(r) and "в месяц" in text(r), text(r)
     r = talk(site, "оформи кредит на 10000", "отмени заявку на кредит")
     assert "отменён" in text(r), text(r)
+
+
+@pytest.mark.parametrize("said", ["покажи первый платёж", "оформи платёж Альфе на 300", "покажи выписку за месяц"])
+def test_other_requests_after_credits_are_not_credits(site, said: str) -> None:
+    r = talk(site, "какие кредиты есть?", said)
+    assert "Кредит «" not in text(r) and "кредита нет" not in text(r), text(r)
