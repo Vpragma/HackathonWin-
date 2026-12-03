@@ -77,8 +77,9 @@ async def identify(request: Request, authorization: str | None) -> Identity | JS
     attempt = 0
     while True:
         attempt += 1
+        gw = svc.connector.gateway(token, channel="agent", bank=bank)
         try:
-            profile = await svc.connector.gateway(token, channel="agent", bank=bank).get_profile()
+            profile = await gw.get_profile()
             break
         except BankError as err:
             if err.code is BankErrorCode.ACCESS_DENIED:
@@ -105,7 +106,30 @@ async def identify(request: Request, authorization: str | None) -> Identity | JS
         bank=bank,
     )
     svc.identities[cache_key] = ident
+    _journal_identity(svc, gw, ident)
     return ident
+
+
+def _journal_identity(svc: Any, gw: Any, ident: Identity) -> None:
+    """Проверка входа — тоже запрос помощника к API банка (`GET /clients/{id}`): банк помечает его в своём журнале
+    действий, значит и в журнале помощника он есть — метод, путь шаблоном, X-Request-ID, код, время (ТЗ, «Журнал
+    действий»; экзамен s20: первый запрос свежего входа терялся)."""
+    taken = getattr(gw, "exchanges", None)
+    if not taken:
+        return
+    rows, taken[:] = list(taken), []
+    for x in rows:
+        status = int(x.get("status") or 0)
+        ok = 200 <= status < 400
+        svc.journal.emit(
+            trace_id="identity", session_id="identity", user=ident.user_label, actor="bank", event="bank_response",
+            tool="http_request", status="ok" if ok else "error",
+            error_code=None if ok else (f"HTTP_{status}" if status else "NO_ANSWER"),
+            duration_ms=int(x.get("ms") or 0),
+            input={"method": x.get("method"), "path": x.get("route"), "request_id": x.get("request_id"),
+                   "http_status": status, "operation": "get_profile"},
+            result_brief=f"проверка входа: {x.get('method')} {x.get('route')} → {status if status else 'нет ответа'}",
+        )  # fmt: skip
 
 
 def _session(request: Request, ident: Identity, session_id: str | None) -> Session | None:
