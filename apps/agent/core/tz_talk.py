@@ -400,7 +400,13 @@ def model_failed(run: Run) -> bool:
         return False
     done = [s for s in run.steps if s.status == "ok"]
     asked_itself = run.clarification is not None and run.clarification.topic == "model"
-    return run.error is not None or asked_itself or (not done and run.clarification is None)
+    return run.model_gave_up or run.error is not None or asked_itself or (not done and run.clarification is None)
+
+
+def code_takes_over(run: Run) -> bool:
+    """Модель не справилась, а просьбу код понял: ход доводит понятое кодом (`back_to_code`), а не общие правила заново —
+    они повторили бы поиск получателя без платежа (GigaChat, № 053: «Нашёл контрагента» вместо вопроса о счёте)."""
+    return (run.ident.bank or "") == BANK and run.tz_picked is not None and not run.drafts and run.refusal is None
 
 
 def back_to_code(run: Run) -> None:

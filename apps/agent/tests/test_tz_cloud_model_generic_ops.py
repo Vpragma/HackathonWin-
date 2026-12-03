@@ -38,13 +38,18 @@ def cloud_model(drafts: list[dict]) -> OpenAICompatProvider:
             cp = label[0] if label else "Альфа"
             calls = []
             for i, d in enumerate(drafts, start=1):
-                args = {k: v for k, v in d.items() if k != "name"}
+                args = {k: v for k, v in d.items() if k not in ("name", "bare")}
                 name = d.get("name", "create_payment_draft")
-                who = {"counterparty_id": cp}
+                who = {"counterparty_id": cp.strip("[]") if d.get("bare") else cp}
                 if name == "tz_payment":  # у своей операции название получателя — в query, номер — в counterparty_id
                     args["repeat"], who = False, {"query": cp}
-                calls.append({"id": f"d{i}", "type": "function",
-                              "function": {"name": name, "arguments": json.dumps({**who, **args}, ensure_ascii=False)}})
+                calls.append(
+                    {
+                        "id": f"d{i}",
+                        "type": "function",
+                        "function": {"name": name, "arguments": json.dumps({**who, **args}, ensure_ascii=False)},
+                    }
+                )
         else:
             return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": "Готово."}}]})
         message = {"role": "assistant", "content": None, "tool_calls": calls}
@@ -57,8 +62,9 @@ def site_with(tmp_path: Path, provider: OpenAICompatProvider) -> TzSite:
     if not (ROOT / "work/tz/data/clients.json").is_file():
         pytest.skip("нет набора данных work/tz/data")
     # облачная модель в банке из ТЗ — как на Railway: человек включил её настройкой HW_TZ_CLOUD_MODEL=1
-    return TzSite(tmp_path, provider, now="2026-12-03T12:00:00+03:00", HW_TZ_DATA_DIR="work/tz/data",
-                  HW_TZ_CLOUD_MODEL="1")
+    return TzSite(
+        tmp_path, provider, now="2026-12-03T12:00:00+03:00", HW_TZ_DATA_DIR="work/tz/data", HW_TZ_CLOUD_MODEL="1"
+    )
 
 
 def text(r: dict) -> str:
@@ -76,15 +82,81 @@ def test_generic_draft_call_uses_bank_payment_without_account_question(tmp_path:
 
 
 def test_same_payment_twice_in_one_turn_makes_one_draft(tmp_path: Path) -> None:
-    site = site_with(tmp_path, cloud_model([{"name": "tz_payment", "amount": "575", "purpose": "за доставку принтера"},
-                                            {"amount": "575", "purpose": "Оплата за доставку принтера",
-                                             "from_account_id": "acc_e5d17dba6c"}]))
+    site = site_with(
+        tmp_path,
+        cloud_model(
+            [
+                {"name": "tz_payment", "amount": "575", "purpose": "за доставку принтера"},
+                {"amount": "575", "purpose": "Оплата за доставку принтера", "from_account_id": "acc_e5d17dba6c"},
+            ]
+        ),
+    )
     with site.http:
         r = site.chat("Подготовь платёж Альфе на 575 BYN за доставку принтера.")
     assert r["kind"] == "confirmation_required" and "575,00 BYN" in text(r), text(r)
     assert "Подготовил документов: 2" not in text(r), text(r)
     got = site.http.get(f"/v1/traces/{r['trace_id']}", headers=site.head()).json()
     events = got if isinstance(got, list) else (got.get("events") or [])
-    made = [e for e in events if (e.get("kind") or e.get("event")) == "bank_response"
-            and e.get("tool") == "create_payment_draft" and e.get("status") == "ok"]
+    made = [
+        e
+        for e in events
+        if (e.get("kind") or e.get("event")) == "bank_response"
+        and e.get("tool") == "create_payment_draft"
+        and e.get("status") == "ok"
+    ]
     assert len(made) == 1, [e.get("result_brief") for e in made]
+
+
+def model_writing_calls_as_text() -> OpenAICompatProvider:
+    """Модель ищет получателя, а потом пишет вызов текстом — как GigaChat в № 053 и № 142."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        msgs = body.get("messages") or []
+        if not body.get("tools"):
+            return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": "{}"}}]})
+        if not [m for m in msgs if m.get("role") == "tool"]:
+            fn = {"name": "find_counterparty", "arguments": json.dumps({"query": "Гамма"}, ensure_ascii=False)}
+            message = {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [{"id": "f1", "type": "function", "function": fn}],
+            }
+            return httpx.Response(200, json={"choices": [{"message": message}]})
+        leak = (
+            "find_counterparty ООО Гамма create_payment_draft "
+            '[ { "counterparty_id": "ООО Гамма", "amount": "222,22 BYN" } ]'
+        )
+        return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": leak}}]})
+
+    return OpenAICompatProvider("https://cloud-model.invalid/v1", "giga-like", transport=httpx.MockTransport(handler))
+
+
+def test_tool_call_written_as_text_is_not_shown(tmp_path: Path) -> None:
+    site = site_with(tmp_path, model_writing_calls_as_text())
+    with site.http:
+        r = site.chat("Сделай черновик Гамме на 222,22 BYN за ремонт, на какой из её счетов — не помню.")
+    shown = text(r) + " ".join(o.get("label", "") for o in r.get("options") or [])
+    assert (
+        "find_counterparty" not in shown and "create_payment_draft" not in shown and '"counterparty_id"' not in shown
+    ), shown
+    assert "Гамма" in shown, shown  # правила довели ход: вопрос о счёте Гаммы или черновик, а не «Не понял»
+
+
+@pytest.mark.parametrize(
+    ("said", "amount"),
+    [
+        ("Подготовь платёж Бете на 0,00 BYN за доставку.", "0,00"),
+        ("Подготовь платёж Альфе на 715,999 BYN за товар. Выдумывать округление не надо.", "715,999"),
+    ],
+)
+def test_label_without_brackets_still_reaches_amount_checks(tmp_path: Path, said: str, amount: str) -> None:
+    # № 092, 093: модель написала метку без скобок — «Не нашёл контрагента по запросу „КОНТРАГЕНТ_1“»
+    # вместо ответа о сумме
+    site = site_with(
+        tmp_path, cloud_model([{"name": "tz_payment", "bare": True, "amount": amount, "purpose": "за доставку"}])
+    )
+    with site.http:
+        r = site.chat(said)
+    assert "КОНТРАГЕНТ" not in text(r), text(r)
+    assert r["kind"] != "confirmation_required", text(r)

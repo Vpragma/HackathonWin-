@@ -19,7 +19,7 @@ from apps.agent import texts
 from apps.agent.core import bank_caps, dialog, intent, offtopic, payees, tz_more, tz_open, tz_talk
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification
-from apps.agent.tools.tz.pay import repeat_delta
+from apps.agent.tools.tz.pay import LATER_RES, repeat_delta
 from apps.common.agent_response import AgentResponse, Option
 from apps.common.bank import EDITABLE_STATUSES, BankError, DocStatus
 from apps.common.money import format_money
@@ -48,7 +48,9 @@ PAID_RE = re.compile(
 )
 PAY_RE = re.compile(A + r"(?:(?:за|о|у)?плати(?:те|ть)?|переведи(?:те)?|перевести|перечисли(?:те)?|перечислить|отправь(?:те)?|отправить|кинь|скинь|закинь|перекинь|кинуть|скинуть|закинуть|перекинуть)" + Z)
 # «создай платёжку», «подготовь платёж», «сделай оплату» — тоже просьба заплатить
-CREATE_RE = re.compile(A + r"(?:созда\w+|подготов\w+|сделай\w*|сформир\w+|оформ\w+|выстав\w+)\s+(?:\S+\s+){0,2}?(?:плат[её]ж\w*|оплат\w+|перевод\w*)")
+# «готовлю платёжку Альфе», «нужен перевод Бете»: от первого лица и «нужен» — та же просьба (GigaChat и правила, № 123)
+CREATE_RE = re.compile(A + r"(?:созда\w+|подготов\w+|сделай\w*|сформир\w+|оформ\w+|выстав\w+|готовл\w+|готовим)\s+(?:\S+\s+){0,2}?(?:плат[её]ж\w*|оплат\w+|перевод\w*)"
+                       r"|" + A + r"нуж(?:ен|на|но)\s+(?:нов\w+\s+|ещ[её]\s+(?:один|одна|одно)\s+)?(?:плат[её]ж|платежк[ау]|перевод|оплата)(?![а-яё])")
 # слово, после которого человек называет получателя: «платежи омеге», «заплати омеге», «повтори омеге»
 BEFORE_NAME_RE = re.compile(r"плат[её]ж\w*|оплат\w*|(?:за|о)?плати\w*|повтор\w*|перевед\w*|перев[её]л\w*|переводил\w*|перечисл\w*|отправ\w*|ушло|операци\w*|продублир\w*|рассчита\w*|закин\w*|кинь|скинь|перекин\w*")
 AFTER_PREP_RE = re.compile(r"(?<![а-яё])(?:для|с|со)\s+([а-яё][а-яё-]{2,})")
@@ -73,7 +75,7 @@ TRACK_RE = re.compile(
     r"неподписанн\w*|что\s+(?:\S+\s+){0,2}?в\s+работе)"
 )
 # --- запись документа (B): черновик словом «черновик», сумма ноль, валюта без пересчёта, три знака, две суммы на выбор
-DRAFT_ASK_RE = re.compile(A + r"(?:(?:созда\w+|подготов\w+|сделай\w*|сформир\w+|оформ\w+|заведи\w*|составь\w*)\s+(?:\S+\s+){0,2}?черновик\w*|в\s+черновик\w*\s+(?:для|на)\s)")
+DRAFT_ASK_RE = re.compile(A + r"(?:(?:созда\w+|подготов\w+|сделай\w*|сформир\w+|оформ\w+|заведи\w*|составь\w*|готовл\w+)\s+(?:\S+\s+){0,2}?черновик\w*|в\s+черновик\w*\s+(?:для|на)\s)|нуж(?:ен|на|но)\s+(?:нов\w+\s+)?черновик(?![а-яё])")
 ZERO_RE = re.compile(r"(?<![\d.,])0(?:[.,]0{1,2})?\s*(?:byn|бел\w*\s+руб\w*|руб\w*|р\.)(?![а-я])|(?<![а-я])(?:на|в)\s+0(?:[.,]0{1,2})?(?![\d.,])")
 FOREIGN_RE = re.compile(A + r"(?:доллар\w*|бакс\w*|usd|евро|eur|юан\w*|cny|российск\w+\s+рубл\w*|rub)" + Z)
 NOT_BYN_RE = re.compile(A + r"(?:не\s+в\s+(?:byn|бел\w*\s+руб\w*|рубл\w*)|не\s+(?:переводи|пересчитыва|конвертир)\w*|без\s+(?:пересч[её]т|конвертаци|перевода\s+в)\w*)")
@@ -133,6 +135,21 @@ def T(key: str, **values: Any) -> str:  # noqa: N802
 
 def low_of(text: str) -> str:
     return text.lower().replace("ё", "е").strip()
+
+
+def later_tail_cut(low: str) -> str:
+    """«Готовлю платёжку Альфе за ремонт витрины. Сумму скажу следующим сообщением», «…, на какой из её счетов — не
+    помню», «сумму и получателя назову чуть позже»: недостающее человек назовёт потом. «Сумму» и «какой» в таком хвосте
+    — не просьба показать историю (GigaChat и правила: № 053, 123, 127, 129) — для выбора операции хвост отрезается.
+    Вопрос со знаком «?» и реплика без слова о платеже не трогаются."""
+    from apps.agent.core import write_guard
+
+    if "?" in low or not write_guard.PAY_NOUN_RE.search(low):
+        return low
+    cut = low
+    for rx in LATER_RES:
+        cut = rx.sub("", cut)
+    return cut.strip(" ,;.—–-") or low
 
 
 def period_words(low: str) -> str | None:
@@ -304,7 +321,7 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] 
     True — ответ уже дан, None — реплику разбирает общий путь."""
     if (run.ident.bank or "") != BANK or run.view.attachment is not None:
         return None
-    raw = low_of(run.raw_message or run.message)
+    raw = later_tail_cut(low_of(run.raw_message or run.message))
     if orch.settings.tz_route and intent.TAX_HISTORY_RE.search(raw) and re.search(r"\bимнс\b", raw):
         span = tz_talk.since(raw, run.clock_today)
         dates = {"date_from": span[0].isoformat(), "date_to": span[1].isoformat()} if span else {"period": period_words(raw)}
@@ -346,7 +363,7 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] 
         return None
     if orch.settings.tz_route:
         run.message = run.view.message = await tz_talk.plain_words(run)
-    low = low_of(run.message)
+    low = later_tail_cut(low_of(run.message))
     if WHY_RE.search(low):
         explain(orch, run)
         return True

@@ -126,3 +126,14 @@ def test_amounts_and_dates_still_survive_new_patterns():
     lab = Labeler()
     text = "Сумма 1 250,00 BYN, 20.11.2026, № 418, остаток 4870.40"
     assert lab.mask_text(text) == text
+
+
+def test_known_label_without_brackets_is_unmasked() -> None:
+    # GigaChat пишет метку без скобок («КОНТРАГЕНТ_1») — поиск шёл по самой метке (отчёт 03.12, № 092–095)
+    lab = Labeler()
+    cp = lab.label("counterparty", "ООО Бета")
+    acc = lab.label("iban", "BY20UCHB30120000000018273645")
+    assert lab.unmask_text(f"Найди {cp.strip('[]')}") == "Найди ООО Бета"
+    assert lab.unmask_text(acc.strip("[]").replace("Ё", "Е")) == "BY20UCHB30120000000018273645"
+    assert lab.unmask_text("КОНТРАГЕНТ_9") == "КОНТРАГЕНТ_9"  # незнакомая метка — как есть
+    assert lab.unmask_text(f"ЗА{cp.strip('[]')}Х") == f"ЗА{cp.strip('[]')}Х"  # часть слова — не метка

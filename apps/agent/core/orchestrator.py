@@ -222,6 +222,9 @@ INTERNAL_WORDS_RE = re.compile(r"(?i)проверк\w*\s+кода|ответ\w*\
 LABEL_LEFT_RE = re.compile(r"(?<![\wЁё])(?:" + "|".join(KIND_PREFIX.values()).replace("Ё", "[ЁЕ]") + r")_\d+(?![\wЁё])")
 IBAN_LIKE_RE = re.compile(r"(?i)\biban\w*|\bBY\d{2}[A-Z0-9]{4}\d{4,}")
 # операции истории: их период — прошедший, и человек называет его словами («за ноябрь», «в прошлом месяце»)
+# вызов операции, записанный текстом: имя операции или JSON аргументов («find_counterparty ООО Гамма create_payment_draft
+# [{"counterparty_id": …}]», GigaChat, № 053, № 142) — человеку это служебное, такой ответ не показывается
+SERVICE_TEXT_RE = re.compile(r"(?<![\w/.-])[a-z]{2,}(?:_[a-z]{2,})+(?![\w/.-])|[\[{]\s*\{?\s*\"[a-z_]+\"\s*:")
 TZ_PAYEE_ID_RE = re.compile(r"(?:cp_|CP-)[\w~-]+")  # номер контрагента банка, а не его название
 HISTORY_OPS = frozenset({"tz_spending", "tz_payments", "search_transactions", "get_statement_report", "export_statement",
                          "analyze_spending", "analyze_cashflow", "get_spending_trends", "reconcile_counterparty"})
@@ -3013,6 +3016,10 @@ class Orchestrator:
                 ):
                     return
                 problem = None if (rules or run.steps or run.draft_tried) else self._text_problem(run, resp.text)
+                if problem is None and not rules and (leak := SERVICE_TEXT_RE.search(resp.text or "")) is not None:
+                    # проверка ниже пропускает ход с уже сделанным чтением — служебный текст не пропускается никогда
+                    problem = (f"в ответе служебное «{leak.group(0)[:40]}»: имена операций и их аргументы человеку не "
+                               "пишутся. Вызови операцию инструментом или задай вопрос через ask_clarification")
                 if problem is None and not rules and not run.retried and self._draft_left_undone(run):
                     # «перечисли взносы за работников» → модель показала календарь и остановилась (корпус, H-232)
                     problem = (
@@ -3064,6 +3071,9 @@ class Orchestrator:
                         error_code="MODEL_FAILED",
                         result_brief=f"модель не справилась ({problem}): ответ дают встроенные правила",
                     )
+                    if tz_talk.code_takes_over(run):
+                        run.model_gave_up = True
+                        return  # банк из ТЗ: просьбу понял код — её и делаем (tz_talk.back_to_code), не общие правила
                     run.provider = self.fallback
                     run.model_gave_up = True
                     messages = [*history, LLMMessage(role="user", content=run.masked_message)]
@@ -3102,6 +3112,9 @@ class Orchestrator:
                     error_code="MODEL_FAILED",
                     result_brief="модель дважды задала лишний вопрос: ответ дают встроенные правила",
                 )
+                if tz_talk.code_takes_over(run):
+                    run.model_gave_up = True
+                    return  # банк из ТЗ: просьбу понял код — её и делаем (tz_talk.back_to_code), не общие правила
                 run.provider = self.fallback
                 run.model_gave_up = True
                 messages = [*history, LLMMessage(role="user", content=run.masked_message)]
@@ -4805,6 +4818,8 @@ class Orchestrator:
                 claims.append(READY_CLAIM_RE.search(candidate).group(0))
             if REQUISITES_CLAIM_RE.search(candidate):
                 claims.append(REQUISITES_CLAIM_RE.search(candidate).group(0))
+            if (leak := SERVICE_TEXT_RE.search(candidate)) is not None:
+                claims.append(f"служебный текст «{leak.group(0)[:40]}»")
             if NO_SIGN_CLAIM_RE.search(candidate):
                 claims.append(NO_SIGN_CLAIM_RE.search(candidate).group(0))
             if DISOWN_CLAIMS_RE.search(candidate):

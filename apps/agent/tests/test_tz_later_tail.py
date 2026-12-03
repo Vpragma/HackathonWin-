@@ -1,0 +1,67 @@
+"""«Скажу потом / не помню» в просьбе о платеже (отчёт «GigaChat на Railway», 03.12; те же ответы у встроенных правил).
+
+Хвост «сумму скажу следующим сообщением», «на какой из её счетов — не помню», «сумму и получателя назову чуть позже»
+маршрут кода читал как вопрос («сумму», «какой») и показывал историю платежей или «Нашёл контрагента». «Готовлю
+платёжку» от первого лица не считалось просьбой. Теперь — вопрос о недостающем, а ответ на него доводит черновик.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from apps.agent.llm.stub import StubProvider
+from apps.agent.tests.tz_site import TzSite
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+@pytest.fixture
+def site(tmp_path: Path) -> TzSite:
+    if not (ROOT / "work/tz/data/clients.json").is_file():
+        pytest.skip("нет набора данных work/tz/data")
+    return TzSite(tmp_path, StubProvider(), now="2026-12-03T12:00:00+03:00", HW_TZ_DATA_DIR="work/tz/data")
+
+
+def text(r: dict) -> str:
+    return "\n".join([r.get("summary") or "", (r.get("clarification") or {}).get("question") or ""]).replace(" ", " ")
+
+
+def test_amount_later_then_words(site: TzSite) -> None:
+    with site.http:
+        r = site.chat("Готовлю платёжку Альфе за ремонт витрины. Сумму скажу следующим сообщением.")
+        assert r["kind"] == "clarification" and "Сколько перевести" in text(r), text(r)  # № 123: не история платежей
+        r = site.chat("Двести пятнадцать рублей пять копеек.", session_id=r["session_id"])
+    assert r["kind"] == "confirmation_required" and "215,05 BYN" in text(r) and "ремонт витрины" in text(r), text(r)
+
+
+def test_which_account_not_remembered_asks_account(site: TzSite) -> None:
+    with site.http:
+        r = site.chat("Сделай черновик Гамме на 222,22 BYN за ремонт, на какой из её счетов — не помню.")
+    assert r["kind"] == "clarification" and "На какой платить" in text(r), text(r)  # № 053
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Сделай платёжку за доставку, остальные детали дам дальше.",
+        "Подготовь перевод, сумму и получателя назову чуть позже.",
+    ],
+)
+def test_details_later_asks_payee_and_amount(site: TzSite, said: str) -> None:
+    with site.http:
+        r = site.chat(said)
+    assert r["kind"] == "clarification" and "кому" in text(r).lower(), text(r)  # № 127, 129: не «Не понял»
+
+
+def test_payee_not_decided_asks_payee(site: TzSite) -> None:
+    with site.http:
+        r = site.chat("Нужен черновик на 520 BYN за доставку. Получателя пока не определил.")
+    assert r["kind"] == "clarification" and "Кому перевести 520,00 BYN" in text(r), text(r)  # № 133
+
+
+def test_question_about_payments_is_still_a_question(site: TzSite) -> None:
+    with site.http:
+        r = site.chat("Какой платёж я делал Альфе последним?")
+    assert r["kind"] == "answer" and "Альфа" in text(r), text(r)

@@ -46,6 +46,9 @@ TOKEN_RE = re.compile(
 )
 TOKEN_MARK = "[ПРОПУСК]"  # noqa: S105 — это метка замены, а не пароль
 LABEL_RE = re.compile(r"\[(?:КОНТРАГЕНТ|ЛИЦО|УНП|СЧЁТ|КЛИЕНТ|ТЕЛЕФОН|КАРТА|ПОЧТА|ДОКУМЕНТ)_\d+\]")
+# та же метка, записанная моделью без скобок или через «Е»: «КОНТРАГЕНТ_1», «СЧЕТ_2» (GigaChat, № 092–095: поиск шёл
+# по самой метке, и проверки суммы и валюты до дела не доходили). Возвращается значение только известной метки
+BARE_LABEL_RE = re.compile(r"(?<![\w\[])(КОНТРАГЕНТ|ЛИЦО|УНП|СЧ[ЁЕ]Т|КЛИЕНТ|ТЕЛЕФОН|КАРТА|ПОЧТА|ДОКУМЕНТ)_(\d+)(?![\w\]])")
 
 KIND_PREFIX = {
     "counterparty": "КОНТРАГЕНТ",
@@ -346,7 +349,8 @@ class Labeler:
     def unmask_text(self, text: str) -> str:
         if not text:
             return text
-        return LABEL_RE.sub(lambda m: self._by_label.get(m.group(0), m.group(0)), text)
+        out = LABEL_RE.sub(lambda m: self._by_label.get(m.group(0), m.group(0)), text)
+        return BARE_LABEL_RE.sub(lambda m: self._by_label.get(f"[{m.group(1).replace('СЧЕТ', 'СЧЁТ')}_{m.group(2)}]", m.group(0)), out)
 
     def mask_obj(self, obj: Any) -> Any:
         if isinstance(obj, str):
