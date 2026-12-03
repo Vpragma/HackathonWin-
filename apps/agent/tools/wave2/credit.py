@@ -528,7 +528,8 @@ def _focused(ctx: OpContext, result: OpResult, picked: tuple[str, list, dict[str
     if amount is not None:
         lines.append(wt("briefs.credit_how_amount", amount=money(amount, offer.currency)))  # type: ignore[attr-defined]
     elif len(shown) == 1:
-        lines.append(wt("briefs.credit_how_named", offer=shown[0].title))
+        title = shown[0].title
+        lines.append(wt("briefs.credit_how_named", offer=title[:1].lower() + title[1:]))  # «оформи кредит «Старт» на …»
     else:
         lines.append(wt("steps.credit_how"))
     result.summary_lines = lines
