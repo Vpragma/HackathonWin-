@@ -101,3 +101,45 @@ def test_purpose_of_this_payment(site: TzSite) -> None:
         r = site.chat("За что был этот платёж? Покажи назначение.", session_id=r["session_id"])
     assert "№ 20095195" in text(r) and "Аванс по договору № 45" in text(r), text(r)
     assert "Ваши платежи" not in text(r), text(r)
+
+
+@pytest.mark.parametrize(
+    ("said", "amount", "purpose"),
+    [
+        (
+            "Подготовь Альфе одну тысячу рублей и двадцать копеек за уборку склада.",
+            "1 000,20 BYN",
+            "уборку склада",
+        ),  # № 043
+        ("Создай платежку ООО «Бета» на 12.05 BYN за печать этикеток.", "12,05 BYN", "печать этикеток"),  # № 044
+        (
+            "Подготовь перевод Альфе на 321 рубль по договору № 77 от 30.11.2026.",
+            "321,00 BYN",
+            "договору № 77",
+        ),  # № 045
+        (
+            "Сделай черновик по образцу последней оплаченной Бете платёжки, из истории.",
+            "1 950,00 BYN",
+            "Аванс",
+        ),  # № 050
+    ],
+)
+def test_payment_requests_the_route_used_to_miss(site: TzSite, said: str, amount: str, purpose: str) -> None:
+    with site.http:
+        r = site.chat(said)
+    assert r["kind"] == "confirmation_required" and amount in text(r) and purpose in text(r), text(r)
+
+
+@pytest.mark.parametrize(
+    ("first", "then", "expect"),
+    [
+        ("Подними последний исполненный перевод в адрес ООО «Альфа». Нужен ID документа.", None, "№ 20095193"),  # № 021
+        ("Покажи последний исполненный платёж Альфе, укажи ID.", "А какая у него была сумма?", "840,50 BYN"),  # № 104
+    ],
+)
+def test_latest_payment_and_its_amount(site: TzSite, first: str, then: str | None, expect: str) -> None:
+    with site.http:
+        r = site.chat(first)
+        if then:
+            r = site.chat(then, session_id=r["session_id"])
+    assert expect in text(r) and "Ваши платежи" not in text(r), text(r)
