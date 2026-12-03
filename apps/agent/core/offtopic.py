@@ -8,9 +8,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
+import time
 from decimal import Decimal, DivisionByZero, InvalidOperation
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from apps.agent import texts
 from apps.agent.core import tz_more
@@ -234,6 +236,108 @@ def answer(run: Run) -> bool:
     if tz_more.credit_offer(low) or tz_more.credit_follow_up(low, run.session):
         return False  # «хочу ипотеку», «а самый дешёвый?» после кредитов: о кредитах банка, ответит операция кредитов
     say(run, text_of(what, run.raw_message or run.message), f"не про банк ({what}): ответ из текстов, банк и модель не вызывались")
+    return True
+
+
+# Фильтр локальной модели (03.12 04:50). Разбор по инструкции Claude Qwen 7B делает неверно («объясни квантовую
+# запутанность» — question/explain), а вопрос «про банк или нет» решает точно: 22 фразы из 22, 0,1 с на фразу.
+LOCAL_FILTER = (
+    "Ты — фильтр помощника интернет-банка для предпринимателя. Реши, относится ли реплика клиента к его делам в банке.\n"
+    "bank — деньги и счета клиента, остатки, платежи, переводы, выписки, документы, подпись, получатели и контрагенты, "
+    "налоги и взносы, зарплата, кредиты, депозиты, карты, тарифы и комиссии, курсы валют, вопросы о самом помощнике и "
+    "что он умеет, приветствие, благодарность, прощание, ответ на вопрос помощника, продолжение прошлой реплики о банке.\n"
+    "other — всё остальное: наука, история, литература, учёба, рецепты, путешествия, погода, новости, спорт, политика, "
+    "здоровье, отношения, развлечения, программирование, тексты и переводы на заказ, советы по жизни, математика не про "
+    "деньги клиента. Просьба написать письмо, текст, пост, поздравление — other, даже если в нём речь об оплате.\n"
+    "Ответь одним словом: bank или other."
+)
+LOCAL_SHOTS = (
+    ("Сколько у меня денег?", "bank"),
+    ("Кто такой Наполеон?", "other"),
+    ("Что ты умеешь?", "bank"),
+    ("Напиши стих про осень", "other"),
+    ("спасибо, всё понятно", "bank"),
+    ("Как лечить простуду?", "other"),
+    ("Напиши письмо поставщику, что оплата задержится", "other"),
+    ("Прошлая реплика клиента: «Сколько я заплатил [КОНТРАГЕНТ_1] в ноябре?»\nРеплика: «а в октябре?»", "bank"),
+)
+LOCAL_FILTER_TIMEOUT_S = 8.0
+# «напиши письмо партнёру с извинениями за задержку оплаты»: слово банка есть, а просьба — сочинить текст
+WRITE_RE = re.compile(
+    A + r"(?:напиш|написа|состав|сочин|придума)\w*\s+(?:\S+\s+){0,3}?"
+    r"(?:письм|текст|пост|сообщени|стих|поздравлени|резюме|отзыв|жалоб|реч[ьи]|стать|эсс)\w*"
+)
+MONTH = r"(?:январ|феврал|март|апрел|ма[йея]|июн|июл|август|сентябр|октябр|ноябр|декабр)[а-я]*"
+PERIOD_RE = re.compile(A + r"(?:в|за)\s+" + MONTH + Z, re.IGNORECASE)
+FOLLOW_RE = re.compile(r"^(?:(?:а|и|ну|ну\s+а|а\s+вот)\s+)?((?:в|за)\s+" + MONTH + r")\s*[?.!]*$")
+
+
+def local_model(provider: Any) -> Any | None:
+    """Локальная модель (сервер Chat Completions по местному адресу: Ollama, LM Studio) под обёртками — или None."""
+    from apps.agent.llm.contour import innermost, local_url
+    from apps.agent.llm.openai_compat import OpenAICompatProvider
+
+    model = innermost(provider)
+    return model if isinstance(model, OpenAICompatProvider) and local_url(model.base_url) else None
+
+
+async def local_says_other(orch: Orchestrator, run: Run) -> bool:
+    """Отвечает локальная модель, а код реплику не узнал: короткий вопрос модели «про банк или нет». «Нет» — отказ тем
+    же текстом, что у кода, без банка и без второго вызова модели. Слово банка или число в реплике, сбой, медленный
+    ответ — обычный путь. Имена уходят в фильтр метками, как и в основную модель."""
+    from apps.agent.llm.base import LLMMessage, LLMRequest
+
+    model = local_model(run.provider or orch.provider)
+    if model is None or run.view.attachment is not None or run.direct is not None:
+        return False
+    message = run.raw_message or run.message or ""
+    low = low_of(message)
+    if not low or len(low) > 300:
+        return False
+    if not WRITE_RE.search(low) and (BANK_RE.search(low) or re.search(r"\d", low)):
+        return False
+    mask = run.session.labeler.mask_text
+    prev = next((m for m in reversed(run.view.human_messages[:-1]) if (m or "").strip()), None)
+    said = f"Прошлая реплика клиента: «{mask(prev)}»\nРеплика: «{mask(message)}»" if prev else mask(message)
+    shots: list[LLMMessage] = []
+    for q, a in LOCAL_SHOTS:
+        shots += [LLMMessage(role="user", content=q), LLMMessage(role="assistant", content=a)]
+    req = LLMRequest(system=LOCAL_FILTER, messages=[*shots, LLMMessage(role="user", content=said)], max_tokens=3,
+                     timeout_s=LOCAL_FILTER_TIMEOUT_S, purpose="understand")  # fmt: skip
+    started = time.perf_counter()
+    try:
+        resp = await asyncio.wait_for(model.complete(req), timeout=LOCAL_FILTER_TIMEOUT_S + 1)
+    except Exception as exc:  # noqa: BLE001 — фильтр необязателен: сбой — обычный путь
+        run.log.emit("llm_call", "agent", tool="off_topic_filter", status="warning", error_code=str(getattr(exc, "code", "LLM_UNAVAILABLE")),
+                     model=model.name, duration_ms=int((time.perf_counter() - started) * 1000),
+                     result_brief="фильтр «про банк или нет»: модель не ответила — обычный путь")  # fmt: skip
+        return False
+    verdict = (resp.text or "").strip().lower()
+    run.llm_calls += 1
+    run.log.emit("llm_call", "agent", tool="off_topic_filter", model=resp.model, duration_ms=int((time.perf_counter() - started) * 1000),
+                 result_brief=f"фильтр «про банк или нет»: {verdict[:10] or 'пусто'}")  # fmt: skip
+    if not verdict.startswith("other"):
+        return False
+    say(run, subject(message), "не про банк по фильтру локальной модели: ответ из текстов, банк не вызывался")
+    run.local_offtopic = True
+    return True
+
+
+def follow_up(orch: Orchestrator, run: Run) -> bool:
+    """Отвечает локальная модель: «а в октябре?» после «Сколько я заплатил [Альфе] в ноябре?» — прошлый вопрос с новым
+    месяцем, и его ведёт маршрут кода. Без этого Qwen терял получателя и показывал все траты за октябрь (03.12 05:00);
+    у Claude контекст держит разбор просьбы."""
+    if local_model(run.provider or orch.provider) is None or run.view.attachment is not None or run.direct is not None:
+        return False
+    found = FOLLOW_RE.match(low_of(run.raw_message or run.message))
+    prev = run.view.human_messages[-2] if len(run.view.human_messages) >= 2 else ""
+    if found is None or not prev or PERIOD_RE.search(prev) is None:
+        return False
+    said = PERIOD_RE.sub(found.group(1), prev, count=1)
+    run.raw_message = run.message = run.view.message = said
+    run.masked_message = run.session.labeler.mask_text(said)
+    run.view.human_messages[-1:] = [said]
+    run.log.emit("verification", "system", tool="follow_up", result_brief="продолжение прошлого вопроса другим месяцем: прошлый вопрос с новым периодом")
     return True
 
 

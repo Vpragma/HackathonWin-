@@ -3452,10 +3452,6 @@ html:has(.tz-app) body {
 .tz-credit small {
   color: var(--tz-muted);
 }
-.tz-credit.is-best {
-  box-shadow: inset 0 0 0 2px var(--tz-mint);
-}
-
 /* свой период в статистике: с дня по день */
 .tz-range {
   display: grid;

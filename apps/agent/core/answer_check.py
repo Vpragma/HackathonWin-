@@ -910,6 +910,8 @@ async def check(orch: Orchestrator, run: Run) -> None:
         # при ошибке и отказе ответ не сверяем — кроме этапов документов: «совпадений нет» общей операции — не ответ (q039)
         if rule in answer_rules and (run.refusal is not None or run.error is not None and rule != c.statuses):
             continue
+        if rule in answer_rules and run.local_offtopic:
+            continue  # «напиши письмо … за задержку оплаты»: модель сочла не о банке — отказ не заменяем списком документов
         try:
             got = rule()
             if inspect.isawaitable(got):
