@@ -957,7 +957,8 @@ function BotMessage({ m, last, busy, onOption, onWhy, onSign, leave }: BotProps)
       ) : null}
       {m.doc && draft ? <DraftCard doc={draft} /> : null}
       {m.doc && draft && rest.length ? <p className="tz-msg__more">{rest.join("\n")}</p> : null}
-      {m.doc && !draft ? <p className="tz-msg__text">{lines.slice(1).join("\n")}</p> : null}
+      {/* заявка (кредит, карта) карточки платежа не имеет: её строки уже показаны текстом выше — второй раз не пишем */}
+      {m.doc && !draft && native ? <p className="tz-msg__text">{lines.slice(1).join("\n")}</p> : null}
       {warn.map((c) => (
         <p key={c.code} className="tz-warn" data-result={c.result}>
           {c.text}
