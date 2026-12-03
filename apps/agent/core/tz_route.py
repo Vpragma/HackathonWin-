@@ -289,7 +289,7 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] 
         run.log.emit("verification", "system", tool="tz_route", status="warning", error_code="NEGATIVE_MATH",
                      result_brief="деньги умножают или делят на отрицательное число: документ не готовлю")  # fmt: skip
         return True
-    if tz_more.credit_offer(low_of(run.message)):
+    if tz_more.credit_offer(low_of(run.message)) or tz_more.credit_follow_up(low_of(run.message), run.session):
         # кредиты банка — одна операция: три кредита, рамки сумм, вопрос о сумме, расчёт платежа, заявка по «оформи»
         kind = "overdraft" if re.search(r"овердрафт", low_of(run.message)) and not re.search(r"кредит", low_of(run.message)) else "credit"
         run.log.emit("verification", "system", tool="tz_route", result_brief="вопрос о кредитах банка: операция кредитов")
@@ -575,7 +575,9 @@ async def card_reply(run: Run, low: str) -> bool:
         await run.gw.audit("CONFIRMED" if yes else "DECLINED", str(doc.id), actor="client")
     if yes:
         run.reopen = doc
-        run.summary_lines = [T("card.yes", number=doc.number, amount=amount, counterparty=payee)]
+        # заявка (кредит, карта) — без суммы и получателя: пустые «, , получатель — ;» не пишем
+        run.summary_lines = [T("card.yes", number=doc.number, amount=amount, counterparty=payee) if amount and payee
+                             else T("card.yes_request", number=doc.number)]  # fmt: skip
         run.log.emit("clarification", "user", tool="human_confirmation", document_id=doc.id,
                      input={"document_id": doc.id, "number": doc.number, "amount": f"{doc.amount:.2f}" if doc.amount is not None else None},
                      result_brief=f"подтверждено человеком словами: документ № {doc.number}, {amount}; дальше — код подписи")  # fmt: skip

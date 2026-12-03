@@ -2,7 +2,12 @@
 // заголовком, помощник банка из ТЗ рисует ответ сам и брал только `summary`. Заголовок без строк ничего не говорит
 // (02.12 23:20: «покажи три самых крупных платежа» — одно двоеточие). Ответ, где строки уже в тексте, не трогаем.
 
+// Список, начатый в тексте («У банка три кредита для вашего бизнеса:» и две строки), тоже дописываем: третий кредит
+// уезжал в остаток, и на экране было «три кредита» и две строки (03.12 04:45).
+const MAX_REST = 12;
+
 export function withRest(head: string, rest: string[] | null | undefined): string {
-  if (!rest?.length || head.includes("\n") || !head.trimEnd().endsWith(":")) return head;
-  return [head, ...rest].join("\n");
+  const first = head.split("\n")[0].trimEnd();
+  if (!rest?.length || !(first.endsWith(":") || head.trimEnd().endsWith(":"))) return head;
+  return [head, ...rest.slice(0, MAX_REST)].join("\n");
 }

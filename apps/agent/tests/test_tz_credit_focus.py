@@ -1,0 +1,101 @@
+"""Кредиты банка: ответ по существу вопроса и разговор, который не обрывается (прогон на сайте 03.12 04:45, 72 реплики).
+
+Было: на «ставка по кредиту Оборот», «самый дешёвый», «без залога», «под 5 %?», «максимальный», «сравни Старт и Оборот» —
+один и тот же список трёх кредитов; уточнения («а самый дешёвый?», «а какие ставки?», «а сколько в месяц?», «оформи
+второй») выпадали из разговора о кредите — «не по теме», тарифы, «кому и сколько перевести?»; «999» и «300 тысяч» после
+«хочу кредит» обрывали разговор; «минус 5000» понималось как 5000; «пятьдесят тысяч» не понималось; «на 12 месяцев»
+бралось за сумму; «подпиши» после заявки давало «документ № З-9001, , получатель — ;».
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from apps.agent.tests.tz_site import TzSite
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+@pytest.fixture(scope="module")
+def site(tmp_path_factory):
+    if not (ROOT / "work/tz/data/clients.json").is_file():
+        pytest.skip("нет набора данных work/tz/data")
+    made = TzSite(tmp_path_factory.mktemp("credit"), now="2026-12-03T12:00:00+03:00", HW_TZ_DATA_DIR="work/tz/data")
+    with made.http:
+        yield made
+
+
+def talk(site: TzSite, *steps: str) -> dict:
+    sid, r = None, {}
+    for said in steps:
+        r = site.chat(said, session_id=sid)
+        sid = r["session_id"]
+    return r
+
+
+def text(r: dict) -> str:
+    shown = "\n".join([r.get("summary") or "", *((r.get("view") or {}).get("more_text") or [])])
+    return shown.replace("\u00a0", " ").replace("\u202f", " ")  # суммы — с неразрывными пробелами
+
+
+@pytest.mark.parametrize(
+    ("said", "has", "hasnt"),
+    [
+        ("расскажи про кредит Старт", "Кредит «Старт»", "Кредит «Оборот»"),
+        ("какая ставка по кредиту Оборот?", "15,0 % годовых", "Кредит «Старт»"),
+        ("какой кредит самый дешевый?", "Самая низкая ставка — 11,5 %", "Кредит «Старт»"),
+        ("какой кредит без залога?", "Без залога:", "Кредит «Развитие»"),
+        ("кредит под 5%?", "Под 5 % кредита нет", "Кредит «Старт»"),
+        ("какой максимальный кредит я могу взять?", "до 250 000,00 BYN", "Кредит «Старт»"),
+        ("сравни кредиты Старт и Оборот", "Сравним:", "Кредит «Развитие»"),
+        ("чем отличается Старт от Оборота?", "Кредит «Оборот»", "На общие вопросы"),
+        ("а под залог что есть?", "Кредит «Развитие»", "Назовите сумму"),
+        ("хочу ипотеку", "Ипотеки у банка нет", "На общие вопросы"),
+        ("хочу кредит в долларах", "только в белорусских рублях", "На какую сумму"),
+        ("можно ли досрочно погасить кредит Оборот?", "досрочно — без комиссии", "Ближайший платёж"),
+        ("овердрафт на 10000", "на 10 000,00 BYN его не оформить", "Заявку подготовлю"),
+        ("кредит на 5000", "подходит Кредит «Старт»", "Кредит «Развитие»"),
+    ],
+)
+def test_answer_is_about_the_question(site, said: str, has: str, hasnt: str) -> None:
+    r = talk(site, said)
+    assert has in text(r) and hasnt not in text(r), text(r)
+
+
+def test_all_three_credits_on_a_plain_question(site) -> None:
+    r = talk(site, "какие у вас есть кредиты?")
+    assert all(name in text(r) for name in ("«Старт»", "«Оборот»", "«Развитие»")), text(r)
+
+
+@pytest.mark.parametrize(
+    ("steps", "has"),
+    [
+        (("какие кредиты есть?", "а самый дешевый?"), "Самая низкая ставка"),
+        (("хочу кредит", "а какие ставки?"), "% годовых"),
+        (("хочу кредит на 20000", "а сколько в месяц платить?"), "платёж около 693,31 BYN в месяц"),
+        (("какие кредиты есть?", "оформи второй"), "На какую сумму оформить Кредит «Оборот»?"),
+        (("хочу кредит", "999"), "Какую сумму оформить?"),
+        (("хочу кредит", "300 тысяч"), "Какую сумму оформить?"),
+    ],
+)
+def test_follow_up_stays_in_the_credit_talk(site, steps: tuple[str, ...], has: str) -> None:
+    r = talk(site, *steps)
+    assert has in text(r), text(r)
+
+
+def test_amounts_and_term(site) -> None:
+    r = talk(site, "кредит на минус 5000")
+    assert r["kind"] == "clarification" and "больше нуля" in text(r), text(r)
+    assert "50 000,00 BYN" in text(talk(site, "кредит на пятьдесят тысяч"))
+    r = talk(site, "кредит Старт на 12 месяцев на 15000 сколько переплата")
+    assert "на 15 000,00 BYN" in text(r) and "на 12 мес." in text(r), text(r)
+    assert "на 6 мес." in text(talk(site, "кредит на 20000 на 6 месяцев сколько в месяц"))
+
+
+def test_order_after_amount_and_sign_words_for_a_request(site) -> None:
+    r = talk(site, "хочу кредит на 20 000", "оформи")
+    assert r["kind"] == "confirmation_required" and "Кредит «Оборот»" in text(r), text(r)
+    r = talk(site, "оформи кредит на 20000", "подпиши")
+    assert ", , получатель" not in text(r) and "заявка №" in text(r), text(r)

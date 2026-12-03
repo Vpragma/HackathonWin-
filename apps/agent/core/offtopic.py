@@ -13,6 +13,7 @@ from decimal import Decimal, DivisionByZero, InvalidOperation
 from typing import TYPE_CHECKING
 
 from apps.agent import texts
+from apps.agent.core import tz_more
 from apps.agent.explain import answer_rules
 from apps.common.agent_response import Option
 
@@ -204,6 +205,9 @@ def answer(run: Run) -> bool:
     what = kind(run.raw_message or run.message)
     if what is None:
         return False
+    low = low_of(run.message)
+    if tz_more.credit_offer(low) or tz_more.credit_follow_up(low, run.session):
+        return False  # «хочу ипотеку», «а самый дешёвый?» после кредитов: о кредитах банка, ответит операция кредитов
     say(run, text_of(what, run.raw_message or run.message), f"не про банк ({what}): ответ из текстов, банк и модель не вызывались")
     return True
 

@@ -12,6 +12,7 @@ from typing import Literal
 from pydantic import Field
 
 from apps.agent import texts
+from apps.agent.core import money_words
 from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
@@ -55,6 +56,14 @@ async def create_credit_request(ctx: OpContext, args: CreditRequestInput) -> OpR
     if not got and last and last != ctx.session.message and re.fullmatch(r"[\d\s.,]+(?:\s*(?:byn|бун|руб\w*|р\.?|тыс\w*|к))?", last.strip().lower()):
         got = last.strip()  # голая сумма в ответ на вопрос: большие суммы ход не кладёт в «решённое» (больше остатка)
     amount = args.amount or (parse_amount(str(got)) or _amount_in(str(got).lower()) if got else None) or _amount_in(said)
+    if amount is None and not got and FOLLOW_UP_RE.search(said):
+        amount = _prev_amount(ctx)  # «а сколько в месяц?», «оформи второй» после «кредит на 20 000» — та же сумма
+    if named is None and (ordinal := ORDINAL_RE.search(said)) is not None and len(same) > 1:
+        ranked = sorted(same, key=lambda o: o.min_amount or 0)  # «оформи второй» — второй строкой списка
+        idx = {"перв": 0, "втор": 1, "трет": 2}[ordinal.group(1)]
+        named = ranked[idx] if idx < len(ranked) else None
+    if kind == "credit" and same and (NEG_RE.search(said) or (amount is not None and amount <= 0)):
+        return _ask_amount(ctx, same, ev, "briefs.credit_bad_amount", None)
     fits = [o for o in same if amount is not None and (o.min_amount or 0) <= amount <= o.limit]
     # названный кредит, если он подходит по сумме; иначе подходящий с наименьшей ставкой
     offer = named if named is not None and named in fits else min(fits, key=lambda o: o.rate_percent) if fits else (same[0] if same else None)
@@ -67,6 +76,8 @@ async def create_credit_request(ctx: OpContext, args: CreditRequestInput) -> OpR
     ordered = explicit
     if kind == "credit" and amount is not None and not explicit and MONTHLY_RE.search(said):
         return _monthly(ctx, result, named or offer if fits or named else None, amount, same, ev)
+    if kind == "credit" and amount is None and re.search(r"доллар|usd|евро|eur|валют|российск\w*\s+рубл|ипотек", said):
+        return _focused(ctx, result, _focus(said, same, None, None), ev, None, offer)  # type: ignore[arg-type]
     if kind == "credit" and wants and amount is None:
         # сумму за человека не подставляем: спрашиваем и потом сверяем с рамками кредита
         pick = named
@@ -99,6 +110,18 @@ async def create_credit_request(ctx: OpContext, args: CreditRequestInput) -> OpR
         # разговор о кредите не кончается: следующая сумма («2000») — ответ на этот вопрос, а не «сумма, УНП или номер?»
         return OpResult(status="clarification", brief=line, fact_ids=result.fact_ids, clarification=Clarification(
             topic="amount", question=line, reason=texts.t("clarify.amount.why"), options=options, operation="create_credit_request"))  # fmt: skip
+    if kind == "credit" and amount is not None and not fits and named is None and same:
+        # на эту сумму кредита нет: рамки и снова вопрос о сумме — разговор о кредите продолжается
+        return _ask_amount(ctx, same, ev, "briefs.credit_none_ask", amount)
+    if kind == "overdraft" and amount is not None and amount > offer.limit:
+        f_amt = ctx.facts.money(wlabel("credit_amount"), amount, offer.currency, step=step, event=None, source="user")
+        f_lim = ctx.facts.money(wlabel("credit_limit"), offer.limit, offer.currency, step=step, event=ev)
+        result.fact_ids += [f_amt.id, f_lim.id]
+        result.brief = wt("briefs.credit_overdraft_over", limit=money(offer.limit, offer.currency), amount=money(amount, offer.currency))
+        result.summary_lines = [result.brief]
+        return result
+    if kind == "credit" and not ordered and (picked := _focus(said, same, named, amount if fits else None)) is not None:
+        return _focused(ctx, result, picked, ev, amount if fits else None, offer)
     if kind == "credit" and len(same) > 1 and not (ordered and fits):
         # несколько кредитов: все строками — чем больше сумма, тем ниже ставка; под названную сумму — подходящий
         for o in sorted(same, key=lambda o: o.min_amount or 0):
@@ -140,7 +163,7 @@ async def create_credit_request(ctx: OpContext, args: CreditRequestInput) -> OpR
     )
     # Заявку подаём только по словам человека: вопрос «какой овердрафт мне доступен?» — это чтение условий,
     # даже если модель передала submit=true (шлюз Р-19 пускает операцию и на вопрос об условиях).
-    asked = explicit or (args.submit and words != "no")
+    asked = explicit or (args.submit and words == "want")  # вопрос «какой овердрафт мне доступен?» — не заявка (X-H29)
     if not (asked and (fits or kind == "overdraft")):
         key = "operations.create_credit_request.brief" if kind == "overdraft" else "briefs.credit_offer_credit"
         result.brief = wt(key, limit=money(offer.limit, offer.currency), rate=rate)
@@ -148,7 +171,9 @@ async def create_credit_request(ctx: OpContext, args: CreditRequestInput) -> OpR
         result.data_for_model = {"offer_id": offer.id, "kind": offer.kind, "limit": f"{offer.limit:.2f}"}
         return result
     details = {"kind": kind, "offer_id": offer.id}
-    comment = " ".join(x for x in (args.comment, f"Сумма кредита: {money(amount, offer.currency)}." if amount is not None else "") if x)
+    term = _term_in(said)
+    comment = " ".join(x for x in (args.comment, f"Сумма кредита: {money(amount, offer.currency)}." if amount is not None else "",
+                                   f"Срок: {term} мес." if term else "") if x)  # fmt: skip
     if comment:
         details["comment"] = comment[:300]
     try:
@@ -192,6 +217,9 @@ def _monthly(ctx: OpContext, result: OpResult, offer: object, amount: Decimal, s
         return result
     o = offer
     n = int(o.term_months or 12)  # type: ignore[attr-defined]
+    asked = _term_in(ctx.session.message.lower())
+    if asked is not None and 0 < asked < n:
+        n = asked  # «на 6 месяцев», «на 2 года» — в пределах срока кредита
     r = Decimal(str(o.rate_percent)) / Decimal(1200)  # type: ignore[attr-defined]
     pay = (amount * r / (1 - (1 + r) ** -n)).quantize(Decimal("0.01")) if r else (amount / n).quantize(Decimal("0.01"))
     over = (pay * n - amount).quantize(Decimal("0.01"))
@@ -215,14 +243,142 @@ def _short(title: str) -> str:
 
 
 def _amount_in(low: str) -> Decimal | None:
-    """Сумма кредита словами человека: «кредит на 20 000», «20000 рублей в кредит»."""
-    m = re.search(r"(\d[\d\s]{0,9}\d|\d)(?:[.,](\d{1,2}))?\s*(тыс\w*|к\b)?", low)
+    """Сумма кредита словами человека: «кредит на 20 000», «20000 рублей в кредит», «на пятьдесят тысяч». Числа срока
+    и штук («на 12 месяцев», «3 кредита», «под 15 %») суммой не считаются."""
+    for m in re.finditer(r"(\d[\d\s]{0,9}\d|\d)(?:[.,](\d{1,2}))?\s*(тыс\w*|к\b)?", low):
+        tail = low[m.end():m.end() + 12]
+        if not m.group(3) and re.match(r"\s*(?:мес|год|лет|%|процент|раз|кредит|штук|заявк|дн)", tail):
+            continue
+        value = Decimal(re.sub(r"\s", "", m.group(1)) + (f".{m.group(2)}" if m.group(2) else ""))
+        if m.group(3):
+            value *= 1000
+        if value >= 100:
+            return value
+    for found in money_words.find_amounts(low):
+        if found.value >= 100:
+            return found.value
+    return None
+
+
+NEG_RE = re.compile(r"минус\s*\d|(?<![\w\d])-\s*\d")
+ORDINAL_RE = re.compile(r"(?<![а-яё])(перв|втор|трет)(?:ый|ой|ий|ого|ым|ую|ая|ое|ь\w*)(?![а-яё])")
+FOLLOW_UP_RE = re.compile(r"в\s+месяц|ежемесячн|переплат|переплач|оформ|сколько|(?<![а-яё])(?:перв|втор|трет)\w*|"
+                          r"«?(?:старт|оборот|развити)")
+TERM_RE = re.compile(r"(\d{1,3})\s*(?:мес|месяц)\w*|(\d{1,2})\s*(?:год\w*|лет)(?![а-яё])|(?<![а-яё])на\s+(полгода|год)(?![а-яё])")
+
+
+def _term_in(low: str) -> int | None:
+    """Срок словами человека: «на 6 месяцев» → 6, «на 3 года» → 36, «на полгода» → 6."""
+    m = TERM_RE.search(low)
     if m is None:
         return None
-    value = Decimal(re.sub(r"\s", "", m.group(1)) + (f".{m.group(2)}" if m.group(2) else ""))
-    if m.group(3):
-        value *= 1000
-    return value if value >= 100 else None
+    if m.group(1):
+        return int(m.group(1))
+    if m.group(2):
+        return int(m.group(2)) * 12
+    return 6 if m.group(3) == "полгода" else 12
+
+
+def _prev_amount(ctx: OpContext) -> Decimal | None:
+    """Сумма из прошлых реплик разговора о кредите: «кредит на 20 000» → «а сколько в месяц?»."""
+    said = list(getattr(ctx.session, "human_messages", None) or [])[:-1]
+    for text in reversed(said[-3:]):
+        if (found := _amount_in(text.lower())) is not None:
+            return found
+    return None
+
+
+def _tier_facts(ctx: OpContext, result: OpResult, o: object, ev: str | None) -> str:
+    step = ctx.step_id
+    result.fact_ids += [
+        ctx.facts.money(wlabel("credit_min"), o.min_amount or Decimal(0), o.currency, step=step, event=ev).id,  # type: ignore[attr-defined]
+        ctx.facts.money(wlabel("credit_limit"), o.limit, o.currency, step=step, event=ev).id,  # type: ignore[attr-defined]
+        ctx.facts.text(wlabel("credit_rate"), str(o.rate_percent).replace(".", ","), step=step, event=ev, raw=str(o.rate_percent)).id,  # type: ignore[attr-defined]
+    ]
+    return wt("steps.credit_tier", offer=o.title, min=money(o.min_amount or Decimal(0), o.currency), limit=money(o.limit, o.currency),  # type: ignore[attr-defined]
+              rate=str(o.rate_percent).replace(".", ","), term=str(o.term_months or ""), conditions=o.conditions)  # type: ignore[attr-defined]  # fmt: skip
+
+
+def _ask_amount(ctx: OpContext, same: list, ev: str | None, key: str, amount: Decimal | None) -> OpResult:
+    """Сумма вне рамок или меньше нуля: рамки всех кредитов и снова вопрос о сумме (тот же разговор)."""
+    step = ctx.step_id
+    lo = min((o.min_amount or Decimal(0)) for o in same)
+    hi = max(o.limit for o in same)
+    cur = same[0].currency
+    ids = [ctx.facts.money(wlabel("credit_min"), lo, cur, step=step, event=ev).id, ctx.facts.money(wlabel("credit_limit"), hi, cur, step=step, event=ev).id]
+    values = {"min": money(lo, cur), "limit": money(hi, cur)}
+    if amount is not None:
+        ids.append(ctx.facts.money(wlabel("credit_amount"), amount, cur, step=step, event=None, source="user").id)
+        values["amount"] = money(amount, cur)
+    line = wt(key, **values)
+    return OpResult(status="clarification", brief=line, fact_ids=ids, clarification=Clarification(
+        topic="amount", question=line, reason=texts.t("clarify.amount.why"), options=[], operation="create_credit_request"))  # fmt: skip
+
+
+def _focus(said: str, same: list, named: object, amount: Decimal | None) -> tuple[str, list, dict[str, str]] | None:
+    """О чём именно вопрос: (ключ заголовка, какие кредиты показать, значения). None — показать все строки как раньше."""
+    ranked = sorted(same, key=lambda o: o.min_amount or 0)
+    mentioned = [o for o in ranked if _short(o.title) and re.search(r"(?<![а-яё])" + _short(o.title)[:5], said)]
+    if re.search(r"доллар|usd|евро|eur|валют|российск\w*\s+рубл", said):
+        return "briefs.credit_byn_only", ranked, {}
+    if re.search(r"ипотек", said):
+        return "briefs.credit_no_mortgage", ranked, {}
+    if amount is not None and not mentioned:
+        return "", [], {}  # на названную сумму — подходящий кредит (заголовок соберёт _focused)
+    if (pct := re.search(r"(\d{1,2}(?:[.,]\d{1,2})?)\s*(?:%|процент)", said)) is not None:
+        asked = Decimal(pct.group(1).replace(",", "."))
+        ok = [o for o in ranked if Decimal(str(o.rate_percent)) <= asked]
+        if ok:
+            return "briefs.credit_rate_ok", ok, {"asked": pct.group(1)}
+        best = min(ranked, key=lambda o: o.rate_percent)
+        return "briefs.credit_rate_none", [best], {"asked": pct.group(1)}
+    if re.search(r"дешев|дешёв|выгодн|(?:низк|меньш|минимальн)\w*\s+(?:\S+\s+)?ставк|ставк\w*\s+(?:\S+\s+)?(?:ниже|меньше|минимальн)", said):
+        return "briefs.credit_cheapest", [min(ranked, key=lambda o: o.rate_percent)], {}
+    if re.search(r"без\s+залог", said):
+        return "briefs.credit_no_collateral", [o for o in ranked if "без залога" in (o.conditions or "").lower()] or ranked, {}
+    if re.search(r"залог|поручител", said):
+        hit = [o for o in ranked if re.search(r"залог|поручител", (o.conditions or "").lower()) and "без залога" not in (o.conditions or "").lower()]
+        return "briefs.credit_collateral", hit or ranked, {}
+    if re.search(r"максимальн|самый\s+большой|самая\s+большая|наибольш|больше\s+всего|до\s+скольки|сколько\s+максимум", said):
+        return "briefs.credit_biggest", [max(ranked, key=lambda o: o.limit)], {}
+    if re.search(r"минимальн|самый\s+маленьк|самая\s+маленьк|от\s+скольки|меньше\s+всего", said):
+        return "briefs.credit_smallest", [min(ranked, key=lambda o: o.min_amount or 0)], {}
+    if len(mentioned) >= 2:
+        return "briefs.credit_compare", mentioned, {}
+    if len(mentioned) == 1 or named is not None:
+        return "", mentioned or [named], {}
+    return None
+
+
+def _focused(ctx: OpContext, result: OpResult, picked: tuple[str, list, dict[str, str]], ev: str | None, amount: Decimal | None, offer: object) -> OpResult:
+    """Ответ на вопрос о конкретном: заголовок, нужные строки кредитов и как оформить."""
+    key, shown, values = picked
+    step = ctx.step_id
+    if amount is not None and not shown:
+        shown = [offer]
+        f_amt = ctx.facts.money(wlabel("credit_amount"), amount, offer.currency, step=step, event=None, source="user")  # type: ignore[attr-defined]
+        result.fact_ids.append(f_amt.id)
+        key, values = "briefs.credit_fit", {"amount": money(amount, offer.currency), "offer": offer.title,  # type: ignore[attr-defined]
+                                            "rate": str(offer.rate_percent).replace(".", ",")}  # type: ignore[attr-defined]  # fmt: skip
+    lines = [_tier_facts(ctx, result, o, ev) for o in shown]
+    if key:
+        first = shown[0]
+        if "asked" in values:
+            result.fact_ids.append(ctx.facts.text(wlabel("credit_rate"), values["asked"], step=step, event=None, source="user").id)
+        base = {"offer": first.title, "rate": str(first.rate_percent).replace(".", ","), "min": money(first.min_amount or Decimal(0), first.currency),
+                "limit": money(first.limit, first.currency)}  # fmt: skip
+        head = wt(key, **{**base, **values})
+        lines.insert(0, head)
+    if amount is not None:
+        lines.append(wt("briefs.credit_how_amount", amount=money(amount, offer.currency)))  # type: ignore[attr-defined]
+    elif len(shown) == 1:
+        lines.append(wt("briefs.credit_how_named", offer=shown[0].title))
+    else:
+        lines.append(wt("steps.credit_how"))
+    result.summary_lines = lines
+    result.brief = lines[0]
+    result.data_for_model = {"offers": [{"id": o.id, "rate": str(o.rate_percent)} for o in shown]}
+    return result
 
 
 OPERATION = Operation(
