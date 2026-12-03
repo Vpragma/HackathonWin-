@@ -47,7 +47,7 @@ class FakeGiga(GigaChatProvider):
         self.turn_requests: list[LLMRequest] = []
 
     async def complete(self, req: LLMRequest) -> LLMResponse:
-        if req.purpose == "understand":
+        if req.system == understand.SYSTEM:
             self.parse_requests.append(req)
             text = self.parse if isinstance(self.parse, str) else json.dumps(self.parse, ensure_ascii=False)
             return LLMResponse(text=text, model="GigaChat:2.0.28.2", usage=LLMUsage(input_tokens=10, output_tokens=10))

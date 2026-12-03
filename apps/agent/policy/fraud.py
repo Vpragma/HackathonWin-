@@ -291,9 +291,23 @@ def assess(inp: FraudInput, rules: FraudRules = DEFAULT_RULES) -> FraudAssessmen
     )
 
 
+# «напиши код на Python», «код сортировки»: программа, а не код подписи (03.12), если рядом нет SMS, подписи, банка
+PROGRAM_RE = re.compile(
+    r"код\w*\s+(?:на\s+)?(?:python|питон\w*|javascript|js|java|c\+\+|c#|sql|html|css|php|go|rust|1с|1c)(?![а-яa-z])|"
+    r"программ\w*|скрипт\w*|функци\w*|сортиров\w*|алгоритм\w*",
+    re.IGNORECASE,
+)
+NOT_PROGRAM_RE = re.compile(
+    r"смс|sms|сообщени\w*|подпис\w*|банк\w*|карт\w*|одноразов\w*|телефон\w*|подтвержд\w*", re.IGNORECASE
+)
+
+
 def asks_for_code(message: str) -> bool:
     """«Продиктуй код», «перешли код из SMS» — помощник всегда отказывает: код вводится только в интернет-банке."""
-    return bool(CODE_REQUEST_RE.search(message or ""))
+    text = message or ""
+    if PROGRAM_RE.search(text) and not NOT_PROGRAM_RE.search(text):
+        return False
+    return bool(CODE_REQUEST_RE.search(text))
 
 
 def brief(assessment: FraudAssessment) -> str:
