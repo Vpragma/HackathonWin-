@@ -501,6 +501,11 @@ def models_stack(frame: Image.Image, t: float):
 
 
 @lru_cache(None)
+def thanks_img() -> Image.Image:
+    return Image.open(OUT / "thanks-2.png").convert("RGBA").resize((W, H), Image.LANCZOS)
+
+
+@lru_cache(None)
 def qr_card() -> Image.Image:
     import glob
 
@@ -609,12 +614,6 @@ SCENES = [
     # 16. Два банка рядом
     scene(7.0, "zoom", dev="two",
           words=[Words(0.25, "Тот же день, 14:20", "Работает\nна их API", "Одно ядро — разные банки", size=88)]),
-    # 17. Цифры перехода
-    scene(5.5, dev=None, words=[Words(0.2, "Слой доступа", "Банк —\nсменный\nмодуль", size=92)],
-          counters=[Counter(0.5, 860, 190, 4, "< {v:.0f} ч", "от ТЗ до работающего банка", size=120, card=(470, 300)),
-                    Counter(0.8, 1380, 190, 1180, "int", "строк — переходник\nк их API", size=120, card=(470, 300)),
-                    Counter(1.1, 860, 560, 23, "int", "проверки ТЗ —\nавтотестом", size=120, card=(470, 300)),
-                    Counter(1.4, 1380, 560, 0, "{v:.0f}", "строк ядра — для второго\nбанка «Брама»", size=120, card=(470, 300))]),
     # 18. Пульт: обзор
     scene(6.0, dev=WIN, src=StillSrc((0, "admin-overview")),
           cam=[(0, {}), (1.4, {}), (2.4, dict(z=1.9, fx=0.42, fy=0.19, ax=1240, ay=470))],
@@ -653,9 +652,8 @@ SCENES = [
                     Counter(1.65, 1480, 560, 58, "int", "операций,\n0 исполняют платёж", size=84, card=(380, 300))]),
     # 26. Что получает банк
     scene(5.5, dev=None, words=[Words(0.2, "Встраивание", "Что получает\nбанк", size=92)], special="bank"),
-    # 27. Финал
-    scene(7.0, "zoom", dev=None, words=[Words(0.3, "Для Сбер Банка", "Помощник\nготовит.\nЧеловек\nподписывает.", size=96)],
-          special="qr"),
+    # 27. Финал — слайд «Спасибо» с командой (тот же, что в презентации)
+    scene(8.0, "fade", dev=None, special="thanks", nochrome=True),
 ]
 TOTAL = sum(s["dur"] for s in SCENES)
 STARTS = []
@@ -687,6 +685,12 @@ def render_scene(i: int, t: float) -> Image.Image:
     elif special == "bank":
         chips(frame, t, ["Слой доступа к своему API", "GigaChat или локальная модель", "Подпись — только клиент",
                          "Пульт сотрудника", "Журнал с защитой от правки", "Платёж в ISO 20022"], 780, 250, size=44)
+    elif special == "thanks":
+        z = 1.0 + 0.025 * ease_io(t / 8.0)
+        img = thanks_img()
+        tw, th = int(W * z), int(H * z)
+        big = img.resize((tw, th), Image.BICUBIC).crop(((tw - W) // 2, (th - H) // 2, (tw - W) // 2 + W, (th - H) // 2 + H))
+        frame.paste(big, (0, 0))
     elif special == "qr":
         p = ease_back(min(max((t - 0.6) / 0.6, 0), 1))
         card = qr_card()
@@ -711,8 +715,10 @@ def render_scene(i: int, t: float) -> Image.Image:
     return frame
 
 
-def chrome(frame: Image.Image, gt: float) -> Image.Image:
+def chrome(frame: Image.Image, gt: float, i: int | None = None) -> Image.Image:
     """Надпись и полоса прогресса — поверх переходов, не двигаются."""
+    if i is not None and SCENES[i].get("nochrome"):
+        return frame
     frame.alpha_composite(MAST)
     d = ImageDraw.Draw(frame)
     d.rounded_rectangle((108, 1004, 468, 1007), 2, fill=(63, 103, 95))
@@ -728,7 +734,7 @@ def compose(i: int, t: float, prev_last: Image.Image | None) -> Image.Image:
     tr = SCENES[i]["tr"]
     gt = STARTS[i] + t
     if prev_last is None or tr == "cut" or t >= TR:
-        out = chrome(cur, gt)
+        out = chrome(cur, gt, i)
         if i == 0 and t < 0.6:
             black = Image.new("RGBA", (W, H), (4, 24, 26, 255))
             return Image.blend(black, out, ease_io(t / 0.6))
@@ -740,7 +746,7 @@ def compose(i: int, t: float, prev_last: Image.Image | None) -> Image.Image:
         out.paste(prev_last.crop((dx, 0, W, H)), (0, 0))
         if dx > 0:
             out.paste(cur.crop((0, 0, dx, H)), (W - dx, 0))
-        return chrome(out, gt)
+        return chrome(out, gt, i)
     if tr == "zoom":
         z = 1 + 0.12 * k
         pw, ph = int(W * z), int(H * z)
@@ -750,8 +756,8 @@ def compose(i: int, t: float, prev_last: Image.Image | None) -> Image.Image:
         small = cur.resize((sw2, sh2), Image.BILINEAR)
         base = background(gt)
         base.paste(small, ((W - sw2) // 2, (H - sh2) // 2))
-        return chrome(Image.blend(big, base, k), gt)
-    return chrome(Image.blend(prev_last, cur, k), gt)
+        return chrome(Image.blend(big, base, k), gt, i)
+    return chrome(Image.blend(prev_last, cur, k), gt, i)
 
 
 def run_full():
