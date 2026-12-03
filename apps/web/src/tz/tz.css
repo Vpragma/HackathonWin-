@@ -3612,3 +3612,17 @@ html:has(.tz-app) body {
 .tz-chat .handoff__msg[data-author=client] .handoff__text { background: var(--tz-c22); }
 .tz-chat .tz-msg__options .tz-chip { max-width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .tz-chat .handoff__msg[data-author=client] { text-align: right; }
+
+/* Разговор с сотрудником — пузырями, как сообщения в Telegram (просьба человека 03.12 09:29): каждое сообщение —
+   отдельный бокс; сотрудник слева, имя внутри бокса и только над первым его сообщением подряд; клиент справа,
+   без цветной подсветки — нейтральный бокс с тонкой рамкой. */
+.tz-chat .handoff .handoff__msg { display: flex; flex-direction: column; gap: 2px; width: fit-content; max-width: 85%; padding: 8px 12px; border-radius: 16px; text-align: left; }
+.tz-chat .handoff .handoff__msg + .handoff__msg { margin-top: 6px; }
+.tz-chat .handoff .handoff__msg[data-author=operator] { margin-inline-end: auto; background: var(--tz-c17); border-end-start-radius: 6px; }
+.tz-chat .handoff .handoff__msg[data-author=client] { margin-inline-start: auto; background: transparent; border: 1px solid var(--tz-line); border-end-end-radius: 6px; text-align: left; }
+.tz-chat .handoff .handoff__msg .handoff__who { padding: 0; border-radius: 0; background: none; color: var(--tz-teal-d); font-size: 13px; font-weight: 600; }
+.tz-chat .handoff .handoff__msg .handoff__text,
+.tz-chat .handoff .handoff__msg[data-author=client] .handoff__text { margin: 0; padding: 0; border-radius: 0; background: none; color: var(--tz-ink); }
+.tz-chat .handoff .handoff__line { margin: 8px 0; text-align: center; }
+.tz-chat .handoff .handoff__reveal { margin-top: 10px; }
+.tz-chat .handoff .handoff__reveal .handoff__line { text-align: left; margin: 0 0 4px; }

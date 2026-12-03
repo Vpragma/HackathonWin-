@@ -469,7 +469,7 @@ def test_local_model_says_no_to_offtopic(tmp_path):
     body = server.seen[0].body
     assert "фильтр помощника" in body["messages"][0]["content"] and "tools" not in body and body["max_tokens"] <= 5
     assert body["messages"][-1]["content"].endswith("квантовая запутанность")
-    assert r["kind"] == "answer" and "я помощник банка" in said and "Квантовая" not in said
+    assert r["kind"] == "answer" and "не помогу" in said and "Квантовая" not in said
     assert not any(x["method"] == "POST" and x["path"].endswith("/documents") for x in site.bank_requests())
 
 
@@ -554,3 +554,17 @@ def test_account_by_place_beyond_the_list_is_named_not_swapped(site):
     """«по третьему счёту» при двух счетах: не показываем молча первый (К2) — говорим, какие счета есть."""
     r = text(site.chat("выписка по третьему счёту"))
     assert "Счетов у вас меньше: 2" in r and "…0010" in r and "…0020" in r and "Выписка по счёту" not in r, r
+
+
+@pytest.mark.parametrize("said", ["првиет", "првет", "привт", "приве", "здрасте"])
+def test_greeting_with_a_typo_is_a_greeting_not_a_refusal(site, said):
+    """Снимок 03.12 09:23: «првиет» → «На общие вопросы не отвечаю — я помощник банка». Опечатка в приветствии —
+    приветствие, а не отказ."""
+    r = text(site.chat(said))
+    assert r.startswith("Здравствуйте") and "не помогу" not in r and "не отвечаю" not in r, r
+
+
+def test_offtopic_refusal_is_polite(site):
+    """Отказ на общий вопрос — вежливый: без «не отвечаю», с тем, чем помочь."""
+    r = text(site.chat("какой смысл жизни"))
+    assert "не отвечаю" not in r and ("не помогу" in r or "я помощник банка" in r), r
