@@ -169,3 +169,14 @@ def test_jury_like_questions(site) -> None:
 @pytest.mark.parametrize("said", ["у меня есть кредит?", "мои кредиты", "у меня кредит есть?"])
 def test_own_loan_question_is_answered_by_code(site, said: str) -> None:
     assert "Ближайший платёж по кредиту" in text(talk(site, said))
+
+
+def test_overdraft_talk_continues(site) -> None:
+    r = talk(site, "овердрафт", "а какая ставка?")
+    assert "овердрафт до 5 000,00 BYN" in text(r) and "Кредит «" not in text(r), text(r)
+    r = talk(site, "овердрафт", "оформи")
+    assert r["kind"] == "confirmation_required" and "Овердрафт" in text(r), text(r)
+    r = talk(site, "подключи овердрафт на 2000")
+    assert r["kind"] == "confirmation_required", text(r)
+    r = talk(site, "какие кредиты есть?", "5000")
+    assert "подходит Кредит «Старт»" in text(r), text(r)

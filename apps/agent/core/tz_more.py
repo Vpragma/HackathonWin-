@@ -65,7 +65,7 @@ def credit_offer(low: str) -> bool:
         mine = re.sub(A + r"(?:досрочн|погас|погаш)\w*", " ", mine)  # «можно ли досрочно погасить кредит «Оборот»» — условие кредита банка
     if re.search(A + r"старт\w*", low) and re.search(A + r"(?:оборот\w*|развити\w*)", low):
         return True  # «чем отличается Старт от Оборота?» — два кредита банка по именам
-    if re.search(A + r"(?:отмен\w*|удали\w*|отзов\w*|отозв\w*|аннулир\w*)", low):
+    if re.search(A + r"(?:отмен\w*|удали\w*|отзов\w*|отозв\w*|аннулир\w*|отключ\w*)", low):
         return False  # «отмени заявку на кредит» — отмена документа, а не вопрос о кредитах
     if re.search(r"(?<![a-z])(?:loan|credit)(?![a-z])", low):
         return True  # «i want a loan»
@@ -112,9 +112,21 @@ def credit_context(session: object) -> bool:
     return bool(turns) and any(s.operation == "create_credit_request" for s in turns[-1].response.steps)
 
 
+def last_credit_kind(session: object) -> str:
+    """О чём был прошлый ответ операции кредитов: «overdraft» — об овердрафте, иначе «credit»."""
+    turns = [t for t in getattr(session, "turns", []) or [] if t.response is not None]
+    said = (turns[-1].response.summary or "") if turns else ""
+    return "overdraft" if "овердрафт" in said.lower() and "Кредит «" not in said else "credit"
+
+
+BARE_AMOUNT_RE = re.compile(r"\s*(?:а\s+)?(?:на\s+)?\d[\d\s.,]*\s*(?:тыс\w*|к)?\s*(?:byn|руб\w*|р\.?)?\s*\??\s*")
+
+
 def credit_follow_up(low: str, session: object) -> bool:
     """«а самый дешёвый?», «а сколько в месяц?», «оформи второй» сразу после ответа о кредитах — тот же разговор."""
-    return len(low) <= 90 and credit_context(session) and bool(FOLLOW_RE.search(low)) and not NOT_FOLLOW_RE.search(low)
+    if not (len(low) <= 90 and credit_context(session)) or NOT_FOLLOW_RE.search(low):
+        return False
+    return bool(FOLLOW_RE.search(low) or BARE_AMOUNT_RE.fullmatch(low))
 
 
 def aside(low: str) -> str | None:

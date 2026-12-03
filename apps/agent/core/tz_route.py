@@ -295,7 +295,10 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] 
         return ToolCall(id=f"code_{run.turn}", name="create_credit_request", arguments={"kind": "credit"})
     if tz_more.credit_offer(low_of(run.message)) or tz_more.credit_follow_up(low_of(run.message), run.session):
         # кредиты банка — одна операция: три кредита, рамки сумм, вопрос о сумме, расчёт платежа, заявка по «оформи»
-        kind = "overdraft" if re.search(r"овердрафт", low_of(run.message)) and not re.search(r"кредит", low_of(run.message)) else "credit"
+        low = low_of(run.message)
+        kind = "overdraft" if re.search(r"овердрафт", low) and not re.search(r"кредит", low) else "credit"
+        if not re.search(r"овердрафт|кредит|крэдыт|займ|ссуд|ипотек|старт|оборот|развити", low) and tz_more.credit_follow_up(low, run.session):
+            kind = tz_more.last_credit_kind(run.session)  # «а какая ставка?», «оформи», «на 3000» после ответа об овердрафте
         run.log.emit("verification", "system", tool="tz_route", result_brief="вопрос о кредитах банка: операция кредитов")
         return ToolCall(id=f"code_{run.turn}", name="create_credit_request", arguments={"kind": kind})
     if re.fullmatch(r"\s*(?:а\s+)?(?:у\s+меня\s+(?:есть\s+|сейчас\s+)?(?:\S+\s+)?кредит\w*|у\s+меня\s+кредит\w*\s+(?:есть|имеется)|какие\s+у\s+меня\s+кредит\w*|мои\s+кредит\w*|мой\s+кредит)\s*\??\s*",
