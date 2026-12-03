@@ -605,7 +605,7 @@ async def exam_start(body: ExamBody, request: Request, authorization: str | None
     admin.service.need(staff, "exam")
     if not exam_module.available() or body.model not in admin.exams.models():
         return _fail("EXAM_NEEDS_KEY", 409)
-    if body.kind == "people" and body.model == "stub":
+    if body.kind == "people" and body.model in ("stub", "local"):  # придуманных людей играет Claude
         return _fail("EXAM_NEEDS_KEY", 409)
     row = admin.exams.start(body.kind, body.model, staff.id)
     if row is None:

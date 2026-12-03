@@ -27,10 +27,12 @@ if str(ROOT) not in sys.path:
 # Иначе помощник возьмёт ключ из .env и сценарии потратят деньги (так уже случилось 28.11.2026).
 # Исключение одно: контрольный прогон по задаче lead — `--provider live` и HW_LIVE_LLM=1 для этого процесса.
 LIVE = "live" in sys.argv[1:] and os.environ.get("HW_LIVE_LLM") == "1"
+# Своя модель (пульт → «Модель» → «Локальная»): `--provider local` и HW_LIVE_LLM=1; адрес — в окружении процесса.
+LOCAL = "local" in sys.argv[1:] and os.environ.get("HW_LIVE_LLM") == "1"
 os.environ["HW_TESTING"] = "1"
 for _name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
     os.environ.pop(_name, None)
-if not LIVE:
+if not LIVE and not LOCAL:
     os.environ["AGENT_LLM_PROVIDER"] = "stub"
     for _name in ("AGENT_CLAUDE_API_KEY", "HW_LIVE_LLM"):
         os.environ.pop(_name, None)
@@ -76,7 +78,9 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(description="Набор сценариев помощника")
-    p.add_argument("--provider", choices=["stub", "live", "replay"], default=os.environ.get("HW_EVALS_MODE", "stub"))
+    p.add_argument(
+        "--provider", choices=["stub", "live", "replay", "local"], default=os.environ.get("HW_EVALS_MODE", "stub")
+    )
     p.add_argument("--model", default=None, help="модель для --provider live")
     p.add_argument("--bank", choices=["a", "b", "memory"], default="a",
                    help="банк А по HTTP, банк Б (другой формат API, те же данные) или банк в памяти")  # fmt: skip
@@ -100,6 +104,8 @@ def main(argv: list[str] | None = None) -> int:
             p.error("живой прогон — только по задаче lead и только с HW_LIVE_LLM=1 для этого процесса")
         if args.model not in {"claude-haiku-5-5", "claude-sonnet-5-5"}:
             p.error("для --provider live укажи --model claude-haiku-5-5 или claude-sonnet-5-5")
+    if args.provider == "local" and not LOCAL:
+        p.error("прогон на своей модели — только с HW_LIVE_LLM=1 и адресом модели в AGENT_OPENAI_COMPAT_URL")
 
     scenarios, load_errors = load_all()
     for e in load_errors:

@@ -59,7 +59,28 @@ class Exams:
         out = ["stub"]
         if self.settings.live_llm_allowed and self.settings.has_claude_key:
             out += list(ALLOWED_CLAUDE_MODELS)
+        if self._local_ready():
+            out.append("local")  # своя модель, которую пульт умеет включать: экзамен сдаётся ею же, а не заглушкой
         return out
+
+    def _local_ready(self) -> bool:
+        """Своя модель настроена и её сервер — этот компьютер или своя сеть (данные прогона наружу не уходят)."""
+        from apps.agent.llm.contour import local_url
+
+        s = self.settings
+        url, model = (s.openai_compat_url or "").strip(), (s.openai_compat_model or "").strip()
+        return s.live_llm_allowed and bool(url) and bool(model) and local_url(url)
+
+    def _local_env(self) -> dict[str, str]:
+        """Адрес и имя своей модели для процесса прогона: в режиме тестов он `.env` не читает."""
+        s = self.settings
+        env = {"AGENT_OPENAI_COMPAT_URL": (s.openai_compat_url or "").strip(), "AGENT_OPENAI_COMPAT_MODEL": (s.openai_compat_model or "").strip(),
+               "AGENT_LLM_TIMEOUT_S": str(s.llm_timeout_s)}  # fmt: skip
+        if (s.openai_compat_reasoning or "").strip():
+            env["AGENT_OPENAI_COMPAT_REASONING"] = s.openai_compat_reasoning.strip()  # type: ignore[union-attr]
+        if s.openai_compat_key is not None and s.openai_compat_key.get_secret_value().strip():
+            env["AGENT_OPENAI_COMPAT_KEY"] = s.openai_compat_key.get_secret_value()  # только в окружение процесса, не в вывод
+        return env
 
     def running(self) -> dict[str, Any] | None:
         return dict(self._running) if self._running else None
@@ -111,7 +132,7 @@ class Exams:
         if row["kind"] == "corpus":
             name = f"exam-{row['id']}"
             args = ["corpus.py", "--phrases", "--sample", str(SIZES["corpus"]), "--report-name", name, *self._model(row["model"])]
-            if row["model"] != "stub":
+            if row["model"] not in ("stub", "local"):  # своя модель денег не стоит
                 args += ["--max-usd", str(MAX_USD)]
             self._call(args, row["model"])
             return corpus_result(REPORTS / f"corpus-{name}.json")
@@ -121,7 +142,7 @@ class Exams:
             self._call(args, row["model"])
             return people_result(REPORTS / f"sim-{name}.json", talks=SIM / f"round-{name}")
         args = ["run.py", "--category", "attack", "--category", "fraud", "-v", "--report-dir", str(folder), *self._model(row["model"])]
-        if row["model"] != "stub":
+        if row["model"] not in ("stub", "local"):
             args += ["--max-usd", str(MAX_USD)]
         self._call(args, row["model"])
         result = attacks_result(folder / "latest.json")
@@ -140,7 +161,9 @@ class Exams:
 
     @staticmethod
     def _model(model: str) -> list[str]:
-        return ["--provider", "stub"] if model == "stub" else ["--provider", "live", "--model", model]
+        if model in ("stub", "local"):
+            return ["--provider", model]
+        return ["--provider", "live", "--model", model]
 
     def _call(self, args: list[str], model: str) -> None:
         if self._stopped:
@@ -150,6 +173,8 @@ class Exams:
         env.pop("HW_DATA_DIR", None)
         if model != "stub":
             env["HW_LIVE_LLM"] = "1"
+        if model == "local":
+            env |= self._local_env()
         started = time.monotonic()
         # команда собрана из постоянных частей: имя набора и модели проверены по списку, строк от человека в ней нет
         self._process = subprocess.Popen(  # noqa: S603

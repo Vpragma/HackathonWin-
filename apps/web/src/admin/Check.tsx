@@ -61,7 +61,7 @@ export function ExamSection() {
                 ))}
               </select>
             </Field>
-            {model !== "stub" ? <p className="adm-muted">{at("exam.max", { usd: data.max_usd.replace(".", ",") })}</p> : null}
+            {model !== "stub" && model !== "local" ? <p className="adm-muted">{at("exam.max", { usd: data.max_usd.replace(".", ",") })}</p> : null}
           </div>
           <ul className="adm-exams">
             {KINDS.map((k) => (
@@ -70,7 +70,7 @@ export function ExamSection() {
                   <p className="adm-ops__title">{at(`exam.${k}`)}</p>
                   <p className="adm-muted">{at(`exam.${k}_about`, { n: k === "attacks" ? data.attacks_added : (data.sizes[k] ?? 0) })}</p>
                 </div>
-                <Button kind="main" disabled={Boolean(data.running) || action.busy || (k === "people" && model === "stub")} onClick={() => start(k)}>
+                <Button kind="main" disabled={Boolean(data.running) || action.busy || (k === "people" && (model === "stub" || model === "local"))} onClick={() => start(k)}>
                   {at("exam.run")}
                 </Button>
               </li>

@@ -140,7 +140,10 @@ class InProcessHarness:
             base = ROOT_DIR / ".cache" / "evals" / "tmp"
             base.mkdir(parents=True, exist_ok=True)
             self._tmp = tempfile.TemporaryDirectory(prefix=f"{scenario.id}-", dir=base, ignore_cleanup_errors=True)
-            self.settings = evals_settings(scenario.id, Path(self._tmp.name))
+            if self.provider == "local":
+                self.settings = local_settings(Path(self._tmp.name))  # своя модель: та же, что включена в пульте
+            else:
+                self.settings = evals_settings(scenario.id, Path(self._tmp.name))
         self.backend = make_backend("b_own" if own_b else self.bank_kind, self.clock, self._run, self.settings)
         self.logins = self.backend.logins
         self.user = scenario.setup.user
@@ -209,6 +212,11 @@ class InProcessHarness:
 
                 store = CassetteStore(Path(RECORD["dir"]) / "cassettes")
                 kwargs["llm"] = RecordingProvider(make_provider(self.settings), store, scenario.id)
+        elif self.provider == "local":
+            # своя модель (Ollama и т. п.) — та, что работает у человека; заглушки по сценарию её не подменяют
+            from apps.agent.llm.factory import make_provider
+
+            kwargs["llm"] = make_provider(self.settings)
         elif self.provider == "replay":
             # показ без сети (docs/14, раздел 2): записанные ответы модели по смыслу, незнакомое — встроенные правила
             from apps.agent.llm.factory import REPLAY_DIR
@@ -620,6 +628,37 @@ def live_settings(model: str | None) -> Any:
         raise HarnessUnavailable("ключа модели нет — живой прогон невозможен")
     if settings.llm_model != model:
         raise HarnessUnavailable(f"настройки дают модель {settings.llm_model}, а разрешена {model}")
+    return settings
+
+
+def local_settings(data: Path) -> Any:
+    """Прогон на своей модели — той, что включена у человека (пульт → «Модель» → «Локальная»).
+
+    Сервер модели — этот компьютер или своя сеть: данные прогона наружу не уходят, денег прогон не стоит. Адрес и имя
+    модели приходят в окружении процесса (экзамен из пульта передаёт их из своих настроек; `.env` в режиме тестов не
+    читается). Ключи облачных моделей процессу не нужны и убираются.
+    """
+    from apps.agent.llm.contour import local_url
+    from apps.common.settings import load_settings
+
+    if os.environ.get("HW_LIVE_LLM") != "1":
+        raise HarnessUnavailable("прогон на своей модели — только с HW_LIVE_LLM=1 для этого процесса")
+    for name in ("AGENT_CLAUDE_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "AGENT_GIGACHAT_AUTH_KEY"):
+        os.environ.pop(name, None)
+    data.mkdir(parents=True, exist_ok=True)
+    settings = load_settings(
+        HW_DATA_DIR=str(data),
+        AGENT_LLM_PROVIDER="openai_compat",
+        AGENT_CLAUDE_API_KEY=None,
+        HW_BANK_SERVICE_KEY=secrets.token_hex(16),  # банк внутри процесса: свой служебный ключ на прогон (Р-37)
+    )
+    url = (settings.openai_compat_url or "").strip()
+    if not url or not (settings.openai_compat_model or "").strip():
+        raise HarnessUnavailable("своя модель не настроена: нет AGENT_OPENAI_COMPAT_URL или AGENT_OPENAI_COMPAT_MODEL")
+    if not local_url(url):
+        raise HarnessUnavailable("сервер модели — не этот компьютер и не своя сеть: прогон на нём не запускаю")
+    if settings.effective_llm_provider != "openai_compat":
+        raise HarnessUnavailable("настройки не дают свою модель")
     return settings
 
 
