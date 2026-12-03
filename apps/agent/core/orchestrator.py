@@ -225,6 +225,9 @@ IBAN_LIKE_RE = re.compile(r"(?i)\biban\w*|\bBY\d{2}[A-Z0-9]{4}\d{4,}")
 # вызов операции, записанный текстом: имя операции или JSON аргументов («find_counterparty ООО Гамма create_payment_draft
 # [{"counterparty_id": …}]», GigaChat, № 053, № 142) — человеку это служебное, такой ответ не показывается
 SERVICE_TEXT_RE = re.compile(r"(?<![\w/.-])[a-z]{2,}(?:_[a-z]{2,})+(?![\w/.-])|[\[{]\s*\{?\s*\"[a-z_]+\"\s*:")
+# прежнее дело человек отложил сам: «Отложим. Новый вопрос: …» — после ответа к нему не возвращаемся (GigaChat, № 128)
+POSTPONE_RE = re.compile(r"(?<![а-яё])(?:отлож\w*|не\s+сейчас|оставим\s+(?:это|пока)|(?:это\s+)?потом\s+(?:верн|додела|разбер)\w*|давай\s+позже|"
+                         r"(?:этот\s+)?вопрос\s+сним\w*|забудь\w*\s+(?:про|о|об|это))")
 TZ_PAYEE_ID_RE = re.compile(r"(?:cp_|CP-)[\w~-]+")  # номер контрагента банка, а не его название
 HISTORY_OPS = frozenset({"tz_spending", "tz_payments", "search_transactions", "get_statement_report", "export_statement",
                          "analyze_spending", "analyze_cashflow", "get_spending_trends", "reconcile_counterparty"})
@@ -2598,6 +2601,9 @@ class Orchestrator:
         """Ход ответил на чужой вопрос чтением, а прежнее дело ждёт ответа человека."""
         done = [s for s in run.steps if s.status == "ok"]
         if run.suspended is None or run.drafts or run.session.pending is not None:
+            return False
+        if POSTPONE_RE.search((run.raw_message or run.message or "").lower().replace("ё", "е")):
+            run.log.emit("verification", "system", result_brief="прежнее дело человек отложил: после ответа к нему не возвращаюсь")
             return False
         if run.absent_said and not run.steps:
             return True  # «курсов в этом банке нет» — тоже ответ на свой вопрос посреди дела

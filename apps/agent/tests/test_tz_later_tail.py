@@ -65,3 +65,15 @@ def test_question_about_payments_is_still_a_question(site: TzSite) -> None:
     with site.http:
         r = site.chat("Какой платёж я делал Альфе последним?")
     assert r["kind"] == "answer" and "Альфа" in text(r), text(r)
+
+
+def test_postponed_task_is_not_resumed(site: TzSite) -> None:
+    # № 128: «Отложим. Новый вопрос: …» — после ответа прежний платёж не всплывает
+    with site.http:
+        r = site.chat("Подготовь перевод, сумму и получателя назову чуть позже.")
+        sid = r["session_id"]
+        r = site.chat("Отложим. Новый вопрос: сколько денег всего на моих счетах?", session_id=sid)
+        assert "Всего:" in text(r) and "Вернёмся к делу" not in text(r), text(r)
+        r = site.chat("Подготовь перевод, сумму и получателя назову чуть позже.")
+        r = site.chat("Сколько денег всего на моих счетах?", session_id=r["session_id"])
+    assert "Вернёмся к делу" in text(r), text(r)  # без «отложим» дело ждёт ответа, как раньше
