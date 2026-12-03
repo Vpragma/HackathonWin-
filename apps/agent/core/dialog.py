@@ -483,6 +483,11 @@ def match_answer(text: str, pending: Any) -> str | None:
     if pending.topic == "amount" and amounts:
         same = [o.id for o in options if o.payload.get("amount") == f"{amounts[0]:.2f}" and len(amounts) == 1]
         return same[0] if len(same) == 1 and not intent.text_without_amounts(said) else None
+    if pending.topic == "amount" and YES_RE.match(low):
+        # «на 20 000 «Старт» не оформить. Подходит «Оборот» — оформить его?» → «да»: единственное предложение взамен
+        offered = [o.id for o in options if o.payload.get("offer")]
+        if len(offered) == 1:
+            return offered[0]
     if pending.topic == "amount":
         # деньги по созвучию слов не выбираем («какие счета…» — не «как в прошлый раз»): только прямо сказанное
         priced = [o.id for o in options if o.payload.get("amount")]

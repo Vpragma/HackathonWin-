@@ -318,6 +318,23 @@ def _amount(text: str | None) -> Decimal | None:
     return value.quantize(Decimal("0.01")) if value.is_finite() else None
 
 
+TRAILING_COMMA_RE = re.compile(r",\s*([}\]])")
+
+
+def _loads(text: str) -> Any | None:
+    """JSON из ответа модели. GigaChat иногда ставит запятую перед `}` или `]` и вставляет в строки неразрывные
+    пробелы и «умные» кавычки вокруг ключей — это чиним; остальное не угадываем: не по форме — None."""
+    try:
+        return json.loads(text)
+    except ValueError:
+        pass
+    fixed = TRAILING_COMMA_RE.sub(r"\1", text.replace("“", '"').replace("”", '"').replace("\xa0", " "))
+    try:
+        return json.loads(fixed)
+    except ValueError:
+        return None
+
+
 def from_json(data: str | dict[str, Any], *, tails: list[str] | None = None, unmask: Any = None,
               ids: dict[str, str] | None = None, model: str = "", source: str = "model") -> Understanding | None:  # fmt: skip
     """Разбор из ответа модели. `tails` — хвосты счетов клиента (для «второй счёт» модель уже назвала хвост; здесь —
@@ -326,10 +343,10 @@ def from_json(data: str | dict[str, Any], *, tails: list[str] | None = None, unm
         found = re.search(r"\{.*\}", data, re.S)
         if found is None:
             return None
-        try:
-            data = json.loads(found.group(0))
-        except ValueError:
+        loaded = _loads(found.group(0))
+        if loaded is None:
             return None
+        data = loaded
     if not isinstance(data, dict):
         return None
     try:
@@ -460,6 +477,10 @@ sign — подписать, отправить; explain — почему ты �
 
 FAST_MODEL = "claude-haiku-5-5"
 TIMEOUT_S = 8.0
+# GigaChat: ключ физлица — один поток, разбор может подождать очереди; Lite отвечает JSON за 1–4 с
+GIGA_TIMEOUT_S = 12.0
+# напоминание в конце реплики: GigaChat после длинной подсказки иногда отвечает словами или оборачивает JSON в ```
+GIGA_TAIL = "\n\nОтветь только одним JSON-объектом по схеме из инструкции — без пояснений, без markdown и без ```."
 MAX_TOKENS = 1500
 MAX_SAID = 2500  # длинное сообщение режется для разбора: хвост важнее приветствия
 _FAST: dict[str, Any] = {}  # быстрая модель на файл расхода: клиент API создаётся один раз
@@ -495,15 +516,34 @@ def _chain(provider: Any) -> list[Any]:
     return out
 
 
+def giga_of(provider: Any) -> Any | None:
+    """GigaChat, если основная модель хода — он (под любыми обёртками: предохранитель, контур). Иначе None."""
+    from apps.agent.llm.gigachat import GigaChatProvider
+
+    chain = _chain(provider)
+    return chain[-1] if chain and isinstance(chain[-1], GigaChatProvider) else None
+
+
 def fast_provider(orch: Orchestrator, run: Run) -> Any | None:
     """Быстрая модель разбора через предохранитель расхода основной модели хода: тот же счётчик, те же пределы.
-    Основная модель хода — не Claude (локальная, GigaChat, подставная в тесте) — разбора нет."""
+    Основная модель — Claude: разбирает Haiku. Основная — GigaChat: разбирает он же, по той же инструкции (03.12: та
+    же подсказка разборщика, что у Claude, — иначе GigaChat получал только недоразобранное кодом, без разбора, без сверки
+    маршрута и проверщика с ним). Локальная модель, подставная в тесте — разбора нет."""
     from apps.agent.llm.budget import BudgetGuard, SpendLedger
     from apps.agent.llm.claude import ClaudeProvider
     from apps.agent.llm.factory import spend_file
     from apps.agent.llm.stub import StubProvider
 
     chain = _chain(run.provider or orch.provider)
+    giga = giga_of(run.provider or orch.provider)
+    if giga is not None:
+        # тот же клиент (токен, очередь к единственному потоку ключа физлица) и тот же счётчик расхода
+        guard = next((p for p in chain if isinstance(p, BudgetGuard)), None)
+        if guard is None:
+            return giga
+        return BudgetGuard(
+            giga, StubProvider(), guard.ledger, guard.budget_usd, on_event=guard.on_event, total_usd=guard.total_usd
+        )
     if not chain or not isinstance(chain[-1], ClaudeProvider):
         return None
     settings = orch.settings
@@ -628,14 +668,17 @@ async def parse(orch: Orchestrator, run: Run) -> Understanding | None:
         run.log.emit("verification", "system", tool="understand", status="warning", error_code="PARSE_PROMPT",
                      result_brief=f"разбор просьбы не собран: {type(exc).__name__}")  # fmt: skip
         return None
-    req = LLMRequest(system=SYSTEM, messages=[LLMMessage(role="user", content=prompt.user)], max_tokens=MAX_TOKENS,
-                     timeout_s=TIMEOUT_S, purpose="understand")  # fmt: skip
+    giga = giga_of(run.provider or orch.provider) is not None
+    user = prompt.user + (GIGA_TAIL if giga else "")
+    wait = GIGA_TIMEOUT_S if giga else TIMEOUT_S
+    req = LLMRequest(system=SYSTEM, messages=[LLMMessage(role="user", content=user)], max_tokens=MAX_TOKENS,
+                     timeout_s=wait, purpose="understand")  # fmt: skip
     started = time.perf_counter()
     try:
-        resp = await asyncio.wait_for(provider.complete(req), timeout=TIMEOUT_S + 1)
+        resp = await asyncio.wait_for(provider.complete(req), timeout=wait + 1)
     except (TimeoutError, LLMError, Exception) as exc:  # noqa: BLE001 — сбой разбора не роняет ход
         code = getattr(exc, "code", None) or ("LLM_TIMEOUT" if isinstance(exc, TimeoutError) else "LLM_UNAVAILABLE")
-        run.log.emit("llm_call", "agent", tool="understand", status="warning", error_code=str(code), model=FAST_MODEL,
+        run.log.emit("llm_call", "agent", tool="understand", status="warning", error_code=str(code), model=getattr(provider, "name", FAST_MODEL),
                      duration_ms=int((time.perf_counter() - started) * 1000),
                      result_brief="разбор просьбы: модель не ответила — прежний путь")  # fmt: skip
         return None
@@ -644,7 +687,7 @@ async def parse(orch: Orchestrator, run: Run) -> Understanding | None:
     run.log.emit("llm_call", "agent", tool="understand", model=resp.model, duration_ms=ms, tokens_in=resp.usage.input_tokens,
                  tokens_out=resp.usage.output_tokens, cost_usd=str(resp.usage.cost_usd), result_brief="разбор просьбы")  # fmt: skip
     run.llm_log.append({"ts": orch.clock.now().isoformat(), "tokens_in": resp.usage.input_tokens, "tokens_out": resp.usage.output_tokens,
-                        "cost_usd": str(resp.usage.cost_usd), "purpose": "understand", "system": SYSTEM, "messages": [{"role": "user", "content": prompt.user}],
+                        "cost_usd": str(resp.usage.cost_usd), "purpose": "understand", "system": SYSTEM, "messages": [{"role": "user", "content": user}],
                         "tools": [], "response": {"text": resp.text, "tool_calls": []}, "model": resp.model})  # fmt: skip
     if str(resp.model).startswith(("stub", "replay")):
         return None  # предохранитель расхода отдал ход правилам: разбора нет

@@ -23,6 +23,7 @@ from apps.agent.tools.wave2.common import (
     wlabel,
     wt,
 )
+from apps.common.agent_response import Option
 from apps.common.bank import BankError, DocumentDraftInput
 from apps.common.money import parse_amount
 from apps.common.operations import RiskClass
@@ -46,13 +47,17 @@ async def create_credit_request(ctx: OpContext, args: CreditRequestInput) -> OpR
     named = next((o for o in same if _short(o.title) and _short(o.title) in said), None)  # «Оформи кредит «Развитие»»
     if args.comment and named is None:
         named = next((o for o in same if _short(o.title) and _short(o.title) in args.comment.lower()), None)
+    chosen = ctx.session.resolved.get("offer")  # кнопка «Оформить «…»» после «на эту сумму его не оформить»
+    if chosen:
+        named = next((o for o in same if o.id == chosen), named)
     got = ctx.session.resolved.get("amount")  # ответ на вопрос «на какую сумму?»
     last = (getattr(ctx.session, "human_messages", None) or [""])[-1]
     if not got and last and last != ctx.session.message and re.fullmatch(r"[\d\s.,]+(?:\s*(?:byn|бун|руб\w*|р\.?|тыс\w*|к))?", last.strip().lower()):
         got = last.strip()  # голая сумма в ответ на вопрос: большие суммы ход не кладёт в «решённое» (больше остатка)
     amount = args.amount or (parse_amount(str(got)) or _amount_in(str(got).lower()) if got else None) or _amount_in(said)
     fits = [o for o in same if amount is not None and (o.min_amount or 0) <= amount <= o.limit]
-    offer = min(fits, key=lambda o: o.rate_percent) if fits else (same[0] if same else None)
+    # названный кредит, если он подходит по сумме; иначе подходящий с наименьшей ставкой
+    offer = named if named is not None and named in fits else min(fits, key=lambda o: o.rate_percent) if fits else (same[0] if same else None)
     if offer is None:
         return not_found("credit_offer")
     step = ctx.step_id
@@ -82,12 +87,18 @@ async def create_credit_request(ctx: OpContext, args: CreditRequestInput) -> OpR
         result.fact_ids += [f_amt.id, f_lo.id, f_hi.id]
         line = wt("briefs.credit_out", offer=named.title, amount=money(amount, named.currency),
                   min=money(named.min_amount or Decimal(0), named.currency), limit=money(named.limit, named.currency))  # fmt: skip
+        options: list[Option] = []
         if fits:
             f_rate = ctx.facts.text(wlabel("credit_rate"), str(offer.rate_percent).replace(".", ","), step=step, event=ev, raw=str(offer.rate_percent))
             result.fact_ids.append(f_rate.id)
             line += " " + wt("briefs.credit_instead", offer=offer.title, rate=str(offer.rate_percent).replace(".", ","))
-        result.summary_lines, result.brief = [line], line
-        return result
+            options.append(Option(id="o1", label=wt("briefs.credit_take", offer=offer.title),
+                                  payload={"offer": offer.id, "amount": f"{amount:.2f}"}))  # fmt: skip
+        else:
+            line += " " + wt("briefs.credit_other_amount")
+        # разговор о кредите не кончается: следующая сумма («2000») — ответ на этот вопрос, а не «сумма, УНП или номер?»
+        return OpResult(status="clarification", brief=line, fact_ids=result.fact_ids, clarification=Clarification(
+            topic="amount", question=line, reason=texts.t("clarify.amount.why"), options=options, operation="create_credit_request"))  # fmt: skip
     if kind == "credit" and len(same) > 1 and not (ordered and fits):
         # несколько кредитов: все строками — чем больше сумма, тем ниже ставка; под названную сумму — подходящий
         for o in sorted(same, key=lambda o: o.min_amount or 0):

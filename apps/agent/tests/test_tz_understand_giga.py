@@ -1,0 +1,168 @@
+"""Разбор просьбы для GigaChat (03.12): та же инструкция разборщика, что у Claude, — когда основная модель хода GigaChat.
+
+До этого разбор делала только Claude Haiku: при GigaChat его не было вовсе, и маршрут кода отвечал сам на то, чего не
+понял («реквизиты второго счёта» — реквизиты первого, «сколько пришло на 0020 за три месяца» — «ничего не нашёл»,
+«сравни октябрь и ноябрь» — только октябрь). Сеть не нужна: GigaChat подставной, его ответ — JSON, как вернул бы он.
+"""
+
+# ruff: noqa: E501  — фразы и ожидания длинными строками
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from pydantic import SecretStr
+
+from apps.agent.core import understand
+from apps.agent.core.understand import from_json
+from apps.agent.llm.base import LLMRequest, LLMResponse, LLMUsage
+from apps.agent.llm.budget import BudgetGuard, SpendLedger
+from apps.agent.llm.gigachat import GigaChatProvider
+from apps.agent.llm.stub import StubProvider
+from apps.agent.tests.tz_site import TzSite
+
+ROOT = Path(__file__).resolve().parents[3]
+V2 = ROOT / "work" / "tz" / "data-v2"
+need_v2 = pytest.mark.skipif(not (V2 / "clients.json").is_file(), reason="нет своего набора данных (work/tz/data-v2)")
+NOV = {"date_from": "2026-11-01", "date_to": "2026-11-30"}
+OCT = {"date_from": "2026-10-01", "date_to": "2026-10-31"}
+
+
+def text_of(r: dict) -> str:
+    got = "\n".join([r.get("summary") or "", *((r.get("view") or {}).get("more_text") or [])])
+    return got.replace(" ", " ").replace("\xa0", " ")
+
+
+class FakeGiga(GigaChatProvider):
+    """GigaChat без сети: на разбор — заранее записанный JSON (можно обернуть, как это делает GigaChat), на ход — текст."""
+
+    def __init__(self) -> None:
+        super().__init__(SecretStr("test-key"), transport=httpx.MockTransport(lambda r: httpx.Response(500)))
+        self.parse: dict[str, Any] | str = {}
+        self.parse_requests: list[LLMRequest] = []
+        self.turn_requests: list[LLMRequest] = []
+
+    async def complete(self, req: LLMRequest) -> LLMResponse:
+        if req.purpose == "understand":
+            self.parse_requests.append(req)
+            text = self.parse if isinstance(self.parse, str) else json.dumps(self.parse, ensure_ascii=False)
+            return LLMResponse(text=text, model="GigaChat:2.0.28.2", usage=LLMUsage(input_tokens=10, output_tokens=10))
+        self.turn_requests.append(req)
+        return LLMResponse(
+            text="Ответ GigaChat.", model="GigaChat:2.0.28.2", usage=LLMUsage(input_tokens=10, output_tokens=5)
+        )
+
+
+@pytest.fixture
+def giga() -> FakeGiga:
+    return FakeGiga()
+
+
+@pytest.fixture
+def site(tmp_path, giga):
+    made = TzSite(tmp_path, provider=giga, now="2026-12-02T12:00:00+03:00", isolated=False,
+                  HW_TZ_DATA_DIR=str(V2), HW_TZ_CLOUD_MODEL=True)  # fmt: skip
+    with made.http:
+        yield made
+
+
+def say(
+    site: TzSite, giga: FakeGiga, phrase: str, parts: list[dict[str, Any]], *, wrap: str = "", **extra: Any
+) -> dict:
+    answer = {"language": extra.pop("language", "ru"), "kind": extra.pop("kind", "question"),
+              "flags": extra.pop("flags", ["question"]), "parts": parts}  # fmt: skip
+    giga.parse = wrap.replace("{}", json.dumps(answer, ensure_ascii=False)) if wrap else answer
+    return site.chat(phrase, **extra)
+
+
+# --- кто разбирает -------------------------------------------------------------------------------------------------
+class _Run:
+    def __init__(self, provider: Any) -> None:
+        self.provider = provider
+
+
+class _Orch:
+    def __init__(self, provider: Any, settings: Any) -> None:
+        self.provider = provider
+        self.settings = settings
+
+
+def test_gigachat_parses_through_the_same_budget_guard(tmp_path) -> None:
+    from apps.common.settings import load_settings
+
+    giga = FakeGiga()
+    ledger = SpendLedger(tmp_path / "spend.json")
+    guard = BudgetGuard(giga, StubProvider(), ledger, "5")
+    got = understand.fast_provider(_Orch(guard, load_settings(HW_DATA_DIR=str(tmp_path))), _Run(None))
+    assert isinstance(got, BudgetGuard) and got.inner is giga and got.ledger is ledger
+    assert understand.giga_of(guard) is giga
+
+
+def test_rules_and_local_model_do_not_parse(tmp_path) -> None:
+    from apps.agent.llm.openai_compat import OpenAICompatProvider
+    from apps.common.settings import load_settings
+
+    settings = load_settings(HW_DATA_DIR=str(tmp_path))
+    assert understand.fast_provider(_Orch(StubProvider(), settings), _Run(None)) is None
+    local = OpenAICompatProvider("http://127.0.0.1:1/v1", "local")
+    assert understand.fast_provider(_Orch(local, settings), _Run(None)) is None
+
+
+# --- форма ответа GigaChat -----------------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '```json\n{"kind":"question","parts":[{"ask":"balance"}]}\n```',
+        'Вот разбор:\n{"kind":"question","parts":[{"ask":"balance",},],}',
+        "{“kind”: “question”, “parts”: [{“ask”: “balance”}]}",
+    ],
+)
+def test_gigachat_json_quirks_are_read(raw: str) -> None:
+    u = from_json(raw)
+    assert u is not None and u.asks == ("balance",), raw
+
+
+# --- сквозные: GigaChat основная модель ------------------------------------------------------------------------------
+@need_v2
+def test_parse_request_has_the_full_instruction_and_json_reminder(site, giga) -> None:
+    say(site, giga, "Дай реквизиты моего второго счёта", [{"ask": "requisites", "accounts": ["0020"]}])
+    assert giga.parse_requests, "GigaChat не получил разбор просьбы"
+    req = giga.parse_requests[-1]
+    assert req.system == understand.SYSTEM
+    sent = req.messages[-1].content or ""
+    assert sent.endswith(understand.GIGA_TAIL) and "…0010" in sent and "…0020" in sent and "2026-12-02" in sent
+    assert req.timeout_s == understand.GIGA_TIMEOUT_S
+
+
+@need_v2
+def test_second_account_requisites(site, giga) -> None:
+    got = text_of(say(site, giga, "Дай реквизиты моего второго счёта", [{"ask": "requisites", "accounts": ["0020"]}]))
+    assert "BY28 UCHB 3013 1692 7105 3933 0020" in got and "…0010" not in got, got
+
+
+@need_v2
+def test_compound_question_all_three_parts(site, giga) -> None:
+    parts = [{"ask": "spending", **NOV, "direction": "out"}, {"ask": "top_payee", **NOV},
+             {"ask": "income", **NOV, "direction": "in"}]  # fmt: skip
+    got = text_of(say(site, giga, "Сколько я потратил в ноябре с обоих счетов, кому ушло больше всего и сколько пришло?",
+                      parts, wrap="```json\n{}\n```"))  # fmt: skip
+    assert "20 386,30" in got and "10 950,80" in got and "10 670,75" in got, got
+
+
+@need_v2
+def test_compare_two_months(site, giga) -> None:
+    parts = [{"ask": "compare", **OCT, "periods": [{**OCT, "said": "в октябре"}, {**NOV, "said": "в ноябре"}],
+              "direction": "out"}]  # fmt: skip
+    got = text_of(say(site, giga, "Сравни траты в октябре и ноябре", parts))
+    assert "8 765,00" in got and "20 386,30" in got, got
+
+
+@need_v2
+def test_bad_parse_keeps_the_old_path(site, giga) -> None:
+    giga.parse = "Извините, не могу помочь с этим."
+    r = site.chat("Сколько у меня денег?")
+    assert r["kind"] == "answer" and "BYN" in text_of(r), text_of(r)

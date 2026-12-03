@@ -3917,6 +3917,8 @@
     "credit_ask_named": "На какую сумму оформить {offer}? Его дают от {min} до {limit}.",
     "credit_out": "{offer} дают от {min} до {limit} — на {amount} его не оформить.",
     "credit_instead": "На эту сумму подходит {offer} — {rate} % годовых. Оформить его?",
+    "credit_other_amount": "Какую сумму оформить?",
+    "credit_take": "Оформить {offer}",
     "rule_delete": "Подготовил удаление правила: {rule}. Подтверждается кодом."
   },
   "assumptions_salary": {
