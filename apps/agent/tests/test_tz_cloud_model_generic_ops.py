@@ -188,3 +188,41 @@ def test_named_payee_is_not_widened_to_everyone(tmp_path: Path) -> None:
         r = site.chat("Платежи на оба счёта Гаммы в ноябре, назови ID обоих.")
     assert "20095197" in text(r) and "20095196" in text(r), text(r)
     assert "Альфа" not in text(r) and "Бета" not in text(r), text(r)
+
+
+def cancelling_model() -> OpenAICompatProvider:
+    """Первая просьба — свой платёж; «второй документ не нужен» — модель зовёт отмену, как GigaChat в № 144."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        msgs = body.get("messages") or []
+        if not body.get("tools"):
+            return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": "{}"}}]})
+        if [m for m in msgs[-2:] if m.get("role") == "tool"]:
+            return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": "Готово."}}]})
+        said = str([m for m in msgs if m.get("role") == "user"][-1].get("content"))
+        if "не нужен" in said:
+            name, args = "cancel_document", {}
+        else:
+            label = re.findall(r"\[[А-ЯЁA-Z_]+_\d+\]", said)
+            who = label[0] if label else "Альфа"
+            name, args = "tz_payment", {"query": who, "amount": "333,33", "purpose": "за картон", "repeat": False}
+        fn = {"name": name, "arguments": json.dumps(args, ensure_ascii=False)}
+        message = {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [{"id": "c1", "type": "function", "function": fn}],
+        }
+        return httpx.Response(200, json={"choices": [{"message": message}]})
+
+    return OpenAICompatProvider("https://cloud-model.invalid/v1", "giga-like", transport=httpx.MockTransport(handler))
+
+
+def test_second_document_not_needed_is_not_a_cancel(tmp_path: Path) -> None:
+    site = site_with(tmp_path, cancelling_model())
+    with site.http:
+        r = site.chat("Подготовь платёж Альфе на 333,33 BYN за картон.")
+        assert r["kind"] == "confirmation_required", text(r)
+        r = site.chat("Я случайно дважды попросил об одной платёжке. Подготовь платёж Альфе на 333,33 BYN за картон, "
+                      "второй документ не нужен.", session_id=r["session_id"])  # fmt: skip
+    assert "удалить" not in text(r).lower() and "уже есть" in text(r), text(r)

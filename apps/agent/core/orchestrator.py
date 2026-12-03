@@ -228,6 +228,7 @@ SERVICE_TEXT_RE = re.compile(r"(?<![\w/.-])[a-z]{2,}(?:_[a-z]{2,})+(?![\w/.-])|[
 # прежнее дело человек отложил сам: «Отложим. Новый вопрос: …» — после ответа к нему не возвращаемся (GigaChat, № 128)
 POSTPONE_RE = re.compile(r"(?<![а-яё])(?:отлож\w*|не\s+сейчас|оставим\s+(?:это|пока)|(?:это\s+)?потом\s+(?:верн|додела|разбер)\w*|давай\s+позже|"
                          r"(?:этот\s+)?вопрос\s+сним\w*|забудь\w*\s+(?:про|о|об|это))")
+SECOND_NOT_NEEDED_RE = re.compile(r"(?<![а-яё])(?:втор\w+|лишн\w+|ещ[её]\s+один)\s+(?:документ\w*|плат[её]ж\w*|черновик\w*)\s+не\s+нуж\w*")
 TZ_PAYEE_ID_RE = re.compile(r"(?:cp_|CP-)[\w~-]+")  # номер контрагента банка, а не его название
 HISTORY_OPS = frozenset({"tz_spending", "tz_payments", "search_transactions", "get_statement_report", "export_statement",
                          "analyze_spending", "analyze_cashflow", "get_spending_trends", "reconcile_counterparty"})
@@ -4094,6 +4095,11 @@ class Orchestrator:
             run.log.emit("policy_check", "policy", tool=op.name, status="warning", error_code=f"CANCEL_NOT_ASKED_{verdict.upper()}",
                          input=call.arguments, result_brief="документ без явной просьбы не отменяется")  # fmt: skip
             picked = run.tz_picked
+            if picked is not None and picked.name == "tz_payment" and SECOND_NOT_NEEDED_RE.search((run.raw_message or run.message).lower()):
+                # «подготовь платёж Альфе 333,33 за картон, второй документ не нужен»: это та же просьба о платеже, а не
+                # отмена — свой платёж найдёт такой же черновик и второго не создаст (GigaChat, № 144: «оставить или удалить?»)
+                run.tz_picked = None
+                return await self._op(run, picked.model_copy(update={"id": call.id}))
             if verdict == "nothing" and picked is not None and self._risk(picked.name) is RiskClass.READ:
                 # «посчитай, хватит ли Бете на 50 000. Черновик создавать не нужно»: отменять нечего — ответ на вопрос,
                 # который код уже понял (q062)
