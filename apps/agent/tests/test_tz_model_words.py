@@ -52,7 +52,7 @@ def test_model_words_about_help_reach_the_screen(site, phrase):
     assert site.model.calls > before  # вопрос дошёл до модели
     assert r["summary_source"] == "model", r["summary"]
     assert r["summary"].startswith("Могу подготовить платёж, проверить баланс"), r["summary"]
-    assert "На общие вопросы не отвечаю" not in r["summary"] and "Не понял" not in r["summary"]
+    assert "На общие вопросы не отвечаю" not in r["summary"] and "не помогу" not in r["summary"] and "Не понял" not in r["summary"]
     assert r.get("options"), "под ответом — кнопки «Вот с чем помогу»"
 
 

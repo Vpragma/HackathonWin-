@@ -285,14 +285,14 @@ export function useHandoff(agent: Pick<AgentApi, "handoff" | "callHuman" | "sayT
 function Messages({ talk }: { talk: HandoffState }) {
   return (
     <>
-      {talk.messages.map((m) =>
+      {talk.messages.map((m, i) =>
         m.author === "system" ? (
           <p key={m.n} className="handoff__line">
             {m.text}
           </p>
         ) : (
           <div key={m.n} className="handoff__msg" data-author={m.author}>
-            {m.author === "operator" ? (
+            {m.author === "operator" && !(talk.messages[i - 1]?.author === "operator" && talk.messages[i - 1]?.name === m.name) ? (
               <span className="handoff__who">
                 <Icon name="user" size={16} />
                 <span>{t("handoff.who", { name: m.name || talk.operator })}</span>
