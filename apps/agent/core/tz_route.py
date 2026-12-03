@@ -16,7 +16,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from apps.agent import texts
-from apps.agent.core import dialog, intent, offtopic, payees, tz_more, tz_open, tz_talk
+from apps.agent.core import bank_caps, dialog, intent, offtopic, payees, tz_more, tz_open, tz_talk
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification
 from apps.common.agent_response import AgentResponse, Option
@@ -303,6 +303,10 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] 
         # «у меня есть кредит?», «мои кредиты» — свой кредит: сведения по нему кодом, без модели
         run.log.emit("verification", "system", tool="tz_route", result_brief="вопрос о своём кредите: сведения по кредиту")
         return ToolCall(id=f"code_{run.turn}", name="get_loan_info", arguments={"about": "info"})
+    if (cert := certificate_call(run)) is not None:
+        # «нужна справка об остатке»: заявку на справку готовит код — GigaChat на такую реплику показывал остаток (03.12)
+        run.log.emit("verification", "system", tool="tz_route", result_brief=f"заявка на справку: {cert.arguments['kind']}")
+        return cert
     if (topic := tz_more.aside(low_of(run.message))) is not None:
         # «справка об остатке», «напомни заплатить налог», «следующий платёж по кредиту», «перейди на пакет Бизнес»: не
         # семь операций ТЗ, а перенесённая из «Вежи» возможность — её понимает общий путь (work/BRAIN-REQUESTS.md).
@@ -405,6 +409,23 @@ async def by_understanding(run: Run, picked: ToolCall | bool | None) -> ToolCall
     run.log.emit("verification", "system", tool="tz_route", status="warning", error_code="ROUTE_YIELDS",
                  result_brief=f"маршрут кода ({route}) уступил разбору модели: {calls}")  # fmt: skip
     return one if one is not None else items
+
+
+CERT_ORDER_RE = re.compile(A + r"(?:нуж\w*|сделай\w*|закаж\w*|оформ\w*|подготов\w*|дай(?:те)?|хочу|выдай\w*|получить|запроси\w*|справк\w*\s+(?:об|о|для|на))(?![а-яё])")
+CERT_WHERE_RE = re.compile(A + r"(?:где|готов[аы]?|статус|скача\w*|файл\w*|пришла|когда\s+будет)(?![а-яё])")
+
+
+def certificate_call(run: Run) -> ToolCall | None:
+    """«Нужна справка об остатке», «справка о наличии счёта», «сделай справку об отсутствии задолженности» — заявка на
+    справку (операция create_certificate_request). «Где моя справка», «скачать файлом» — не сюда: их ведёт общий путь."""
+    low = low_of(run.raw_message or run.message)
+    if tz_more.aside(low) != "certificate" or not CERT_ORDER_RE.search(low) or CERT_WHERE_RE.search(low):
+        return None
+    if "create_certificate_request" in set(bank_caps.absent_ops(run)):
+        return None
+    kind = ("certificate_no_debt" if re.search(r"задолжен|долг", low) else "certificate_turnover" if "оборот" in low
+            else "certificate_account" if re.search(r"наличи\w*\s+(?:счет|сч[её]та)|открыт\w*\s+сч", low) else "certificate_balance")  # fmt: skip
+    return ToolCall(id=f"code_{run.turn}", name="create_certificate_request", arguments={"kind": kind})
 
 
 EVERYONE_RE = re.compile(A + r"(?:вс[еёя]\w*|мои|свои|каждо\w*|любо\w*)(?![а-яё])")

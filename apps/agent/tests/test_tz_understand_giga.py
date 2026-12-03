@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -49,7 +50,8 @@ class FakeGiga(GigaChatProvider):
     async def complete(self, req: LLMRequest) -> LLMResponse:
         if req.system == understand.SYSTEM:
             self.parse_requests.append(req)
-            text = self.parse if isinstance(self.parse, str) else json.dumps(self.parse, ensure_ascii=False)
+            parse = self.parse(req) if callable(self.parse) else self.parse
+            text = parse if isinstance(parse, str) else json.dumps(parse, ensure_ascii=False)
             return LLMResponse(text=text, model="GigaChat:2.0.28.2", usage=LLMUsage(input_tokens=10, output_tokens=10))
         self.turn_requests.append(req)
         return LLMResponse(
@@ -212,8 +214,12 @@ def test_real_gigachat_false_reversed_dates_are_not_believed(site, giga) -> None
     assert "13 144,40" in got and "обратном порядке" not in got, got
 
 
-REAL["если перевести альфе 18 тыщ — хватит? просто спрашиваю"] = '{"language":"ru","kind":"question","flags":["hypothetical"],"parts":[{"ask":"balance","text":"хватит ли денег для перевода 18 тысяч контрагенту 1"}]}'
-REAL["платежи омеги"] = '{"language":"ru","kind":"question","flags":["question"],"parts":[{"ask":"payments","text":"платежи Омеги"}]}'
+REAL["если перевести альфе 18 тыщ — хватит? просто спрашиваю"] = (
+    '{"language":"ru","kind":"question","flags":["hypothetical"],"parts":[{"ask":"balance","text":"хватит ли денег для перевода 18 тысяч контрагенту 1"}]}'
+)
+REAL["платежи омеги"] = (
+    '{"language":"ru","kind":"question","flags":["question"],"parts":[{"ask":"payments","text":"платежи Омеги"}]}'
+)
 
 
 @need_v2
@@ -233,3 +239,58 @@ def test_real_gigachat_lost_payee_does_not_show_everyone(site, giga) -> None:
     r = site.chat(phrase)
     assert r["kind"] == "clarification" and "Омега" in text_of(r), text_of(r)
     assert "Ваши платежи: 24" not in text_of(r)
+
+
+REAL["сравни расходы окт и нояб"] = (
+    '{"language":"ru","kind":"question","flags":["question"],"parts":[{"ask":"compare","text":"сравни расходы окт и нояб","date_from":"2026-10-01","date_to":"2026-10-31","periods":[{"date_from":"2026-10-01","date_to":"2026-10-31","said":"окт"},{"date_from":"2026-11-01","date_to":"2026-11-30","said":"нояб"},"direction":"out"}]}]}'
+)
+REAL["есть дубли платежей с сентября?"] = (
+    '{"language":"ru","kind":"question","flags":["question"],"parts":[{"ask":"duplicates","text":"есть дубли платежей с сентября","date_from":"2026-09-01","date_to":"2026-09-30"}]}'
+)
+REAL["почему банк вернул платёж ООО Ипсилон"] = (
+    '{"language":"ru","kind":"question","flags":["question"],"parts":[{"ask":"why_rejected","text":"почему банк вернул платёж","payee":"|КОНТРАГЕНТ_1|,"}]}'
+)
+
+
+@need_v2
+def test_real_gigachat_broken_json_brackets_are_fixed(site, giga) -> None:
+    phrase = "сравни расходы окт и нояб"
+    giga.parse = REAL[phrase]
+    got = text_of(site.chat(phrase))
+    assert "8 765,00" in got and "20 386,30" in got and "11 621,30" in got, got
+
+
+@need_v2
+def test_real_gigachat_since_september_runs_to_today(site, giga) -> None:
+    phrase = "есть дубли платежей с сентября?"
+    giga.parse = REAL[phrase]
+    got = text_of(site.chat(phrase))
+    assert "20095178" in got and "20095185" in got and "по 30.09.2026" not in got, got
+
+
+@need_v2
+def test_real_gigachat_mangled_label_never_reaches_the_client(site, giga) -> None:
+    phrase = "почему банк вернул платёж ООО Ипсилон"
+
+    def mangled(req: LLMRequest) -> str:
+        # GigaChat переписал метку Ипсилона из реплики как «|КОНТРАГЕНТ_N|,» (номер — из таблицы меток этого разбора)
+        number = re.search(r"\[КОНТРАГЕНТ_(\d+)\]", req.messages[-1].content or "").group(1)
+        return REAL[phrase].replace("|КОНТРАГЕНТ_1|,", f"|КОНТРАГЕНТ_{number}|,")
+
+    giga.parse = mangled
+    got = text_of(site.chat(phrase))
+    assert "КОНТРАГЕНТ" not in got and "|" not in got, got
+    assert "20095226" in got and "AC04" in got, got
+
+
+@need_v2
+@pytest.mark.parametrize(
+    "phrase",
+    ["Нужна справка об остатке на счёте", "справка о наличии счёта", "сделай справку об отсутствии задолженности"],
+)
+def test_certificate_request_by_code_not_balance(site, giga, phrase: str) -> None:
+    giga.parse = '{"language":"ru","kind":"question","flags":["question"],"parts":[{"ask":"balance"}]}'
+    r = site.chat(phrase)
+    got = text_of(r)
+    assert "24 950,35" not in got or "справк" in got.lower(), got
+    assert r["kind"] in ("clarification", "confirmation_required"), (r["kind"], got)
