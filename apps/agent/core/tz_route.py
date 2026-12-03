@@ -298,6 +298,11 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] 
         kind = "overdraft" if re.search(r"овердрафт", low_of(run.message)) and not re.search(r"кредит", low_of(run.message)) else "credit"
         run.log.emit("verification", "system", tool="tz_route", result_brief="вопрос о кредитах банка: операция кредитов")
         return ToolCall(id=f"code_{run.turn}", name="create_credit_request", arguments={"kind": kind})
+    if re.fullmatch(r"\s*(?:а\s+)?(?:у\s+меня\s+(?:есть\s+|сейчас\s+)?(?:\S+\s+)?кредит\w*|у\s+меня\s+кредит\w*\s+(?:есть|имеется)|какие\s+у\s+меня\s+кредит\w*|мои\s+кредит\w*|мой\s+кредит)\s*\??\s*",
+                    low_of(run.message)):
+        # «у меня есть кредит?», «мои кредиты» — свой кредит: сведения по нему кодом, без модели
+        run.log.emit("verification", "system", tool="tz_route", result_brief="вопрос о своём кредите: сведения по кредиту")
+        return ToolCall(id=f"code_{run.turn}", name="get_loan_info", arguments={"about": "info"})
     if (topic := tz_more.aside(low_of(run.message))) is not None:
         # «справка об остатке», «напомни заплатить налог», «следующий платёж по кредиту», «перейди на пакет Бизнес»: не
         # семь операций ТЗ, а перенесённая из «Вежи» возможность — её понимает общий путь (work/BRAIN-REQUESTS.md).

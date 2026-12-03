@@ -164,3 +164,8 @@ def test_jury_like_questions(site) -> None:
     assert "документы, если понадобятся, запросит банк" in text(talk(site, "Какие документы нужны для кредита?"))
     r = talk(site, "Можно ли взять кредит если у меня уже есть кредит?")
     assert "с учётом вашего действующего кредита" in text(r), text(r)
+
+
+@pytest.mark.parametrize("said", ["у меня есть кредит?", "мои кредиты", "у меня кредит есть?"])
+def test_own_loan_question_is_answered_by_code(site, said: str) -> None:
+    assert "Ближайший платёж по кредиту" in text(talk(site, said))
