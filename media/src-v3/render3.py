@@ -448,27 +448,56 @@ def api_cards(frame: Image.Image, t: float):
          ((201, 241, 210, 255), (201, 241, 210, 255), (18, 60, 55), (18, 60, 55), (30, 80, 70)), 0.9)
 
 
-def chips(frame: Image.Image, t: float, items: list[str], x: int, y: int):
+def chips(frame: Image.Image, t: float, items: list[str], x: int, y: int, size: int = 64):
     cx, cy = x, y
+    ch = int(size * 1.7)
     for i, s in enumerate(items):
         p = (t - 0.5 - i * 0.18) / 0.45
-        fnt = font("InterDisplay-SemiBold", 64)
-        w = int(fnt.getlength(s)) + 84
+        fnt = font("InterDisplay-SemiBold", size)
+        w = int(fnt.getlength(s)) + int(size * 1.3)
         if cx + w > 1840:
-            cx, cy = x, cy + 130
+            cx, cy = x, cy + ch + 22
         if p > 0:
             k = ease_back(min(p, 1))
-            layer = Image.new("RGBA", (w, 108), (0, 0, 0, 0))
+            layer = Image.new("RGBA", (w, ch), (0, 0, 0, 0))
             d = ImageDraw.Draw(layer)
-            d.rounded_rectangle((0, 0, w - 1, 107), 54, fill=(201, 241, 210, 255))
-            d.text((42, 54), s, font=fnt, fill=(18, 60, 55), anchor="lm")
+            d.rounded_rectangle((0, 0, w - 1, ch - 1), ch // 2, fill=(201, 241, 210, 255))
+            d.text((int(size * 0.65), ch // 2), s, font=fnt, fill=(18, 60, 55), anchor="lm")
             sc = 0.6 + 0.4 * k
-            lw, lh = max(1, int(w * sc)), max(1, int(108 * sc))
+            lw, lh = max(1, int(w * sc)), max(1, int(ch * sc))
             layer = layer.resize((lw, lh), Image.BICUBIC)
             a = min(1, p * 2)
             layer.putalpha(layer.getchannel("A").point(lambda v: int(v * a)))
-            frame.alpha_composite(layer, (cx + (w - lw) // 2, cy + (108 - lh) // 2))
+            frame.alpha_composite(layer, (cx + (w - lw) // 2, cy + (ch - lh) // 2))
         cx += w + 26
+
+
+def models_stack(frame: Image.Image, t: float):
+    """Две карточки моделей; выбор переходит с GigaChat на локальную."""
+    rows = [("GigaChat", "модель Сбера"), ("Локальная модель", "в контуре банка")]
+    pick = 0 if t < 2.6 else 1
+    for j, (a, b) in enumerate(rows):
+        p = ease_out((t - 0.35 - j * 0.2) / 0.5)
+        if p <= 0:
+            continue
+        x, y, w, h = 900, 300 + j * 250, 900, 210
+        chosen = j == pick
+        k = ease_io((t - 2.6) / 0.45) if t >= 2.6 else 0.0
+        glow = (1 - k) if j == 0 else k
+        if t < 2.6:
+            glow = 1.0 if j == 0 else 0.0
+        layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+        fill = tuple(int(c1 + (c2 - c1) * glow) for c1, c2 in zip((255, 255, 255, 14), (201, 241, 210, 255)))
+        line = tuple(int(c1 + (c2 - c1) * glow) for c1, c2 in zip((107, 151, 139, 255), (201, 241, 210, 255)))
+        d.rounded_rectangle((0, 0, w - 1, h - 1), 34, fill=fill, outline=line, width=3)
+        ink = tuple(int(c1 + (c2 - c1) * glow) for c1, c2 in zip((211, 228, 222), (18, 60, 55)))
+        d.text((50, 46), a, font=font("InterDisplay-SemiBold", 68), fill=ink)
+        d.text((52, 138), b, font=font("Inter-Medium", 32), fill=ink)
+        if glow > 0.5:
+            d.text((w - 60, h // 2), "✓", font=font("sym", 64), fill=ink, anchor="rm")
+        layer.putalpha(layer.getchannel("A").point(lambda v: int(v * min(1, p * 1.3))))
+        frame.alpha_composite(layer, (x + int((1 - p) * 70), y))
 
 
 @lru_cache(None)
@@ -611,19 +640,19 @@ SCENES = [
     scene(5.0, dev=WIN, src=StillSrc((0, "admin-stop"), (1.7, "admin-stop-after")),
           cam=[(0, {}), (1.0, {}), (2.1, dict(z=1.65, fx=0.33, fy=0.25, ax=1250, ay=480))],
           words=[Words(0.25, "Стоп-кран", "Одна кнопка —\nи стоп", "Смену подтверждает\nвторой сотрудник", wide=True)]),
-    # 24. Модель
-    scene(4.5, dev=WIN, src=StillSrc((0, "admin-model")), cam=[(0, {}), (0.8, dict(z=1.55, fx=0.62, fy=0.5, ax=1560, ay=560))],
-          words=[Words(0.25, "Модель", "GigaChat,\nлокальная,\nClaude", "Выбирает банк.\nКлючи пульт не хранит.", wide=True)]),
+    # 24. Модель: выбирает банк — GigaChat или локальная
+    scene(5.0, dev=None, special="models",
+          words=[Words(0.25, "Модель", "Выбирает\nбанк", "Смену подтверждает\nвторой сотрудник.\nКлючи пульт не хранит.")]),
     # 25. Цифры
     scene(9.0, "fade", dev=None, words=[Words(0.2, "Итог", "В цифрах", size=96)],
           counters=[Counter(0.4, 680, 170, 12000, "int", "автотестов", size=84, suffix="+", card=(380, 300)),
                     Counter(0.65, 1080, 170, 5500, "int", "разговоров\nтренировки", size=84, card=(380, 300)),
-                    Counter(0.9, 1480, 170, 150, "int", "гостей одновременно\nпо QR", size=84, card=(380, 300)),
+                    Counter(0.9, 1480, 170, 497, "int", "сценариев проверки:\nатаки, сбои, обман", size=84, card=(380, 300)),
                     Counter(1.15, 680, 560, 96.4, "pct", "просьб понято\nв лучшем круге", size=84, card=(380, 300)),
                     Counter(1.4, 1080, 560, 310, "{v:.0f}/310", "платежей — схема\nISO 20022", size=84, card=(380, 300)),
                     Counter(1.65, 1480, 560, 58, "int", "операций,\n0 исполняют платёж", size=84, card=(380, 300))]),
-    # 26. Беларусь
-    scene(5.0, dev=None, words=[Words(0.2, "Реквизиты", "Только\nБеларусь", size=96)], special="chips"),
+    # 26. Что получает банк
+    scene(5.5, dev=None, words=[Words(0.2, "Встраивание", "Что получает\nбанк", size=92)], special="bank"),
     # 27. Финал
     scene(7.0, "zoom", dev=None, words=[Words(0.3, "Для Сбер Банка", "Помощник\nготовит.\nЧеловек\nподписывает.", size=96)],
           special="qr"),
@@ -653,8 +682,11 @@ def render_scene(i: int, t: float) -> Image.Image:
     special = sc.get("special")
     if special == "api":
         api_cards(frame, t)
-    elif special == "chips":
-        chips(frame, t, ["BYN", "УНП", "IBAN BY", "ЕРИП", "ИМНС", "ФСЗН"], 760, 410)
+    elif special == "models":
+        models_stack(frame, t)
+    elif special == "bank":
+        chips(frame, t, ["Слой доступа к своему API", "GigaChat или локальная модель", "Подпись — только клиент",
+                         "Пульт сотрудника", "Журнал с защитой от правки", "Платёж в ISO 20022"], 780, 250, size=44)
     elif special == "qr":
         p = ease_back(min(max((t - 0.6) / 0.6, 0), 1))
         card = qr_card()
