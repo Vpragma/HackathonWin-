@@ -50,7 +50,7 @@ def test_too_small_amount_asks_again_and_next_amount_orders(site) -> None:
 def test_too_big_amount_offers_the_fitting_credit(site, answer: str) -> None:
     r = talk(site, "Хочу оформить кредит «Старт»", "20000")
     assert r["kind"] == "clarification" and "Кредит «Оборот»" in r["summary"], r.get("summary")
-    assert [o["label"] for o in r.get("options") or []] == ["Оформить Кредит «Оборот»"]
+    assert [o["label"] for o in r.get("options") or []] == ["Оформить Кредит «Оборот»", "Не нужно"]
     r = talk(site, "Хочу оформить кредит «Старт»", "20000", answer)
     assert r["kind"] == "confirmation_required", r.get("summary")
     assert "Кредит «Оборот»" in r["summary"]

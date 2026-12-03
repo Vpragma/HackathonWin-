@@ -135,3 +135,15 @@ def test_requests_status_decision_and_term(site) -> None:
 def test_other_requests_after_credits_are_not_credits(site, said: str) -> None:
     r = talk(site, "какие кредиты есть?", said)
     assert "Кредит «" not in text(r) and "кредита нет" not in text(r), text(r)
+
+
+def test_term_rate_no_and_belarusian_after_an_answer(site) -> None:
+    r = talk(site, "оформи кредит на 20000", "а можно на 2 года?")
+    assert "на 24 мес." in text(r) and "в месяц" in text(r), text(r)
+    r = talk(site, "оформи кредит на 20000", "а какая ставка?")
+    assert "Кредит «Оборот»" in text(r) and "Кредит «Старт»" not in text(r), text(r)
+    r = talk(site, "оформи кредит Развитие на 30000", "нет")
+    assert "ничего не делаю" in text(r), text(r)
+    r = talk(site, "хачу крэдыт", "5000")
+    assert r["kind"] == "confirmation_required" and "Кредит «Старт»" in text(r), text(r)
+    assert "в месяц" in text(talk(site, "колькі плаціць у месяц за крэдыт 10000"))

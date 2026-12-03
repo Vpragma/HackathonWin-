@@ -95,7 +95,7 @@ async def _credit_request(ctx: OpContext, args: CreditRequestInput) -> OpResult:
     explicit = words == "order" or bool(got)  # «оформи», «подай заявку» или ответ на «на какую сумму?»
     wants = explicit or words == "want"  # «хочу кредит», «нужен займ», «дай в долг»
     ordered = explicit
-    if kind == "credit" and amount is not None and words != "order" and MONTHLY_RE.search(said) and (named is None or named in fits):
+    if kind == "credit" and amount is not None and words != "order" and (MONTHLY_RE.search(said) or TERM_RE.search(said)) and (named is None or named in fits):
         # названный кредит на эту сумму не дают — платёж по нему не считаем: ниже рамки и что подходит
         return _monthly(ctx, result, named or offer if fits or named else None, amount, same, ev)
     if kind == "credit" and amount is None and re.search(r"доллар|usd|евро|eur|валют|российск\w*\s+рубл|ипотек", said):
@@ -127,6 +127,7 @@ async def _credit_request(ctx: OpContext, args: CreditRequestInput) -> OpResult:
             line += " " + wt("briefs.credit_instead", offer=offer.title, rate=str(offer.rate_percent).replace(".", ","))
             options.append(Option(id="o1", label=wt("briefs.credit_take", offer=offer.title),
                                   payload={"offer": offer.id, "amount": f"{amount:.2f}"}))  # fmt: skip
+            options.append(Option(id="cancel", label=texts.t("guard.no"), payload={"action": "cancel"}))  # «нет» — не оформлять
         else:
             line += " " + wt("briefs.credit_other_amount")
         # разговор о кредите не кончается: следующая сумма («2000») — ответ на этот вопрос, а не «сумма, УНП или номер?»
@@ -142,6 +143,8 @@ async def _credit_request(ctx: OpContext, args: CreditRequestInput) -> OpResult:
         result.brief = wt("briefs.credit_overdraft_over", limit=money(offer.limit, offer.currency), amount=money(amount, offer.currency))
         result.summary_lines = [result.brief]
         return result
+    if named is None and not ordered and re.search(r"ставк|процент|услови|срок|почему", said):
+        named = await _prepared_offer(ctx, same)  # «а какая ставка?» сразу после заявки — о кредите этой заявки
     if not ordered and re.search(r"(?<![а-яё])где\s+(?:\S+\s+)?заявк|статус\w*\s+(?:\S+\s+){0,2}?заявк|мои\s+заявк|покажи\s+(?:\S+\s+)?заявк", said):
         return await _requests(ctx, result)
     if kind == "credit" and not ordered and re.search(r"рассматрива|рассмотр|сколько\s+(?:\S+\s+)?ждать|как\s+быстро|одобр|решени", said):
@@ -212,7 +215,7 @@ async def _credit_request(ctx: OpContext, args: CreditRequestInput) -> OpResult:
     return document_result(ctx, result, doc, wt("briefs.credit_request", offer=offer.title))
 
 
-MONTHLY_RE = re.compile(r"в\s+месяц|ежемесячн\w*|плат[её]ж\w*|переплат\w*|переплач\w*|сколько\s+(?:я\s+)?(?:буду\s+)?(?:платить|отдавать)")
+MONTHLY_RE = re.compile(r"[ву]\s+месяц|ежемесячн\w*|штомесяц\w*|плаціць|плациць|колькі|плат[её]ж\w*|переплат\w*|переплач\w*|сколько\s+(?:я\s+)?(?:буду\s+)?(?:платить|отдавать)")
 
 
 def _intent(said: str) -> str:
@@ -224,7 +227,7 @@ def _intent(said: str) -> str:
     if re.search(r"оформ\w*|пода[йть]\w*\s+заявк|заявк\w*|возьми|подготовь", said):
         return "order"
     question = "?" in said or re.search(r"(?<![а-я])(?:можно|ли|какой|какая|какие|сколько|сравни\w*|срок\w*|услови\w*|выгодн\w*)(?![а-я])", said)
-    if not question and re.search(r"хочу|нужен|нужна|нужно|надо|дай(?:те)?|займ|в\s+долг|одолж\w*|занять|взять", said):
+    if not question and re.search(r"хочу|хачу|нужен|нужна|нужно|надо|трэба|патрэб\w*|дай(?:те|це)?|займ|в\s+долг|одолж\w*|занять|взять", said):
         return "want"
     return "ask"
 
@@ -314,6 +317,19 @@ def _amount_in(low: str) -> Decimal | None:
     return None
 
 
+async def _prepared_offer(ctx: OpContext, same: list) -> object | None:
+    """Кредит заявки, подготовленной прошлым ходом."""
+    for doc_id in reversed(list(getattr(ctx.session, "prepared", None) or [])):
+        try:
+            doc = await ctx.gw.get_document(doc_id)
+        except BankError:
+            continue
+        offer_id = (doc.details or {}).get("offer_id")
+        if doc.type == "request" and offer_id:
+            return next((o for o in same if o.id == offer_id), None)
+    return None
+
+
 STATUS_RE = re.compile(r"(?<![а-яё])(?:где|когда|статус\w*|рассматрива\w*|рассмотр\w*|одобр\w*|сколько\s+(?:\S+\s+)?(?:дней|ждать|времени))")
 
 
@@ -361,7 +377,7 @@ def _two_ways(ctx: OpContext, result: OpResult, offers: list, amount: Decimal | 
 
 NEG_RE = re.compile(r"минус\s*\d|(?<![\w\d])-\s*\d")
 ORDINAL_RE = re.compile(r"(?<![а-яё])(перв|втор|трет)(?:ый|ой|ий|ого|ым|ую|ая|ое|ь\w*)(?![а-яё])")
-FOLLOW_UP_RE = re.compile(r"в\s+месяц|ежемесячн|переплат|переплач|оформ|сколько|(?<![а-яё])(?:перв|втор|трет)\w*|"
+FOLLOW_UP_RE = re.compile(r"[ву]\s+месяц|ежемесячн|переплат|переплач|оформ|сколько|ставк|процент|почему|\d+\s*(?:год|лет|мес)|на\s+(?:год|полгода)|(?<![а-яё])(?:перв|втор|трет)\w*|"
                           r"«?(?:старт|оборот|развити)")
 TERM_RE = re.compile(r"(\d{1,3})\s*(?:мес|месяц)\w*|(\d{1,2})\s*(?:год\w*|лет)(?![а-яё])|(?<![а-яё])на\s+(полгода|год)(?![а-яё])")
 

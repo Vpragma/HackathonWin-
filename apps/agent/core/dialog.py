@@ -488,6 +488,11 @@ def match_answer(text: str, pending: Any) -> str | None:
         offered = [o.id for o in options if o.payload.get("offer")]
         if len(offered) == 1:
             return offered[0]
+    if pending.topic == "amount" and NO_RE.match(low):
+        # «…подходит «Оборот» — оформить его?» → «нет»: кнопка «Не нужно», а не «Не понял ответ»
+        refused = [o.id for o in options if o.payload.get("action") == "cancel"]
+        if len(refused) == 1:
+            return refused[0]
     if pending.topic == "amount":
         # деньги по созвучию слов не выбираем («какие счета…» — не «как в прошлый раз»): только прямо сказанное
         priced = [o.id for o in options if o.payload.get("amount")]
