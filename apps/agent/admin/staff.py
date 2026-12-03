@@ -30,7 +30,7 @@ class Role(StrEnum):
 
 # Что роль видит (разделы пульта) и что может менять. Права проверяет сервер; экран только прячет лишнее.
 SECTIONS: dict[Role, tuple[str, ...]] = {
-    Role.OPERATOR: ("queue", "journal"),
+    Role.OPERATOR: ("queue",),  # 03.12: оператор — только обращения; разговоры и журнал ему закрыты
     Role.ANALYST: ("overview", "journal", "ratings", "operations", "rules", "exam", "reports"),
     Role.SECURITY: ("overview", "journal", "ratings", "operations", "rules", "security", "clients", "stop", "exam", "reports"),
     Role.ADMIN: (
@@ -42,7 +42,7 @@ SECTIONS: dict[Role, tuple[str, ...]] = {
 # Права на действия — отдельно от разделов: аналитик видит операции и правила, но ничего не меняет.
 RIGHTS: dict[str, frozenset[Role]] = {
     "answer": frozenset({Role.OPERATOR, Role.ADMIN}),  # отвечать клиенту в очереди обращений
-    "reveal": frozenset({Role.OPERATOR, Role.SECURITY, Role.ADMIN}),  # показать персональные данные (с записью)
+    "reveal": frozenset({Role.SECURITY, Role.ADMIN}),  # показать персональные данные (с записью); оператору — нет (03.12)
     "rate": frozenset({Role.ANALYST, Role.SECURITY, Role.ADMIN}),  # разобрать оценку клиента
     "clear_ratings": frozenset({Role.ADMIN}),  # удалить все оценки (перед показом)
     "rules": frozenset({Role.SECURITY, Role.ADMIN}),

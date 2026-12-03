@@ -626,7 +626,7 @@ function HandoffView({ id, siblings, onChange }: { id: string; siblings: Handoff
       ))}
       <div className="adm-row adm-row--apart">
         <h3 className="adm-sub">{at("queue.talk")}</h3>
-        {data.talk?.length ? (
+        {data.talk?.length && desk.header.me.sections.includes("journal") ? (
           <Button kind="quiet" onClick={() => desk.open("journal", `trace=${data.talk?.[data.talk.length - 1]?.trace_id ?? ""}`)}>
             {at("queue.steps")}
           </Button>
