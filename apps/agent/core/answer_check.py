@@ -478,9 +478,10 @@ class Checker:
             return  # на вопрос ответила другая операция банка (траты, раздел, платёж) — её не перебиваем
         if run.clarification is None and "tz_payments" in answered and any(a.get("mode") == "track" for n, a in calls_made(run) if n == "tz_payments"):
             return  # «хватит ли с учётом документов в обработке» — уже показаны документы
-        from apps.agent.core.intent import user_amounts
+        from apps.agent.core.intent import normalize_money, user_amounts
 
-        amounts = [a for a in user_amounts(text) if a > 0]
+        spoken, _ = normalize_money(text, about_money=True)  # «18 тыщ», «пятихатка» — суммой, а не «18»
+        amounts = [a for a in user_amounts(spoken) if a > 0]
         args: dict[str, Any] = {"mode": "amount", "amount": f"{amounts[0]:.2f}"} if len(amounts) == 1 else {"mode": "regular"}
         question = run.clarification
         if not await self.call("tz_forecast", args, replace=set(ops_done(run))):

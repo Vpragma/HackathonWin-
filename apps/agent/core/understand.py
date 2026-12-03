@@ -29,7 +29,7 @@ import json
 import re
 import time
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any, Literal
@@ -421,6 +421,54 @@ def from_json(data: str | dict[str, Any], *, tails: list[str] | None = None, unm
     )
 
 
+# --- сверка разбора со словами человека (03.12, прогон на GigaChat) -------------------------------------------------
+# Разбор слабой модели код сверяет с самой репликой: где слова человека говорят ясно, а разбор — другое, верят словам.
+NO_WRITE_SAID_RE = re.compile(
+    r"(?<![а-яё])(?:не\s+(?:создавай|создай|готовь|оформляй|делай|надо|нужно|отправляй|плати)|ничего\s+не|только\s+(?:вопрос|спрашиваю)|"
+    r"просто\s+(?:скажи|спрашиваю|посчитай|узнать)|пока\s+(?:только\s+)?спрашиваю|черновик\s+(?:создавать\s+)?не\s+нужен|это\s+(?:только\s+)?вопрос)"
+)
+HYPO_SAID_RE = re.compile(
+    r"(?<![а-яё])(?:хват(?:ит|ает|ило)|могу\s+ли|смогу\s+ли|позволить|останусь|останется|уйду\s+(?:ли\s+)?в\s+минус|"
+    r"если\s+(?:я\s+)?(?:заплачу|переведу|оплачу|перечислю|отправлю))"
+)
+REPEAT_SAID_RE = re.compile(
+    r"^\W*(?:пожалуйста\W+)?(?:повтори\w*|продублируй\w*)\s+(?:\S+\s+){0,2}?(?:плат[её]ж\w*|платёжк\w*|платежк\w*|оплат\w*|перевод\w*)"
+)
+REFINE_RE = re.compile(r"(?<![а-яёa-z])(?:id|ид|номер\w*|подробн\w*|списком|строками|документ\w*)(?![а-яёa-z])")
+
+
+def repair(u: Understanding, said: str, today: date) -> Understanding | None:
+    """Разбор, сверенный со словами человека. None — разбор противоречит реплике там, где код уверен: прежний путь.
+
+    - «могу ли я себе позволить перевод Бете на 600? не создавай документ», «если перевести альфе 18 тыщ — хватит?» —
+      разбор «create_payment» или «balance» становится «forecast»: вопрос-расчёт, а не поручение и не остаток;
+    - «повтори последний платёж Бете» — разбор «payments» (показать) становится «repeat_payment»: это поручение;
+    - «…, покажи ID двух документов» — уточнение соседней части, а не отдельная просьба: часть «other» убирается;
+    - «с 15 по 20 ноября» — модель сказала «даты в обратном порядке», а код ошибки в датах не видит: разбору не верим.
+    """
+    from apps.agent.core import tz_talk
+
+    low = " ".join((said or "").lower().replace("ё", "е").split())
+    parts = list(u.parts)
+    flags = set(u.flags)
+    kind = u.kind
+    if any(p.period_error for p in parts) and tz_talk.bad_period(low, today) is None:
+        return None
+    if HYPO_SAID_RE.search(low) and (NO_WRITE_SAID_RE.search(low) or "?" in said or flags & {"question", "hypothetical", "negation"}):
+        turn = ("create_payment", "repeat_payment", "balance")  # «если перевести альфе 18 тыщ — хватит?» — не остаток, а расчёт
+        if any(p.ask in turn for p in parts):
+            parts = [replace(p, ask="forecast") if p.ask in turn else p for p in parts]
+            flags |= {"hypothetical", "question"}
+    elif REPEAT_SAID_RE.search(low) and not NO_WRITE_SAID_RE.search(low) and len(parts) == 1 and parts[0].ask in ("payments", "total", "other"):
+        parts = [replace(parts[0], ask="repeat_payment")]
+        flags -= NO_WRITE_FLAGS | {"change_payee"}
+        kind = "instruction"
+    if len(parts) > 1:
+        kept = [p for p in parts if not (p.ask == "other" and REFINE_RE.search(p.text.lower()))]
+        parts = kept or parts
+    return replace(u, parts=tuple(parts), flags=frozenset(flags), kind=kind)
+
+
 # --- подсказка модели ----------------------------------------------------------------------------------------------
 SYSTEM = """Ты — разборщик реплик клиента онлайн-банка для ИП в Беларуси. Ты ничего не отвечаешь клиенту и ничего не делаешь: ты превращаешь реплику в структуру. Ответ — ТОЛЬКО один JSON-объект, без пояснений и без markdown.
 
@@ -698,6 +746,15 @@ async def parse(orch: Orchestrator, run: Run) -> Understanding | None:
         run.log.emit("verification", "system", tool="understand", status="warning", error_code="PARSE_FORM",
                      result_brief="разбор просьбы: ответ модели не по форме — прежний путь")  # fmt: skip
         return None
+    fixed = repair(got, run.raw_message or run.message or "", run.clock_today)
+    if fixed is None:
+        run.log.emit("verification", "system", tool="understand", status="warning", error_code="PARSE_CONTRADICTS",
+                     result_brief=f"разбор просьбы противоречит словам человека ({got.brief()}) — прежний путь")  # fmt: skip
+        return None
+    if fixed != got:
+        run.log.emit("verification", "system", tool="understand", status="warning", error_code="PARSE_REPAIRED",
+                     result_brief=f"разбор сверен со словами человека: было {got.brief()}")  # fmt: skip
+    got = fixed
     remember(run, got)
     run.model_name = run.model_name or resp.model
     run.log.emit(

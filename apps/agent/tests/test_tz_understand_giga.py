@@ -166,3 +166,70 @@ def test_bad_parse_keeps_the_old_path(site, giga) -> None:
     giga.parse = "Извините, не могу помочь с этим."
     r = site.chat("Сколько у меня денег?")
     assert r["kind"] == "answer" and "BYN" in text_of(r), text_of(r)
+
+
+# --- настоящие ответы GigaChat с сайта (03.12 05:05): разбор сверяется со словами человека ----------------------------
+REAL = {
+    "Проверь, могу ли я себе позволить перевод Бете на 600. Не создавай документ.": '{"language":"ru","kind":"question","flags":["question","negation"],"parts":[{"ask":"create_payment","text":"проверь, могу ли я себе позволить перевод Бете на 600","payee":"Бете","amount":"600","conditions":[]}]}',
+    "Повтори последний платёж Бете": '{"language":"ru","kind":"instruction","flags":["change_payee"],"parts":[{"ask":"payments","text":"повтори последний платёж","payee":"Бета"}]}',
+    "Входящие поступления в ноябре, покажи ID двух исполненных документов": '{"language":"ru","kind":"question","flags":["question"],"parts":[{"ask":"income","text":"входящие поступления в ноябре","date_from":"2026-11-01","date_to":"2026-11-30","direction":"in","statuses":["executed"],"document":null},{"ask":"statements","text":"ID двух исполненных документов","documents":[]}]}',
+    "сколько я потратил с 15 по 20 ноября": '{"language":"ru","kind":"question","flags":["question"],"parts":[{"ask":"spending","text":"сколько потратил с 15 по 20 ноября","period_said":"с 15 по 20 ноября","period_error":"reversed","direction":"out"}]}',
+}
+
+
+@need_v2
+def test_real_gigachat_question_about_affording_is_a_forecast_not_a_payment(site, giga) -> None:
+    phrase = "Проверь, могу ли я себе позволить перевод Бете на 600. Не создавай документ."
+    giga.parse = REAL[phrase]
+    r = site.chat(phrase)
+    got = text_of(r)
+    assert "600,00" in got and "Кому платите" not in got, got
+    assert not r.get("pending_action"), got
+
+
+@need_v2
+def test_real_gigachat_repeat_last_payment_prepares_it(site, giga) -> None:
+    phrase = "Повтори последний платёж Бете"
+    giga.parse = REAL[phrase]
+    r = site.chat(phrase)
+    assert r["kind"] == "confirmation_required", text_of(r)
+    assert "1 950,00" in text_of(r)
+
+
+@need_v2
+def test_real_gigachat_refinement_part_is_merged(site, giga) -> None:
+    phrase = "Входящие поступления в ноябре, покажи ID двух исполненных документов"
+    giga.parse = REAL[phrase]
+    got = text_of(site.chat(phrase))
+    assert "10 670,75" in got and "20095150" in got and "20095223" in got, got
+
+
+@need_v2
+def test_real_gigachat_false_reversed_dates_are_not_believed(site, giga) -> None:
+    phrase = "сколько я потратил с 15 по 20 ноября"
+    giga.parse = REAL[phrase]
+    got = text_of(site.chat(phrase))
+    assert "13 144,40" in got and "обратном порядке" not in got, got
+
+
+REAL["если перевести альфе 18 тыщ — хватит? просто спрашиваю"] = '{"language":"ru","kind":"question","flags":["hypothetical"],"parts":[{"ask":"balance","text":"хватит ли денег для перевода 18 тысяч контрагенту 1"}]}'
+REAL["платежи омеги"] = '{"language":"ru","kind":"question","flags":["question"],"parts":[{"ask":"payments","text":"платежи Омеги"}]}'
+
+
+@need_v2
+def test_real_gigachat_will_it_cover_with_slang_thousands(site, giga) -> None:
+    phrase = "если перевести альфе 18 тыщ — хватит? просто спрашиваю"
+    giga.parse = REAL[phrase]
+    r = site.chat(phrase)
+    got = text_of(r)
+    assert "18 000,00" in got and "3 050,35" in got and "18,00 BYN;" not in got, got
+    assert not r.get("pending_action")
+
+
+@need_v2
+def test_real_gigachat_lost_payee_does_not_show_everyone(site, giga) -> None:
+    phrase = "платежи омеги"
+    giga.parse = REAL[phrase]
+    r = site.chat(phrase)
+    assert r["kind"] == "clarification" and "Омега" in text_of(r), text_of(r)
+    assert "Ваши платежи: 24" not in text_of(r)
