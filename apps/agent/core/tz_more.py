@@ -62,6 +62,29 @@ def credit_offer(low: str) -> bool:
     return bool(OFFER_RE.search(low)) and not MINE_RE.search(mine)
 
 
+PAY_SPLIT_RE = re.compile(
+    r"(?:,?\s+(?:и\s+потом|а\s+потом|и\s+затем|потом|затем|после\s+этого|и|а)\s+|,\s*)"
+    r"(?=(?:\S+\s+){0,2}?(?:заплат|оплат|переведи|перевести|перевед|скинь|отправ|перечисл)\w*)"
+)
+
+
+def credit_and_payment(low: str) -> tuple[str, str] | None:
+    """«оформи кредит на 20000 и отправь 5000 Альфе», «возьми кредит и заплати Альфе»: (часть о кредите, часть о платеже)."""
+    m = PAY_SPLIT_RE.search(low)
+    if m is None:
+        return None
+    first, second = low[: m.start()], low[m.end():]
+    if OFFER_RE.search(first) and not OFFER_RE.search(second):
+        return first, second
+    return None
+
+
+def credit_part(low: str) -> str:
+    """Слова о кредите без платежа в той же реплике: сумма платежа — не сумма кредита."""
+    both = credit_and_payment(low)
+    return both[0] if both else low
+
+
 def credit_context(session: object) -> bool:
     """Прошлый ход — о кредитах банка (операция кредитов) или ждёт ответа на её вопрос."""
     pending = getattr(session, "pending", None)

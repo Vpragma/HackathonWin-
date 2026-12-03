@@ -38,10 +38,28 @@ class CreditRequestInput(OpInput):
 
 
 async def create_credit_request(ctx: OpContext, args: CreditRequestInput) -> OpResult:
+    """Кредит; платёж в той же реплике («…и отправь 5000 Альфе») — строкой, что его нужно написать отдельно."""
+    from apps.agent.core.tz_more import credit_and_payment
+
+    result = await _credit_request(ctx, args)
+    if credit_and_payment(ctx.session.message.lower()) is not None:
+        line = texts.t("tz.card.credit_and_pay")
+        if result.clarification is not None:
+            result.clarification.question = f"{result.clarification.question}\n{line}"
+            result.brief = result.clarification.question
+        else:
+            result.summary_lines.insert(1, line)  # второй строкой: в три видимые строки ответа, а не в остаток
+    return result
+
+
+async def _credit_request(ctx: OpContext, args: CreditRequestInput) -> OpResult:
     result = OpResult(summary_key="answer")
     offers, ev = await ctx.gw.tracked("list_credit_offers")
     kind = args.kind
     said = ctx.session.message.lower()
+    from apps.agent.core.tz_more import credit_part
+
+    said = credit_part(said)  # «оформи кредит на 20000 и отправь 5000 Альфе» — сумма кредита из первой части
     if kind == "overdraft" and re.search(r"кредит|займ|крэдыт", said) and not re.search(r"овердрафт|авердрафт|оверадрафт", said):
         kind = "credit"  # «хочу кредит», «какие у вас кредиты» — кредиты, а не овердрафт
     same = [o for o in offers if o.kind == kind]

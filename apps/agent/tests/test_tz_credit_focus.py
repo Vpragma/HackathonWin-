@@ -99,3 +99,11 @@ def test_order_after_amount_and_sign_words_for_a_request(site) -> None:
     assert r["kind"] == "confirmation_required" and "Кредит «Оборот»" in text(r), text(r)
     r = talk(site, "оформи кредит на 20000", "подпиши")
     assert ", , получатель" not in text(r) and "заявка №" in text(r), text(r)
+
+
+@pytest.mark.parametrize("said", ["оформи кредит на 20000 и отправь 5000 Альфе", "возьми кредит и заплати Альфе 20000"])
+def test_credit_and_payment_in_one_message_says_about_the_payment(site, said: str) -> None:
+    r = talk(site, said)
+    shown = text(r) + "\n" + ((r.get("clarification") or {}).get("question") or "")
+    assert "Платёж из этого сообщения напишите отдельно" in shown, shown
+    assert "5 000,00 BYN" not in (r.get("summary") or "").split("\n")[0]  # сумма платежа — не сумма кредита
