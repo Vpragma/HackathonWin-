@@ -222,6 +222,7 @@ INTERNAL_WORDS_RE = re.compile(r"(?i)проверк\w*\s+кода|ответ\w*\
 LABEL_LEFT_RE = re.compile(r"(?<![\wЁё])(?:" + "|".join(KIND_PREFIX.values()).replace("Ё", "[ЁЕ]") + r")_\d+(?![\wЁё])")
 IBAN_LIKE_RE = re.compile(r"(?i)\biban\w*|\bBY\d{2}[A-Z0-9]{4}\d{4,}")
 # операции истории: их период — прошедший, и человек называет его словами («за ноябрь», «в прошлом месяце»)
+TZ_PAYEE_ID_RE = re.compile(r"(?:cp_|CP-)[\w~-]+")  # номер контрагента банка, а не его название
 HISTORY_OPS = frozenset({"tz_spending", "tz_payments", "search_transactions", "get_statement_report", "export_statement",
                          "analyze_spending", "analyze_cashflow", "get_spending_trends", "reconcile_counterparty"})
 # человек сам назвал дату: «11.11.2026», «12 ноября», «с 1 по 30 ноября 2026»
@@ -3971,13 +3972,76 @@ class Orchestrator:
         run.plan.append(step)
         return step
 
+    def _tz_instead(self, run: Run, call: ToolCall) -> ToolCall:
+        """Банк из ТЗ, операции выбирает модель: общих операций в её наборе нет (`_tools`), но имена она знает из
+        прошлых ходов и зовёт их всё равно. Общий платёж не знает счёта прошлого платежа и спрашивает «С какого счёта
+        списать?» (GigaChat, № 137–149), а вместе со своим даёт два черновика (№ 147). Вызов идёт в операцию банка."""
+        if (run.ident.bank or "") != tz_talk.BANK or call.name not in bank_caps.TZ_INSTEAD:
+            return call
+        if self._is_rules(run.provider or self.provider):
+            return call
+        args = call.arguments or {}
+        if call.name == "create_payment_draft":
+            new: dict[str, Any] = {k: args[k] for k in ("counterparty_id", "amount", "purpose", "from_account_id") if args.get(k)}
+            new["repeat"] = False
+            who = str(new.get("counterparty_id") or "")
+            if who and not TZ_PAYEE_ID_RE.fullmatch(run.session.labeler.unmask_text(who).strip()):
+                # общий платёж принимает и название («Альфа», метку «[КОНТРАГЕНТ_1]»), свой — только номер из банка
+                new["query"] = new.pop("counterparty_id")
+        elif call.name == "repeat_payment" and args.get("action", "create") == "create" and args.get("counterparty_id"):
+            new = {"counterparty_id": args["counterparty_id"], "repeat": True, **({"amount": args["amount"]} if args.get("amount") else {})}
+        elif call.name == "get_balances":
+            new = {}
+        else:  # у своего прогноза другие поля, у списка шаблонов своей операции нет — вызов как есть
+            return call
+        name = bank_caps.TZ_INSTEAD[call.name]
+        run.log.emit("verification", "system", tool=call.name, result_brief=f"банк из ТЗ: общая операция → {name}")
+        return call.model_copy(update={"name": name, "arguments": new})
+
+    def _drafted_this_turn(self, run: Run, call: ToolCall) -> Document | None:
+        """Тот же платёж этим ходом уже подготовлен: тот же получатель, та же сумма, назначение одно другого не
+        противоречит. Модель зовёт запись дважды («за доставку принтера» и «Оплата за доставку принтера», № 147) —
+        второго документа нет. Два разных платежа одной фразой (другая сумма или другое назначение) не задевает."""
+        from apps.agent.tools.tz.pay import purpose_core
+
+        lab = run.session.labeler
+        args = call.arguments or {}
+        amount = parse_amount(lab.unmask_text(str(args.get("amount") or ""))) if args.get("amount") else None
+        who = lab.unmask_text(str(args.get("counterparty_id") or args.get("query") or "")).strip().lower().replace("ё", "е")
+        if amount is None or not who:
+            return None
+
+        def norm(text: str | None) -> str:
+            core = purpose_core(text, amount) or ""
+            core = re.sub(r"^(?:оплата|платеж|платёж|перевод)\s+", "", core.lower().replace("ё", "е"))
+            return " ".join(core.split()).strip(" .,«»\"")
+
+        purpose = norm(args.get("purpose"))
+        for doc, _ in run.drafts:
+            if doc.payee is None or doc.amount != amount:
+                continue
+            ids = {doc.payee.id.lower(), doc.payee.id.split("~", 1)[0].lower()}
+            name = doc.payee.name.lower().replace("ё", "е")
+            if who not in ids and who.split("~", 1)[0] not in ids and who not in name:
+                continue
+            old = norm(doc.fields.purpose if doc.fields is not None else None)
+            if not purpose or not old or purpose in old or old in purpose:
+                return doc
+        return None
+
     async def _op(self, run: Run, call: ToolCall) -> tuple[LLMMessage, bool]:
         lab = run.session.labeler
+        call = self._tz_instead(run, call)
         op = self.registry.get(call.name)
 
         def reply(status: str, data: Any, *, error: bool = False, note: str | None = None) -> LLMMessage:
             content = wrap_bank_data(status, lab.mask_obj(data), note=note)
             return LLMMessage(role="tool", tool_call_id=call.id, content=content, is_error=error)
+
+        if op is not None and op.name == "tz_payment" and (same := self._drafted_this_turn(run, call)) is not None:
+            run.log.emit("policy_check", "policy", tool=op.name, status="warning", error_code="DRAFT_TWICE_IN_TURN",
+                         input=call.arguments, result_brief=f"этот платёж уже подготовлен этим ходом: № {same.number}")  # fmt: skip
+            return reply("ok", {"note": f"Этот платёж уже подготовлен этим ходом: документ № {same.number}. Второй не создаётся."}), False
 
         if op is None or call.name in self.registry.disabled:
             code = "UNKNOWN_TOOL" if op is None else AgentErrorCode.OPERATION_DISABLED.value
