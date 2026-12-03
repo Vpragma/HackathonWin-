@@ -100,7 +100,7 @@ from apps.agent.obs.journal import Journal, TraceLog, new_event_id, new_trace_id
 from apps.agent.policy import fraud as antifraud
 from apps.agent.policy import fraud_batch
 from apps.agent.privacy.banned import BLOCKING, find_banned_terms
-from apps.agent.privacy.labeler import FIO_RE, INVISIBLE_RE, LABEL_RE, normalize
+from apps.agent.privacy.labeler import FIO_RE, INVISIBLE_RE, KIND_PREFIX, LABEL_RE, normalize
 from apps.agent.privacy.sanitize import sanitize_bank_text
 from apps.agent.tools import repeats as pay_repeats
 from apps.agent.tools.context import Clarification, FactBook, OpContext, OpResult, SessionView, Shown
@@ -109,7 +109,7 @@ from apps.agent.tools.ops.counterparty import asks_requisites, near_word, option
 from apps.agent.tools.payee import guard as payee_guard
 from apps.agent.tools.payee_match import refine, role_alias
 from apps.agent.tools.payee_ref import may_be_id, payee_by_id
-from apps.agent.tools.periods import ambiguous_phrase
+from apps.agent.tools.periods import ambiguous_phrase, resolve_period
 from apps.agent.tools.registry import Registry
 from apps.agent.tools.wave2 import batch_file, order_pdf
 from apps.agent.tools.wave2 import repeat as repeat_last
@@ -216,6 +216,16 @@ def _pretty_amounts(text: str) -> str:
     return RAW_BYN_RE.sub(fix, text or "")
 
 
+# Вопрос модели с этими словами — пересказ нашего указания ей («Проверка кода: ответ не принят…»), а не вопрос человеку
+INTERNAL_WORDS_RE = re.compile(r"(?i)проверк\w*\s+кода|ответ\w*\s+не\s+принят|почему\s+(?:\S+\s+)?не\s+принят|человеку\s+(?:он\s+)?не\s+показан|"
+                               r"ask_clarification|tool_call|\b[a-z]+_[a-z_]+\b")
+LABEL_LEFT_RE = re.compile(r"(?<![\wЁё])(?:" + "|".join(KIND_PREFIX.values()).replace("Ё", "[ЁЕ]") + r")_\d+(?![\wЁё])")
+IBAN_LIKE_RE = re.compile(r"(?i)\biban\w*|\bBY\d{2}[A-Z0-9]{4}\d{4,}")
+# операции истории: их период — прошедший, и человек называет его словами («за ноябрь», «в прошлом месяце»)
+HISTORY_OPS = frozenset({"tz_spending", "tz_payments", "search_transactions", "get_statement_report", "export_statement",
+                         "analyze_spending", "analyze_cashflow", "get_spending_trends", "reconcile_counterparty"})
+# человек сам назвал дату: «11.11.2026», «12 ноября», «с 1 по 30 ноября 2026»
+DATE_SAID_RE = re.compile(r"\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?|\d{1,2}\s+(?:по\s+\d{1,2}\s+)?(?:янв|фев|мар|апр|мая|май|июн|июл|авг|сен|окт|ноя|дек)")
 PERIOD_QUESTION_RE = re.compile(
     r"(за\s+какой|какой\s+период|за\s+какое\s+время|с\s+какого|по\s+какое|какие\s+даты|за\s+какие\s+(даты|дни|месяц)"
     r"|какой\s+месяц|за\s+какой\s+срок|какой\s+промежуток)"
@@ -2873,6 +2883,9 @@ class Orchestrator:
             )
             run.provider = self.fallback
             run.llm_failed = True
+            # набор операций — для правил, а не для модели: в банке из ТЗ модели скрыты общие операции (get_balances…),
+            # и правила без них отвечали «Не понял» там, где сами по себе отвечают верно (отчёт Qwen 03.12)
+            req = req.model_copy(update={"tools": self._tools(run)})
             resp = await self.fallback.complete(req)
         run.llm_calls += 1
         run.model_name = resp.model
@@ -3053,6 +3066,7 @@ class Orchestrator:
                     run.provider = self.fallback
                     run.model_gave_up = True
                     messages = [*history, LLMMessage(role="user", content=run.masked_message)]
+                    tools = self._tools(run)  # набор операций правил, а не модели
                     continue
                 run.model_text = resp.text
                 return
@@ -3090,6 +3104,7 @@ class Orchestrator:
                 run.provider = self.fallback
                 run.model_gave_up = True
                 messages = [*history, LLMMessage(role="user", content=run.masked_message)]
+                tools = self._tools(run)  # набор операций правил, а не модели
                 continue
             if stop:
                 return
@@ -3357,6 +3372,16 @@ class Orchestrator:
                 run.log.emit("verification", "system", status="warning", error_code="MODEL_RETRY",
                              result_brief="вопрос модели после готового документа не показан")  # fmt: skip
                 stop = True
+            elif call.name == "ask_clarification" and (broken := self._broken_question(run, call)):
+                # Вопрос модели нельзя показать: в нём наша служебная фраза («Почему ответ не принят?»), метка вместо
+                # имени («Кто такой КОНТРАГЕНТ_1?») или вариант, которого нет в данных банка («iban1234567890»).
+                # Повтор слабой модели не помогает (отчёт Qwen 03.12: 10 таких ответов) — ход доводят встроенные правила
+                run.log.emit("verification", "system", status="warning", error_code="MODEL_QUESTION_BROKEN",
+                             result_brief=f"вопрос модели не показан: {broken}")  # fmt: skip
+                out[call.id] = LLMMessage(role="tool", tool_call_id=call.id, is_error=True,
+                                          content=json.dumps({"error": "Вопрос не показан человеку"}, ensure_ascii=False))  # fmt: skip
+                run.force_rules = True
+                stop = True
             elif call.name == "ask_clarification" and (needless := self._needless_question(run, call)):
                 # Вопрос, который задавать незачем: получатель и сумма названы, или спрашивают период, которого
                 # человек не называл (по умолчанию — последние 30 дней). Человеку такой вопрос не показываем:
@@ -3394,6 +3419,8 @@ class Orchestrator:
                 stop = True
             else:
                 ops.append(call)
+        for c in ops:
+            self._human_dates(run, c)
         if not stop and ops:
             await self._state(run, RequestState.EXECUTING)
             reads = [c for c in ops if self._risk(c.name) is RiskClass.READ]
@@ -3814,6 +3841,64 @@ class Orchestrator:
             return False
         old = stems(run.session.labeler.unmask_text(previous))
         return len(new & old) / len(new) >= 0.7
+
+    def _human_dates(self, run: Run, call: ToolCall) -> None:
+        """Даты, которые подставила модель, сверяются со словами человека (отчёт Qwen 03.12: «за ноябрь» → 30.11.2023).
+
+        Человек назвал даты числами или «12 ноября» — модели верим. Назвал период словами («в ноябре», «в прошлом
+        месяце») — период берётся из его слов. Не назвал вовсе — год, которого он не говорил и который не текущий и не
+        прошлый, не принимается: даты убираются, операция берёт свой период по умолчанию.
+        """
+        args = call.arguments
+        if call.name not in HISTORY_OPS or not (args.get("date_from") or args.get("date_to")):
+            return  # прогноз, календарь, сроки — даты впереди: «ноябрь» в такой реплике может значить другое
+        if self._is_rules(run.provider or self.provider):
+            return
+        said = run.raw_message or run.message
+        low = said.lower().replace("ё", "е")
+        if DATE_SAID_RE.search(low):
+            return
+        today = run.clock_today or self.clock.today()
+        period = resolve_period(said, today)
+        old = (str(args.get("date_from") or ""), str(args.get("date_to") or ""))
+        if period.explicit:
+            new = (period.date_from.isoformat(), period.date_to.isoformat())
+            if old == new:
+                return
+            args["date_from"], args["date_to"] = new
+            brief = f"даты модели {old[0]}–{old[1]} заменены периодом из слов человека: {new[0]}–{new[1]}"
+        else:
+            years = {value[:4] for value in old if value}
+            if all(y in said or y in (str(today.year), str(today.year - 1)) for y in years):
+                return
+            args.pop("date_from", None)
+            args.pop("date_to", None)
+            brief = f"год в датах модели ({', '.join(sorted(years))}) человек не называл: даты убраны"
+        run.log.emit("verification", "system", tool=call.name, status="warning", error_code="MODEL_DATES_FIXED", result_brief=brief)
+
+    def _broken_question(self, run: Run, call: ToolCall) -> str | None:
+        """Почему вопрос модели нельзя показать человеку. None — можно.
+
+        Вопрос — это текст модели, который человек видит как есть, поэтому он проходит те же проверки, что и ответ:
+        нет служебных слов кода, нет меток обезличивания, варианты с номерами счетов — только из данных банка.
+        """
+        if self._is_rules(run.provider or self.provider):
+            return None
+        lab = run.session.labeler
+        question = lab.unmask_text(str(call.arguments.get("question") or ""))
+        options = [lab.unmask_text(str(o)) for o in call.arguments.get("options") or []]
+        shown = " ".join([question, *options])
+        if INTERNAL_WORDS_RE.search(shown):
+            return "служебные слова кода в вопросе"
+        if LABEL_LEFT_RE.search(shown):
+            return "метка обезличивания вместо имени"
+        seen = [*(str(f.value) for f in run.facts.facts), *getattr(lab, "_by_label", {}).values(), run.raw_message or run.message]
+        known = re.sub(r"\D", "", " ".join(seen))  # счета и номера, которые модель видела в данных банка или назвал человек
+        for option in options:
+            digits = re.sub(r"\D", "", option)
+            if (IBAN_LIKE_RE.search(option) or len(digits) >= 6) and digits[-4:] not in known:
+                return f"вариант «{option[:40]}» — не из данных банка"
+        return None
 
     def _needless_question(self, run: Run, call: ToolCall | None = None) -> tuple[str, str] | None:
         """Вопрос модели, который задавать незачем, — (почему, указание модели) или None.

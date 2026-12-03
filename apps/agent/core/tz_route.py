@@ -361,6 +361,12 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] 
                      result_brief=f"период с ошибкой ({bad[0]}): спросили, а не подменили")  # fmt: skip
         return True
     picked, rest = await _route(orch, run, low)
+    if run.understood is not None and (isinstance(picked, ToolCall) or picked is True) and not rest and route_first(orch, run) and not not_a_write(run, picked):
+        # своя (локальная) модель разбирает слабее кода: маршрут понял реплику целиком — отвечает он, разбор не
+        # перебивает (отчёт Qwen 03.12: «за ноябрь» → 2023 год, «остатки вместе» → прогноз, выдуманные счета)
+        what = picked.name if isinstance(picked, ToolCall) else "ответ кода"
+        run.log.emit("verification", "system", tool="tz_route", result_brief=f"маршрут понял, своя модель его не перебивает: {what}")
+        return picked
     if run.understood is not None and (decided := await by_understanding(run, picked)) is not None:
         return decided
     if run.understood is not None and run.understood.parts and isinstance(picked, ToolCall) and picked.name in tz_talk.DRAFTS:
@@ -388,6 +394,25 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] 
     return picked
 
 
+def not_a_write(run: Run, picked: ToolCall | bool | None) -> bool:
+    """Маршрут понял поручение (документ), а разбор модели — вопрос: документ по такой реплике код сам не готовит."""
+    from apps.agent.core.understand import WRITE_ASKS
+
+    u = run.understood
+    return (isinstance(picked, ToolCall) and picked.name in tz_talk.DRAFTS and u is not None and bool(u.parts)
+            and not set(u.asks) & WRITE_ASKS)  # fmt: skip
+
+
+def route_first(orch: Orchestrator, run: Run) -> bool:
+    """Маршрут кода главнее разбора модели: модель — своя, на этом компьютере или в своей сети (Ollama и т. п.).
+    Облачные модели (Claude, GigaChat) разбирают точнее маршрута — их разбор по-прежнему может его поправить."""
+    from apps.agent.llm import contour
+    from apps.agent.llm.openai_compat import OpenAICompatProvider
+
+    model = run.provider or orch.provider
+    return isinstance(contour.innermost(model), OpenAICompatProvider) and contour.in_contour(model)
+
+
 async def _route(orch: Orchestrator, run: Run, low: str) -> tuple[ToolCall | bool | None, list[str]]:
     """Что понял маршрут кода и какие слова остались неузнанными (пусто — понял всё)."""
     # «скинь реквизиты», «что ты сегодня сделал?», «до скольки принимают платежи?»: открыть раздел окном (07:40, Б).
@@ -401,7 +426,9 @@ async def _route(orch: Orchestrator, run: Run, low: str) -> tuple[ToolCall | boo
     if picked is not None:
         return picked, []
     picked = await _pick(run, low)
-    if picked is None or offtopic_rules(orch, run):
+    if picked is None or offtopic_rules(orch, run) or route_first(orch, run):
+        # правила — передать недоразобранное некому; своя модель — разбирает слабее кода (отчёт Qwen 03.12: «Это только
+        # вопрос», «именно», «проще» отдавали ей всю просьбу, и ответ был хуже, чем у кода): отвечает код
         return picked, []
     rest = await tz_talk.leftover(run, low)
     if isinstance(picked, ToolCall) and picked.name == "tz_payment" and picked.arguments.get("repeat", True):
