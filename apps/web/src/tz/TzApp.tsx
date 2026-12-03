@@ -46,7 +46,7 @@ type Tz = {
   toast: (text: string) => void;
   /** Открыть вкладку помощника; с фразой — она сразу уходит помощнику. `back` — куда вернуть кнопкой «Назад» (и каким
    * клиентом): так «Проверка по ТЗ» не теряет ни страницу, ни прежнего клиента. */
-  openChat: (say?: string, back?: { path: string; clientId: number }) => void;
+  openChat: (say?: string, back?: { path: string; clientId: number; state?: unknown }) => void;
   prefs: Prefs;
   savePrefs: (prefs: Prefs) => void;
   /** Учебные сбои, включённые на экране «Сбои банка». */
@@ -228,7 +228,7 @@ export default function TzApp() {
   const [error, setError] = useState("");
   const [stubText, setStubText] = useState<string | null>(null);
   const [toastText, setToastText] = useState("");
-  const [returnTo, setReturnTo] = useState<{ path: string; clientId: number } | null>(null);
+  const [returnTo, setReturnTo] = useState<{ path: string; clientId: number; state?: unknown } | null>(null);
   const [say, setSay] = useState<{ text: string; n: number } | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(NO_PREFS);
   const [backChat, setBackChat] = useState(false);
@@ -453,8 +453,8 @@ export default function TzApp() {
             back={returnTo ? { label: returnTo.path === "/tz/check" ? "К проверке по ТЗ" : "Назад", go: () => {
               const to = returnTo;
               setReturnTo(null);
-              if (to.clientId !== session.clientId) void enter(to.clientId, true).then(() => navigate(to.path));
-              else navigate(to.path);
+              if (to.clientId !== session.clientId) void enter(to.clientId, true).then(() => navigate(to.path, { state: to.state }));
+              else navigate(to.path, { state: to.state });
             } } : undefined}
           />
           {(TAB_PATHS.has(location.pathname) || location.pathname === "/tz/stats") && <BottomNav />}

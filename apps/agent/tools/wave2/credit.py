@@ -95,7 +95,8 @@ async def _credit_request(ctx: OpContext, args: CreditRequestInput) -> OpResult:
     explicit = words == "order" or bool(got)  # «оформи», «подай заявку» или ответ на «на какую сумму?»
     wants = explicit or words == "want"  # «хочу кредит», «нужен займ», «дай в долг»
     ordered = explicit
-    if kind == "credit" and amount is not None and not explicit and MONTHLY_RE.search(said):
+    if kind == "credit" and amount is not None and not explicit and MONTHLY_RE.search(said) and (named is None or named in fits):
+        # названный кредит на эту сумму не дают — платёж по нему не считаем: ниже рамки и что подходит
         return _monthly(ctx, result, named or offer if fits or named else None, amount, same, ev)
     if kind == "credit" and amount is None and re.search(r"доллар|usd|евро|eur|валют|российск\w*\s+рубл|ипотек", said):
         return _focused(ctx, result, _focus(said, same, None, None), ev, None, offer)  # type: ignore[arg-type]
@@ -165,6 +166,7 @@ async def _credit_request(ctx: OpContext, args: CreditRequestInput) -> OpResult:
             head = wt("briefs.credit_tiers")
         result.brief = head
         result.summary_lines.insert(0, head)
+        result.keep_lines = len(result.summary_lines)  # «три кредита» — все три в тексте ответа, а не третий под «Подробнее»
         result.summary_lines.append(wt("steps.credit_how"))
         result.data_for_model = {"offers": [{"id": o.id, "min": f"{o.min_amount or 0:.2f}", "limit": f"{o.limit:.2f}", "rate": str(o.rate_percent)} for o in same]}
         return result

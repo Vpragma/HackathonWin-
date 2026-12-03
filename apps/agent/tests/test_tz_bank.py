@@ -348,12 +348,13 @@ def test_local_model_is_used_and_gets_this_banks_operations(tmp_path):
     from apps.agent.llm.openai_compat import OpenAICompatProvider
     from apps.agent.llm.tests.fake_model_server import FakeModelServer, openai_call, openai_text
 
-    with FakeModelServer([openai_call("tz_money"), openai_text("Готово.")]) as server:
+    # первый запрос — фильтр «про банк или нет» (03.12): в реплике нет слова банка, его спрашивают; «bank» — обычный путь
+    with FakeModelServer([openai_text("bank"), openai_call("tz_money"), openai_text("Готово.")]) as server:
         site = TzSite(tmp_path, provider=OpenAICompatProvider(f"{server.root}/v1", "local-model"))
         with site.http:
             r = site.chat("расскажи, пожалуйста, как у меня вообще дела с финансами на сегодня")
         assert server.seen, "местную модель не позвали"
-        tools = {t["function"]["name"] for t in server.seen[0].body["tools"]}
+        tools = {t["function"]["name"] for t in next(x for x in server.seen if "tools" in x.body).body["tools"]}
         assert {"tz_money", "tz_payments", "tz_forecast"} <= tools
         assert not tools & {"get_balances", "forecast_balance", "repeat_payment", "create_payment_draft"}
         assert "44 780,00" in text(r) and not str(r["model"]).startswith("stub")
@@ -449,3 +450,75 @@ def test_payee_from_an_invoice_is_known_only_to_that_login(site):
     asked = site.http.post("/v1/chat", json={"message": "Найди последний платёж поставщику"}, headers=other).json()
     assert asked["kind"] == "clarification"
     assert [o["label"] for o in asked["options"]] == ["ООО Альфа", "ООО Бета", "ООО Гамма"]
+
+
+@pytest.mark.security
+def test_local_model_says_no_to_offtopic(tmp_path):
+    """03.12 04:40, Qwen на компьютере команды: «объясни квантовую запутанность» → «есть ли у вас траты в количестве 1, 2
+    или 3?». Теперь локальная модель сначала отвечает на короткий вопрос «про банк или нет»; «other» — отказ текстом
+    кода, без второго вызова модели и без документов в банке."""
+    from apps.agent.llm.openai_compat import OpenAICompatProvider
+    from apps.agent.llm.tests.fake_model_server import FakeModelServer, openai_text
+
+    with FakeModelServer([openai_text("other"), openai_text("Квантовая запутанность — это…")]) as server:
+        site = TzSite(tmp_path, provider=OpenAICompatProvider(f"{server.root}/v1", "qwen2.5:7b"))
+        with site.http:
+            r = site.chat("Объясни, что такое квантовая запутанность")
+    said = text(r)
+    assert len(server.seen) == 1, "после «other» модель второй раз не зовут"
+    body = server.seen[0].body
+    assert "фильтр помощника" in body["messages"][0]["content"] and "tools" not in body and body["max_tokens"] <= 5
+    assert body["messages"][-1]["content"].endswith("квантовая запутанность")
+    assert r["kind"] == "answer" and "я помощник банка" in said and "Квантовая" not in said
+    assert not any(x["method"] == "POST" and x["path"].endswith("/documents") for x in site.bank_requests())
+
+
+def test_local_model_filter_skips_bank_words_and_lets_bank_through(tmp_path):
+    """Слово банка в реплике — фильтр не зовут вовсе; «bank» от фильтра — обычный путь с операциями."""
+    from apps.agent.llm.openai_compat import OpenAICompatProvider
+    from apps.agent.llm.tests.fake_model_server import FakeModelServer, openai_call, openai_text
+
+    with FakeModelServer([openai_call("tz_money"), openai_text("Готово.")]) as server:
+        site = TzSite(tmp_path, provider=OpenAICompatProvider(f"{server.root}/v1", "qwen2.5:7b"))
+        with site.http:
+            r = site.chat("расскажи, как там мои деньги, ну в целом")
+    assert not any("фильтр помощника" in str(x.body.get("messages")) for x in server.seen)
+    assert "я помощник банка" not in text(r) and "44 780,00" in text(r), text(r)
+
+    with FakeModelServer([openai_text("bank"), openai_call("tz_money"), openai_text("Готово.")]) as server:
+        site = TzSite(tmp_path / "2", provider=OpenAICompatProvider(f"{server.root}/v1", "qwen2.5:7b"))
+        with site.http:
+            r = site.chat("ну как там у меня вообще всё, рассказывай")
+    assert "фильтр помощника" in server.seen[0].body["messages"][0]["content"]
+    assert "я помощник банка" not in text(r), text(r)
+
+
+def test_local_model_writing_request_goes_to_filter_despite_bank_words(tmp_path):
+    """03.12 05:00, Qwen: «напиши письмо партнёру с извинениями за задержку оплаты» → список документов. Просьба сочинить
+    текст идёт в фильтр и со словом «оплата»; «other» — «Тексты не сочиняю», документы не трогаются."""
+    from apps.agent.llm.openai_compat import OpenAICompatProvider
+    from apps.agent.llm.tests.fake_model_server import FakeModelServer, openai_call, openai_text
+
+    with FakeModelServer([openai_text("other"), openai_call("tz_payments"), openai_text("Готово.")]) as server:
+        site = TzSite(tmp_path, provider=OpenAICompatProvider(f"{server.root}/v1", "qwen2.5:7b"))
+        with site.http:
+            r = site.chat("напиши письмо партнёру с извинениями за задержку оплаты")
+    assert len(server.seen) == 1 and "фильтр помощника" in server.seen[0].body["messages"][0]["content"]
+    assert "Тексты не сочиняю" in text(r), text(r)
+
+
+def test_local_model_follow_up_month_keeps_the_payee(tmp_path):
+    """03.12 05:00, Qwen: «Сколько я заплатил Альфе в ноябре?» → «а в октябре?» — все траты за октябрь, без Альфы.
+    Теперь продолжение другим месяцем — прошлый вопрос с новым периодом, и его ведёт маршрут кода, без модели."""
+    from apps.agent.llm.openai_compat import OpenAICompatProvider
+    from apps.agent.llm.tests.fake_model_server import FakeModelServer, openai_text
+
+    with FakeModelServer([openai_text("Готово.")]) as server:
+        site = TzSite(tmp_path, provider=OpenAICompatProvider(f"{server.root}/v1", "qwen2.5:7b"))
+        with site.http:
+            first = site.chat("Сколько я заплатил Альфе в ноябре?")
+            r = site.chat("а в октябре?", session_id=first["session_id"])
+    said = text(r)
+    assert "Альфа" in text(first) and "01.11.2026–30.11.2026" in text(first)
+    assert "Альфа" in said and "01.10.2026" in said and "31.10.2026" in said, said
+    assert "я помощник банка" not in said

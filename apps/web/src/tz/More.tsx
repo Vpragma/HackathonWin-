@@ -34,8 +34,9 @@ export function Products() {
 function ProductsBody() {
   const tz = useTz();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const off = (title: string) =>
-    /кредит/i.test(title) ? navigate("/tz/credits") : tz.stub(`«${title}» в прототипе не подключено: в API банка этого раздела нет.`);
+    /кредит/i.test(title) ? navigate("/tz/credits", { state: { back: pathname } }) : tz.stub(`«${title}» в прототипе не подключено: в API банка этого раздела нет.`);
   const live = (title: string) => /кредит/i.test(title);
   return (
     <>
@@ -106,8 +107,8 @@ export function Credits() {
         ) : (
           <>
             <p className="tz-credit__lead">Чем больше сумма кредита, тем ниже ставка.</p>
-            {rows.map((o, i) => (
-              <section key={o.id} className={`tz-card tz-credit${i === rows.length - 1 ? " is-best" : ""}`}>
+            {rows.map((o) => (
+              <section key={o.id} className="tz-card tz-credit">
                 <header>
                   <strong>{o.title}</strong>
                   <span className="tz-credit__rate">{o.rate_percent.replace(".", ",")} %</span>
@@ -120,7 +121,7 @@ export function Credits() {
                 <button
                   type="button"
                   className="tz-link tz-left"
-                  onClick={() => tz.openChat(`Хочу оформить ${o.title.replace(/^Кредит\s+/u, "кредит ")}`)}
+                  onClick={() => tz.openChat(`Хочу оформить ${o.title.replace(/^Кредит\s+/u, "кредит ")}`, { path: "/tz/credits", clientId: tz.session.clientId, state: location.state })}
                 >
                   Оформить через помощника
                 </button>

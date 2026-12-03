@@ -409,6 +409,7 @@ class Run:
     part_resolved: dict[str, dict[str, Any]] = field(default_factory=dict)
     part_text: dict[str, str] = field(default_factory=dict)  # кусок фразы, из которого этот платёж
     keep_lines: int = 0  # сколько первых строк ответа остаются на виду: строки документов, когда их несколько (core/second.py)
+    local_offtopic: bool = False  # локальная модель сочла реплику не о банке: проверщик ответ не заменяет (core/offtopic.py)
     summary_notes: list[str] = field(default_factory=list)  # что сказать рядом с документами: «неоплаченных счетов нет»
     # антимошенник по черновикам хода (docs/15, раздел 5): id документа → итог; последний — в ответе
     fraud: dict[str, FraudAssessment] = field(default_factory=dict)
@@ -1140,9 +1141,14 @@ class Orchestrator:
             if offtopic.first(run):
                 self._log_user_message(run)
                 return  # «какое апи ты используешь»: «Технические подробности не раскрываю.» и кнопки — во всех банках
+            if tz_talk.mine(run):
+                offtopic.follow_up(self, run)  # Qwen: «а в октябре?» — прошлый вопрос с новым месяцем
             if tz_talk.mine(run) and offtopic.answer(run):
                 self._log_user_message(run)
                 return  # «как готовить пельмени», «привет»: ни банка, ни модели, ни документов
+            if tz_talk.mine(run) and await offtopic.local_says_other(self, run):
+                self._log_user_message(run)
+                return  # Qwen: «объясни квантовую запутанность» — не о банке: отказ, как у Claude, без банка и операций
             if tz_talk.mine(run) and understand.enabled(self, run):
                 # разбор просьбы моделью в структуру (запись 02.12 11:45, п. 4.1): маршрут, запись и проверщик сверяются с ним
                 run.understood = await understand.parse(self, run)
