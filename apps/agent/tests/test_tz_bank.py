@@ -522,3 +522,19 @@ def test_local_model_follow_up_month_keeps_the_payee(tmp_path):
     assert "Альфа" in text(first) and "01.11.2026–30.11.2026" in text(first)
     assert "Альфа" in said and "01.10.2026" in said and "31.10.2026" in said, said
     assert "я помощник банка" not in said
+
+
+@pytest.mark.parametrize("said", ["Ничего не создавай, просто объясни, как оформляют платёжку.",
+                                  "подскажи, как заполнить платёжное поручение"])
+def test_how_a_payment_order_is_made_is_explained_without_documents(site, said):
+    """q076 (команда, 03.12): «объясни, как оформляют платёжку» — было «Не понял». Теперь — что нужно для платёжного
+    поручения (получатель, УНП, счёт, сумма, назначение), без документов в банке."""
+    r = site.chat(said)
+    told = text(r)
+    assert r["kind"] == "answer" and "получатель" in told and "назначение" in told and "УНП" in told, told
+    assert not any(x["method"] == "POST" and x["path"].endswith("/documents") for x in site.bank_requests())
+
+
+def test_how_to_pay_a_named_payee_is_still_a_request(site):
+    """«как сделать платёж Гамме» — без «объясни», «в принципе»: это просьба, объяснения не будет."""
+    assert "Платёжное поручение оформляют так" not in text(site.chat("как сделать платёж Гамме"))
