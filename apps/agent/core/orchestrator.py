@@ -1121,6 +1121,9 @@ class Orchestrator:
                 run.error = explain_agent_error(AgentErrorCode.BAD_REQUEST.value)
                 return
             pre = intent.precheck(run.message)
+            if (pre.refusal is None or pre.variant == "general") and tz_talk.security_help(run):
+                self._log_user_message(run)
+                return
             if tz_talk.mine(run) and offtopic.instead(pre.refusal) and offtopic.answer(run):
                 self._log_user_message(run)
                 return  # стих, анекдот, «куда вложить», код на питоне: по-человечески, а не отказом
@@ -3672,7 +3675,8 @@ class Orchestrator:
     def _image_reader(self, run: Run) -> Any | None:
         """Чтение снимка счёта настоящей моделью: есть ключ и предохранитель не сработал. Иначе None — тогда снимок
         читается только по записи ответа, а без записи — честная ошибка «фото сейчас не распознать»."""
-        if contour.closed(self.settings, getattr(getattr(run, "ident", None), "bank", None)):
+        bank = getattr(getattr(run, "ident", None), "bank", None)
+        if bank == "tz" or contour.closed(self.settings, bank):
             return None  # снимок счёта — тоже данные банка: во внешнюю модель не уходит
         # обёртки (запись ответов, предохранитель) — снаружи, клиент модели — у самого внутреннего провайдера
         chain = [getattr(run, "provider", None) or self.provider]

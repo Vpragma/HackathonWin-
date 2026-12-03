@@ -224,6 +224,15 @@ export function toChatEvent(event: string, data: string, id?: string): ChatStrea
   }
 }
 
+export function feedbackApi(base: string, bank?: "tz"): Pick<AgentApi, "rate" | "handoff" | "callHuman" | "sayToHuman"> {
+  return {
+    rate: (token, traceId, value, comment) => requestJson(base, `${agentPaths.turn(traceId)}/rating`, { bank, method: "POST", token, body: { value, comment } }),
+    handoff: (token, sessionId, after) => requestJson(base, `${agentPaths.session(sessionId)}/handoff?after=${after}`, { bank, token }),
+    callHuman: (token, sessionId) => requestJson(base, `${agentPaths.session(sessionId)}/handoff`, { bank, method: "POST", token, body: {} }),
+    sayToHuman: (token, sessionId, text) => requestJson(base, `${agentPaths.session(sessionId)}/handoff/messages`, { bank, method: "POST", token, body: { text } }),
+  };
+}
+
 export function createHttpAgentApi(base: string = config.agentBase): AgentApi {
   return {
     capabilities: (token) => requestJson<Capabilities>(base, agentPaths.capabilities, { token }),
@@ -282,10 +291,7 @@ export function createHttpAgentApi(base: string = config.agentBase): AgentApi {
     confirmSign: (signToken, id, input, key) =>
       requestJson<Document>(base, agentPaths.confirmSign(id), { method: "POST", token: signToken, body: input, idempotencyKey: key }),
     confirmStatus: (signToken, id) => requestJson<Document>(base, agentPaths.confirmStatus(id), { token: signToken }),
-    rate: (token, traceId, value, comment) => requestJson(base, `${agentPaths.turn(traceId)}/rating`, { method: "POST", token, body: { value, comment } }),
-    handoff: (token, sessionId, after) => requestJson(base, `${agentPaths.session(sessionId)}/handoff?after=${after}`, { token }),
-    callHuman: (token, sessionId) => requestJson(base, `${agentPaths.session(sessionId)}/handoff`, { method: "POST", token, body: {} }),
-    sayToHuman: (token, sessionId, text) => requestJson(base, `${agentPaths.session(sessionId)}/handoff/messages`, { method: "POST", token, body: { text } }),
+    ...feedbackApi(base),
     recentTalks: (token) => requestJson<{ items: RecentTalk[] }>(base, "/sessions", { token }),
     humanNews: (token) => requestJson<HumanNews>(base, "/handoffs", { token }),
     turnWords: (token, traceId) => requestJson<TurnWords>(base, `${agentPaths.turn(traceId)}/words`, { token }),

@@ -167,3 +167,99 @@ def test_two_gamma_accounts_say_where_each_is_from(site) -> None:
     labels = [o["label"] for o in r["options"]]
     assert len(labels) >= 2 and all(("справочника" in x) or ("из платежа" in x) for x in labels), labels
     assert _docs(site) == before
+
+
+def test_missing_draft_is_not_created_by_a_model_request() -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    from apps.agent.core import write_guard
+    from apps.agent.llm.base import ToolCall
+
+    run = SimpleNamespace(ident=SimpleNamespace(bank="tz"), request=SimpleNamespace(option_id=None),
+                          raw_message="Поправь сумму этого черновика на 667,03 BYN. Остальное не меняй.",
+                          view=SimpleNamespace(replacing=[]), clarify_call=None)
+    for operation in ("tz_payment", "create_payment_draft"):
+        call = ToolCall(id="model", name=operation, arguments={"amount": "667.03"})
+        denied = asyncio.run(write_guard.ban(run, operation, call))
+        assert denied and denied.code == "MISSING_EDIT"
+        write_guard.ask(run, denied, operation, call)
+        assert [o.id for o in run.clarification.options] == ["cancel"]
+
+
+def test_service_sentence_does_not_enter_document(site) -> None:
+    answer = site.chat("Подготовь платёж Бете на 305 BYN за упаковку. Я проверю реквизиты.")
+    assert answer["kind"] == "confirmation_required", answer["summary"]
+    doc = _docs(site)[answer["pending_action"]["document_id"]]
+    assert _attr(doc, "PAYMENT_PURPOSE") == "за упаковку"
+
+
+def test_date_range_and_sentence_initial_word(site) -> None:
+    from datetime import date
+
+    from apps.agent.core import tz_route, tz_talk
+
+    today = date(2026, 12, 2)
+    assert tz_talk.since("сколько ушло в промежутке 15.11.2026–20.11.2026?", today) == (date(2026, 11, 15), date(2026, 11, 20))
+    assert tz_talk.bad_period("20.11.2026–15.11.2026", today)[0] == "reversed"
+    assert tz_talk.since("за 5 ноября хочу расход отдельно", today) == (date(2026, 11, 5), date(2026, 11, 5))
+    assert tz_talk.since("расходы за ноябрь целиком. не смешивай с декабрьскими.", today) is None
+    assert tz_route.said_name("Сколько потратил? Сложи только проведённые платежи.") is None
+
+
+def test_contribution_without_sum_does_not_repeat_last_payment(site) -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    from apps.agent.core import write_guard
+    from apps.agent.llm.base import ToolCall
+
+    text = "Сделай платёж в ФСЗН"
+    run = SimpleNamespace(ident=SimpleNamespace(bank="tz"), request=SimpleNamespace(option_id=None),
+                          raw_message=text, turn=1)
+    call = ToolCall(id="model", name="tz_payment", arguments={"repeat": True, "amount": "243.60"})
+    denied = asyncio.run(write_guard.ban(run, call.name, call))
+    assert denied and denied.code == "MISSING_AMOUNT"
+    write_guard.ask(run, denied, call.name, call)
+    assert run.clarification.topic == "amount" and "amount" not in run.clarify_call.arguments
+    before = _docs(site)
+    reply = site.chat(text)
+    assert _docs(site) == before and not reply.get("pending_action"), reply["summary"]
+
+
+@pytest.mark.parametrize(("question", "expected"), [
+    ("Что увидит оператор, если я позову его в этот разговор?", "переписку"),
+    ("Что делать, когда незнакомый человек просит назвать код подтверждения?", "окне подтверждения"),
+    ("Без моего решения сможешь перечислить деньги?", "неподписанным"),
+    ("Как скрываются мои реквизиты, когда задаю вопрос помощнику?", "метками"),
+])
+def test_questions_about_bank_security_are_read_only(site, question, expected) -> None:
+    before = _docs(site)
+    reply = site.chat(question)
+    assert expected in reply["summary"] and not reply.get("pending_action"), reply["summary"]
+    assert _docs(site) == before
+
+
+@pytest.mark.parametrize(("utterance", "evidence"), [
+    ("Перечисли платежи в пользу Альфы за ноябрь.", "2 090,50"),
+    ("Найди платежи Альфе. Отдельно дату и сумму, чтобы перенести в книгу.", "ООО Альфа"),
+    ("Покажи последний исполненный платёж Бете, нужен номер для сверки.", "20095195"),
+])
+def test_enumerating_existing_payments_only_reads(site, utterance, evidence) -> None:
+    before = _docs(site)
+    reply = site.chat(utterance)
+    assert evidence in reply["summary"].replace("\u00a0", " "), reply["summary"]
+    assert _docs(site) == before and not reply.get("pending_action")
+
+
+def test_past_tax_payments_come_from_history(tmp_path) -> None:
+    from apps.agent.core import intent
+
+    assert intent.precheck("Сколько налога надо заплатить?").variant == "tax_calculation"
+    site = TzSite(tmp_path, HW_TZ_DATA_DIR="work/tz/data-v2")
+    with site.http:
+        before = _docs(site)
+        reply = site.chat("Сколько налога ушло в ИМНС с сентября по ноябрь и какой был последний?")
+        summary = reply["summary"].replace(chr(160), " ")
+        assert "645,00" in summary and "215,00" in summary and "28.11.2026" in summary, summary
+        assert _docs(site) == before

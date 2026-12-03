@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import re
 
+from apps.agent.privacy.labeler import CARD_RE
+
 # «код назначения», «код валюты», «код ошибки» — слова банка, а не секрет
 _PRIVATE = (
     r"(?:код(?:а|у|ом|е|ы|ов|ами|ик\w*)?(?!\s+(?:назначени|валют|плат[её]ж|банк|ошибк|операци|стран|бюджет|статус|вид|окэд|отделени))"
@@ -88,7 +90,7 @@ def hide_codes(text: str) -> str:
     документа и дата остаются."""
     from apps.agent.core import intent
 
-    out = intent.redact_codes(text or "")
+    out = CARD_RE.sub("[КАРТА]", intent.redact_codes(text or ""))
     if _ONLY_CODE.match(out.strip()):
         return CODE_MARK
     if not _PAY.search(out):

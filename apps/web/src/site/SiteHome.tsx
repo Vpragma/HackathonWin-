@@ -49,6 +49,7 @@ export function SiteHome() {
 
       <footer className="sh__foot">
         <p>Прототип для Space Hackathon with VADAROD. Все люди, компании и счета вымышлены.</p>
+        <Link to="/two-banks" className="sh__staff">Два банка — один помощник</Link>
         {site.staff ? (
           <a href="/admin" className="sh__staff">
             Вход сотрудника банка

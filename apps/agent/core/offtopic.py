@@ -131,6 +131,8 @@ def kind(message: str) -> str | None:
         return f"fact.{FACT_WORDS[what.group(1).strip()]}"
     if OTHER_RATES_RE.search(low) and not DEED_RE.search(low):
         return "out"
+    if re.match(r"^(?:найди|покажи|перечисли)\s+(?:последн\w*\s+)?плат[её]ж", low):
+        return None
     if OUT_RE.search(low) and not DEED_RE.search(low):
         return "out"
     if PRICE_RE.search(low) and not BANK_RE.search(low) and not re.search(A + r"(?:доллар|евро|курс|бакс|usd|eur|юан|злот|золот|byn|руб)", low):

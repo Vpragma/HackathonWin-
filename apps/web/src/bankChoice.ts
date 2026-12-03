@@ -35,15 +35,15 @@ export function bankName(id: BankId = currentBank()): string {
 }
 
 /** Адрес банка для выбранного банка: «/bank/api/…» → «/bank-b/api/…». Чужие адреса не трогает. */
-export function bankUrl(url: string, id: BankId = currentBank()): string {
+export function bankUrl(url: string, id: BankId | "tz" = currentBank()): string {
   if (id !== "b") return url;
   if (url === BANK_A_PREFIX || url.startsWith(`${BANK_A_PREFIX}/`)) return BANK_B_PREFIX + url.slice(BANK_A_PREFIX.length);
   return url;
 }
 
 /** Заголовок для помощника: к какому банку относится запрос. Банку он не нужен и ему не уходит. */
-export function bankHeaders(url: string, id: BankId = currentBank()): Record<string, string> {
-  return id === "b" && (url === AGENT_PREFIX || url.startsWith(`${AGENT_PREFIX}/`)) ? { "X-Bank": "b" } : {};
+export function bankHeaders(url: string, id: BankId | "tz" = currentBank()): Record<string, string> {
+  return id !== "a" && (url === AGENT_PREFIX || url.startsWith(`${AGENT_PREFIX}/`)) ? { "X-Bank": id } : {};
 }
 
 /** Запущен ли второй банк на этом стенде: экран входа показывает выбор, только если он отвечает. */

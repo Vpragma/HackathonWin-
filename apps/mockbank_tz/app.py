@@ -102,7 +102,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
     # На сайте по ссылке у каждого посетителя своя копия данных: документы, «телефон» и сбои одного другой не видит.
     # Дома и в тестах банк один. Номер копии лежит в пропуске, поэтому чужую копию не назвать.
     apart = settings.is_public if isolated is None else isolated
+    seed = TzBank(start_dir, clock) if apart else None
     boxes: OrderedDict[str, TzBank] = OrderedDict()
+    last_seen: dict[str, float] = {}
     revoked: dict[str, float] = {}  # пропуска, по которым вышли: номер → до какого времени помнить
     secret = secret or secrets.token_bytes(32)
     service_key = service_key if service_key is not None else settings.service_key
@@ -114,11 +116,16 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         box = str(claims.get("box") or "")
         if not box:
             return bank
+        now = clock.now().timestamp()
         if box not in boxes:
+            if len(boxes) >= MAX_BOXES:
+                oldest = next(iter(boxes))
+                if now - last_seen[oldest] < settings.guest_ttl_h * 3600:
+                    raise ApiError(503, "Сейчас все места для гостей заняты. Попробуйте позже.")
+                del boxes[oldest], last_seen[oldest]
             boxes[box] = TzBank(bank.data_dir, clock, processing_delay_ms=delay, fraud_pause_s=settings.fraud_pause_s,
-                                ids=bank)  # fmt: skip
-            while len(boxes) > MAX_BOXES:
-                boxes.popitem(last=False)  # дольше всех молчавший посетитель начнёт с чистых данных
+                                ids=bank, seed=seed)  # fmt: skip
+        last_seen[box] = now
         boxes.move_to_end(box)
         return boxes[box]
 
@@ -357,6 +364,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
             visitor = body.get("visitor")
             named = isinstance(visitor, str) and VISITOR_RE.fullmatch(visitor)
             base["box"] = hashlib.sha256(visitor.encode()).hexdigest()[:24] if named else secrets.token_hex(12)
+            bank_of(base)  # новое место резервируется до выдачи пропусков
         return JSONResponse({
             "accessToken": tokens.issue(secret, {**base, "scope": SCOPE_ACCESS}),
             "signToken": tokens.issue(secret, {**base, "scope": SCOPE_SIGN}),
@@ -473,7 +481,10 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         if wanted is not None and (wanted not in sets or not (sets[wanted] / "clients.json").is_file()):
             raise ApiError(400, "Нет такого набора данных")
         boxes.clear()
+        last_seen.clear()
         bank.load(sets.get(wanted, start_dir))
+        if seed is not None:
+            seed.load(bank.data_dir)
         return JSONResponse({"reset": True, "clients": len(bank.clients), "strictIban": bank.strict_iban})
 
     @app.get("/_service/faults")
@@ -489,6 +500,22 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         bank.set_fault(endpoint, body.get("mode"), count=count if isinstance(count, int) and count > 0 else None,
                        seconds=float(body.get("seconds") or 8.0))  # fmt: skip
         return JSONResponse({"faults": bank.faults})
+
+    @app.get("/_service/signatures")
+    async def signature_counts(request: Request) -> Response:
+        """Только документы, созданные на этом стенде: исходный набор предшествует журналу подписей."""
+        from apps.mockbank_tz.store import ACCEPTED, EXECUTED
+
+        service(request)
+        executed = unsigned = 0
+        for copy in (bank, *boxes.values()):
+            signed = {did for did, _ in copy.signed.values()}
+            for (cid, _), (_, did) in copy.created.items():
+                doc = copy.own(cid, did)
+                if doc["status"]["id"] in (ACCEPTED, EXECUTED):
+                    executed += 1
+                    unsigned += did not in signed
+        return JSONResponse({"executed": executed, "unsigned_out": unsigned})
 
     @app.get("/_service/requests")
     async def requests(request: Request) -> Response:

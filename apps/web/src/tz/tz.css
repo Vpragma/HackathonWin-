@@ -3597,3 +3597,18 @@ html:has(.tz-app) body {
   background: var(--tz-c61);
   color: var(--tz-red);
 }
+
+.tz-chat .rate__buttons { display: flex; align-items: center; gap: 4px; }
+.tz-chat .rate__btn { display: inline-grid; place-items: center; width: 40px; color: var(--tz-muted); }
+.tz-chat .rate__btn[aria-pressed=true] { border-radius: 12px; color: var(--tz-teal); background: var(--tz-c22); }
+.tz-chat .rate__thanks, .tz-chat .handoff__line { color: var(--tz-muted); font-size: 13px; }
+.tz-chat .rate__form { display: flex; flex-wrap: wrap; gap: 8px; }
+.tz-chat .rate__input { min-width: 0; padding: 8px 12px; border: 1px solid var(--tz-line); border-radius: 12px; }
+.tz-chat .rate__send { padding-inline: 8px; color: var(--tz-teal); }
+.tz-chat .handoff { padding: 14px; border-radius: 16px; background: var(--tz-card); }
+.tz-chat .handoff__msg + .handoff__msg { margin-top: 10px; }
+.tz-chat .handoff__who { color: var(--tz-teal-d); background: var(--tz-c22); }
+.tz-chat .handoff__text { color: var(--tz-ink); background: var(--tz-c17); }
+.tz-chat .handoff__msg[data-author=client] .handoff__text { background: var(--tz-c22); }
+.tz-chat .tz-msg__options .tz-chip { max-width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.tz-chat .handoff__msg[data-author=client] { text-align: right; }

@@ -163,7 +163,7 @@ def summary_of(sess: Session) -> str:
     lines: list[str] = []
     for t in sess.turns[-4:]:
         answer = _first_words(t.response)
-        lines.append(texts.t("handoff.line", question=hide_codes(t.user_message)[:140], answer=answer[:140]))
+        lines.append(texts.t("handoff.line", question=hide_codes(t.user_message)[:140], answer=hide_codes(answer)[:140]))
     # подготовленные документы — не здесь: изложение пишется раз, а документ могли отменить или подписать. Их список с
     # состоянием из банка пульт показывает отдельно (круг 3 проверяющих, А33)
     return "\n".join(lines)
@@ -175,7 +175,7 @@ def open_handoff(
     """Поставить разговор в очередь сотрудников. Второй раз тот же разговор не ставится (второе значение — False)."""
     text, said = summary_of(sess), hide_codes(said)
     if said and reason == "failed":
-        last = texts.t("handoff.last_failed", question=said[:200], what=what[:200])
+        last = texts.t("handoff.last_failed", question=said[:200], what=hide_codes(what)[:200])
     else:
         last = texts.t("handoff.last", question=said[:200]) if said else ""
     text = "\n".join(x for x in (text, last) if x) or texts.t("handoff.empty")

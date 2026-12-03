@@ -19,6 +19,7 @@ from apps.agent import texts
 from apps.agent.core import bank_caps, dialog, intent, offtopic, payees, tz_more, tz_open, tz_talk
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification
+from apps.agent.tools.tz.pay import repeat_delta
 from apps.common.agent_response import AgentResponse, Option
 from apps.common.bank import EDITABLE_STATUSES, BankError, DocStatus
 from apps.common.money import format_money
@@ -145,9 +146,11 @@ def period_words(low: str) -> str | None:
 def said_name(message: str) -> str | None:
     """Как человек назвал контрагента, которого в данных банка не нашлось: слово с большой буквы (не первое)
     или слово после «платёж», «заплати», «повтори»."""
-    words = re.findall(r"[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё-]{2,}", message)
-    words = [w for w in words if low_of(w) not in LEGAL_FORMS]
-    named = [w for w in words[1:] if w[0].isupper() and low_of(w) not in STOP and not GENERIC_RE.search(low_of(w))]
+    matches = [m for m in re.finditer(r"[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё-]{2,}", message)
+               if low_of(m[0]) not in LEGAL_FORMS]
+    words = [m[0] for m in matches]
+    named = [m[0] for m in matches[1:] if m[0][0].isupper() and low_of(m[0]) not in STOP
+             and not GENERIC_RE.search(low_of(m[0])) and not re.search(r"[.!?]\s*$", message[:m.start()])]
     if named:
         return named[0]
     for i, word in enumerate(words):
@@ -278,11 +281,40 @@ def fresh(run: Run) -> bool:
     return bool(MONEY_RE.search(low)) and not PAYMENT_RE.search(low)
 
 
+LIST_REQUEST_RE = re.compile(
+    r"^(?:перечисли\s+платежи\b|(?:покажи|найди)\s+(?:последни[йе]\s+|исполненн\w*\s+|"
+    + tz_talk.MONTH + r"\s+)*платеж(?:и|и?\b))"
+)
+
+
+async def _requested_history(run: Run, raw: str) -> ToolCall | None:
+    if not LIST_REQUEST_RE.match(raw) or re.search(r"\b(?:и|затем|потом)\s+(?:создай|подготовь|отправь|покажи|найди|сделай|заплати)\b", raw):
+        return None
+    # Список контрагента по истории. Другие статусы, счета и составные условия разбирает общий маршрут.
+    if re.search(r"\b(?:счет\w*|отклон\w*|подпис\w*|отказ\w*|почему|черновик\w*|сколько|сравни)\b|\d", raw):
+        return None
+    who = await payee_args(run)
+    if not who:
+        return None
+    return call(run, "tz_payments", **who, period=period_words(raw), mode="latest" if LAST_RE.search(raw) else "list")
+
+
 async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] | bool | None:
     """Операция для реплики (вызовет код), список — несколько частей по разбору модели (вызовет код по порядку),
     True — ответ уже дан, None — реплику разбирает общий путь."""
     if (run.ident.bank or "") != BANK or run.view.attachment is not None:
         return None
+    raw = low_of(run.raw_message or run.message)
+    if orch.settings.tz_route and intent.TAX_HISTORY_RE.search(raw) and re.search(r"\bимнс\b", raw):
+        span = tz_talk.since(raw, run.clock_today)
+        dates = {"date_from": span[0].isoformat(), "date_to": span[1].isoformat()} if span else {"period": period_words(raw)}
+        return call(run, "tz_payments", query="ИМНС", mode="list", **dates)
+    if orch.settings.tz_route and (history := await _requested_history(run, raw)) is not None:
+        return history
+    if re.search(r"\bкак\s+(?:правильно\s+)?(?:оформ(?:ить|ляют)|заполн(?:ить|яют)|состав(?:ить|ляют))\s+(?:плат[её]ж(?:к\w*|ное\s+поручение)?)\b",
+                 low_of(run.raw_message or run.message)):
+        tz_talk.simple(run, T("payment_instructions"), offer=False)
+        return True
     if NEG_MATH_RE.search(low_of(run.raw_message or run.message)):
         # «500 * -2», «1000 разделить на минус 4»: сумма из умножения или деления на отрицательное число — не сумма платежа
         tz_talk.simple(run, T("math_negative"), offer=False)
@@ -376,6 +408,10 @@ async def _route(orch: Orchestrator, run: Run, low: str) -> tuple[ToolCall | boo
     if picked is None or offtopic_rules(orch, run):
         return picked, []
     rest = await tz_talk.leftover(run, low)
+    if isinstance(picked, ToolCall) and picked.name == "tz_payment" and picked.arguments.get("repeat", True):
+        delta = repeat_delta(low)
+        if delta:
+            rest = [word for word in rest if word != delta["direction"]]
     if rest and isinstance(picked, ToolCall) and low_of(str(picked.arguments.get("query") or "-")) in rest and len(rest) == 1:
         rest = []
     return picked, rest

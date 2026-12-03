@@ -129,7 +129,7 @@ export function JournalSection({ query }: { query: URLSearchParams }) {
   const desk = useDesk();
   const trace = query.get("trace");
   if (trace) return <TurnView id={trace} back={() => desk.open("journal")} />;
-  return <TurnList query={query} />;
+  return <TurnList key={query.toString()} query={query} />;
 }
 
 /** Чем кончился запрос: подписанный документ подписи уже не ждёт. */
@@ -515,6 +515,9 @@ function Thread({ data }: { data: HandoffFull }) {
       <div className="adm-talk__reply" data-author="agent">
         <span className="adm-talk__who">{at("queue.assistant")}</span>
         <Said turn={t} channel={data.channel} />
+        {Boolean(t.steps?.length) && <details className="adm-details"><summary>Шаги помощника</summary>
+          <ol>{t.steps?.map((step, index) => <li key={index}>{step}</li>)}</ol>
+        </details>}
       </div>
       {t.rating ? (
         <p data-author="rating" data-value={t.rating.value}>
