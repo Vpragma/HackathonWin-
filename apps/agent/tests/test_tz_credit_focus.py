@@ -147,3 +147,10 @@ def test_term_rate_no_and_belarusian_after_an_answer(site) -> None:
     r = talk(site, "хачу крэдыт", "5000")
     assert r["kind"] == "confirmation_required" and "Кредит «Старт»" in text(r), text(r)
     assert "в месяц" in text(talk(site, "колькі плаціць у месяц за крэдыт 10000"))
+
+
+def test_collateral_note_and_thousands_separators(site) -> None:
+    r = talk(site, "хочу кредит без залога на 100000")
+    assert "Без залога банк даёт не больше 60 000,00 BYN" in text(r), text(r)
+    assert "20 000,00 BYN" in text(talk(site, "кредит 20.000"))
+    assert "Без залога банк даёт" not in text(talk(site, "кредит без залога на 10000"))

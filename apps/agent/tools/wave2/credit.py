@@ -42,6 +42,7 @@ async def create_credit_request(ctx: OpContext, args: CreditRequestInput) -> OpR
     from apps.agent.core.tz_more import credit_and_payment
 
     result = await _credit_request(ctx, args)
+    await _collateral_note(ctx, result)
     if credit_and_payment(ctx.session.message.lower()) is not None:
         line = texts.t("tz.card.credit_and_pay")
         if result.clarification is not None:
@@ -50,6 +51,28 @@ async def create_credit_request(ctx: OpContext, args: CreditRequestInput) -> OpR
         else:
             result.summary_lines.insert(1, line)  # второй строкой: в три видимые строки ответа, а не в остаток
     return result
+
+
+async def _collateral_note(ctx: OpContext, result: OpResult) -> None:
+    """«Без залога на 100 000»: без залога столько не дают — говорим об этом второй строкой, а не молча «Развитие»."""
+    said = ctx.session.message.lower()
+    amount = _amount_in(said)
+    if amount is None or not re.search(r"без\s+залог", said) or not hasattr(ctx.gw, "list_credit_offers"):
+        return
+    try:
+        offers = [o for o in await ctx.gw.list_credit_offers() if o.kind == "credit"]
+    except BankError:
+        return
+    free = [o for o in offers if "без залога" in (o.conditions or "").lower()]
+    if not free or amount <= max(o.limit for o in free):
+        return
+    top = max(free, key=lambda o: o.limit)
+    result.fact_ids.append(ctx.facts.money(wlabel("credit_limit"), top.limit, top.currency, step=ctx.step_id, event=None).id)
+    line = wt("briefs.credit_needs_collateral", limit=money(top.limit, top.currency), offer=top.title)
+    if result.clarification is not None:
+        result.clarification.question = f"{result.clarification.question}\n{line}"
+    else:
+        result.summary_lines.insert(1, line)
 
 
 async def _credit_request(ctx: OpContext, args: CreditRequestInput) -> OpResult:
@@ -302,6 +325,7 @@ def _short(title: str) -> str:
 def _amount_in(low: str) -> Decimal | None:
     """Сумма кредита словами человека: «кредит на 20 000», «20000 рублей в кредит», «на пятьдесят тысяч». Числа срока
     и штук («на 12 месяцев», «3 кредита», «под 15 %») суммой не считаются."""
+    low = re.sub(r"(?<![\d.,])(\d{1,3})[.,](\d{3})(?![\d.,])", r"\1\2", low)  # «20.000», «20,000» — двадцать тысяч
     for m in re.finditer(r"(\d[\d\s]{0,9}\d|\d)(?:[.,](\d{1,2}))?\s*(тыс\w*|к\b)?", low):
         tail = low[m.end():m.end() + 12]
         if not m.group(3) and re.match(r"\s*(?:мес|год|лет|%|процент|раз|кредит|штук|заявк|дн)", tail):
