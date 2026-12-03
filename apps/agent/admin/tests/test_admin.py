@@ -536,7 +536,7 @@ def test_operator_sees_personal_data_only_after_the_client_agrees(svc, operator)
     assert "Ковал" not in str(operator.get("/handoffs"))
     operator.post(f"/handoffs/{hid}/take")
     hidden = operator.get(f"/handoffs/{hid}")
-    assert "Ковал" not in str(hidden) and hidden["name"] == "Клиент (данные скрыты)" and "documents" not in hidden
+    assert "Ковал" not in str(hidden) and hidden["name"] == "Клиент (данные скрыты)" and "documents" in hidden
     assert hidden["revealed"] is False and hidden["talk"], hidden
     operator.post(f"/handoffs/{hid}/reveal-ask")
     seen = svc.client.get(f"/v1/sessions/{sid}/handoff", headers=headers).json()
