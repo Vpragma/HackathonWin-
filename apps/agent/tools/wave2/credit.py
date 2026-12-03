@@ -481,7 +481,15 @@ def _focus(said: str, same: list, named: object, amount: Decimal | None) -> tupl
         best = min(ranked, key=lambda o: o.rate_percent)
         return "briefs.credit_rate_none", [best], {"asked": pct.group(1)}
     if re.search(r"дешев|дешёв|выгодн|(?:низк|меньш|минимальн)\w*\s+(?:\S+\s+)?ставк|ставк\w*\s+(?:\S+\s+)?(?:ниже|меньше|минимальн)", said):
-        return "briefs.credit_cheapest", [min(ranked, key=lambda o: o.rate_percent)], {}
+        # «какой выгоднее на 15 000: Старт или Оборот?» — из названных и подходящих по сумме, а не самый дешёвый вообще
+        pool = mentioned or ranked
+        if amount is not None:
+            pool = [o for o in pool if (o.min_amount or 0) <= amount <= o.limit] or pool
+        return "briefs.credit_cheapest", [min(pool, key=lambda o: o.rate_percent)], {}
+    if re.search(r"документ|справк|что\s+нужно\s+для|что\s+надо\s+для|какие\s+нужны|требовани", said):
+        return "briefs.credit_documents", ranked, {}
+    if re.search(r"уже\s+есть\s+(?:\S+\s+)?кредит|ещ[её]\s+один\s+кредит|второй\s+кредит|действующ\w*\s+кредит", said):
+        return "briefs.credit_second", ranked, {}
     if re.search(r"без\s+залог", said):
         return "briefs.credit_no_collateral", [o for o in ranked if "без залога" in (o.conditions or "").lower()] or ranked, {}
     if re.search(r"залог|поручител", said):

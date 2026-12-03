@@ -154,3 +154,13 @@ def test_collateral_note_and_thousands_separators(site) -> None:
     assert "Без залога банк даёт не больше 60 000,00 BYN" in text(r), text(r)
     assert "20 000,00 BYN" in text(talk(site, "кредит 20.000"))
     assert "Без залога банк даёт" not in text(talk(site, "кредит без залога на 10000"))
+
+
+def test_jury_like_questions(site) -> None:
+    r = talk(site, "Мне нужно 30 тысяч на закупку товара, что посоветуешь?")
+    assert "подходит Кредит «Оборот»" in text(r), text(r)
+    r = talk(site, "Какой кредит выгоднее на 15000: Старт или Оборот?")
+    assert "Кредит «Оборот»" in text(r) and "«Развитие»" not in text(r), text(r)
+    assert "документы, если понадобятся, запросит банк" in text(talk(site, "Какие документы нужны для кредита?"))
+    r = talk(site, "Можно ли взять кредит если у меня уже есть кредит?")
+    assert "с учётом вашего действующего кредита" in text(r), text(r)
