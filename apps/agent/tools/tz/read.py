@@ -13,7 +13,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from apps.agent.core import topup
-from apps.agent.tools.context import OpContext, OpResult
+from apps.agent.tools.context import OpContext, OpResult, Shown
 from apps.agent.tools.periods import Period, resolve_period
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.tz import work
@@ -593,6 +593,11 @@ async def _track(ctx: OpContext, args: PaymentsInput) -> OpResult:
     lines.append(T("track.source"))
     result.summary_lines, result.brief, result.keep_lines = lines, lines[0], len(lines)
     result.data_for_model = {"documents": len(picked), "shown": min(len(picked), MAX_TRACK)}
+    if len(picked) == 1 and picked[0].payee is not None:
+        # «повтори причину отказа проще» — о нём же, а не обо всех документах в работе (№ 116)
+        d = picked[0]
+        result.shown = [Shown(kind="document", id=d.id, title=d.title, counterparty_id=d.payee.id,
+                              counterparty_name=d.payee.name, amount=d.amount, number=d.number)]  # fmt: skip
     return result
 
 

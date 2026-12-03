@@ -143,6 +143,19 @@ LATER_ONE_RE = re.compile(A + r"(?:поздн\w*|свеж\w*|нове\w*|пос�
 EARLIER_ONE_RE = re.compile(A + r"(?:ранн\w*|раньше|стар(?:ш|ее|ый|ую|ого)\w*|перв\w*\s+по\s+дат\w*)" + Z)
 
 
+# «повтори причину отказа проще», «перескажи попроще», «причину отказа проще»: о документе прошлого ответа (№ 116)
+AGAIN_SIMPLER_RE = re.compile(A + r"(?:прощ\w*|попроще|простой\s+форм\w*|простыми\s+слов\w*|понятн\w*|своими\s+словами|по-другому|"
+                              r"(?:повтори|перескажи|изложи)\w*\s+(?:\S+\s+){0,2}?причин\w*)" + Z)
+
+
+def shown_document(run: Run, low: str) -> str | None:
+    """Номер документа, о котором был прошлый ответ, если человек просит пересказать его проще."""
+    if not AGAIN_SIMPLER_RE.search(low) or not re.search(A + r"(?:причин|отказ|отклон|статус|этап)\w*", low):
+        return None
+    docs = [s for s in run.session.shown if s.kind == "document" and s.number]
+    return docs[0].number if len(docs) == 1 else None
+
+
 def shown_by_date(run: Run, low: str) -> str | None:
     """Номер документа строки, выбранной по дате из прошлого списка платежей (список — от новых к старым). «Оставь только
     более поздний из них. Какой у него ID?» уходило в «на общие вопросы не отвечаю» (GigaChat и правила, № 118)."""
@@ -389,6 +402,9 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] 
         return True
     if not orch.settings.tz_route:
         return None  # круг на другой модели: операции выбирает она
+    if (number := shown_document(run, low)) is not None:
+        run.log.emit("verification", "system", tool="tz_route", result_brief=f"пересказ о документе прошлого ответа: № {number}")
+        return call(run, "tz_payments", mode="track", document_id=number)
     if (number := shown_by_date(run, low)) is not None:
         run.log.emit("verification", "system", tool="tz_route", result_brief=f"строка прошлого списка по дате: № {number}")
         return call(run, "tz_payments", mode="track", document_id=number)
