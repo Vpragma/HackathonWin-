@@ -63,7 +63,8 @@ async def _credit_request(ctx: OpContext, args: CreditRequestInput) -> OpResult:
     if kind == "overdraft" and re.search(r"кредит|займ|крэдыт", said) and not re.search(r"овердрафт|авердрафт|оверадрафт", said):
         kind = "credit"  # «хочу кредит», «какие у вас кредиты» — кредиты, а не овердрафт
     same = [o for o in offers if o.kind == kind]
-    named = next((o for o in same if _short(o.title) and _short(o.title) in said), None)  # «Оформи кредит «Развитие»»
+    raw = credit_part_raw(ctx.session.message)
+    named = next((o for o in same if _mentions(raw, o)), None)  # «Оформи кредит «Развитие»», но не «с моими оборотами»
     if args.comment and named is None:
         named = next((o for o in same if _short(o.title) and _short(o.title) in args.comment.lower()), None)
     chosen = ctx.session.resolved.get("offer")  # кнопка «Оформить «…»» после «на эту сумму его не оформить»
@@ -82,6 +83,8 @@ async def _credit_request(ctx: OpContext, args: CreditRequestInput) -> OpResult:
         named = ranked[idx] if idx < len(ranked) else None
     if kind == "credit" and same and (NEG_RE.search(said) or (amount is not None and amount <= 0)):
         return _ask_amount(ctx, same, ev, "briefs.credit_bad_amount", None)
+    if not _intent(said) == "order" and (LACK_RE.search(said) or (re.search(r"овердрафт", said) and re.search(r"кредит", said))):
+        return _two_ways(ctx, result, offers, amount, ev)  # «не хватает 3000 на зарплату», «что лучше: овердрафт или кредит?»
     fits = [o for o in same if amount is not None and (o.min_amount or 0) <= amount <= o.limit]
     # названный кредит, если он подходит по сумме; иначе подходящий с наименьшей ставкой
     offer = named if named is not None and named in fits else min(fits, key=lambda o: o.rate_percent) if fits else (same[0] if same else None)
@@ -254,6 +257,28 @@ def _monthly(ctx: OpContext, result: OpResult, offer: object, amount: Decimal, s
     return result
 
 
+def _mentions(raw: str, o: object, *, lowered: bool = False) -> bool:
+    """Кредит назван: «кредит Старт», «Оборот» с большой буквы, «Развитие» в кавычках. «С моими оборотами», «ссуда на
+    развитие бизнеса» — обычные слова, а не кредит банка. `lowered` — текст уже в нижнем регистре: только «кредит X» и «X»."""
+    n = _short(o.title)  # type: ignore[attr-defined]
+    if not n:
+        return False
+    low = raw.lower()
+    if re.search(r"«" + n[:5] + r"|кредит\w*\s+«?" + n[:5], low):
+        return True
+    if lowered:
+        return bool(re.search(r"(?<![а-яё])" + n[:5] + r"\w*(?:\s+(?:и|или|от|с|со|и\s+от))\s|(?:\s(?:и|или|от|с|со))\s+" + n[:5], low))
+    return bool(re.search(r"(?<![а-яёА-ЯЁ])" + n[:1].upper() + n[1:5], raw))
+
+
+def credit_part_raw(message: str) -> str:
+    """Часть реплики о кредите в исходном регистре (без платежа в той же реплике)."""
+    from apps.agent.core.tz_more import credit_part
+
+    part = credit_part(message.lower())
+    return message[: len(part)]
+
+
 def _short(title: str) -> str:
     """«Кредит «Развитие»» → «развитие»: так человек называет кредит."""
     m = re.search(r"«([^»]+)»", title)
@@ -276,6 +301,28 @@ def _amount_in(low: str) -> Decimal | None:
         if found.value >= 100:
             return found.value
     return None
+
+
+LACK_RE = re.compile(r"не\s+хват\w*|нехватк\w*|кассов\w*\s+разрыв")
+
+
+def _two_ways(ctx: OpContext, result: OpResult, offers: list, amount: Decimal | None, ev: str | None) -> OpResult:
+    """Нехватка денег: овердрафт (короткий разрыв) и подходящий кредит — две строки и как оформить."""
+    step = ctx.step_id
+    lines = [wt("briefs.credit_two_ways")]
+    for od in [o for o in offers if o.kind == "overdraft"][:1]:
+        result.fact_ids += [ctx.facts.money(wlabel("credit_limit"), od.limit, od.currency, step=step, event=ev).id,
+                            ctx.facts.text(wlabel("credit_rate"), str(od.rate_percent).replace(".", ","), step=step, event=ev, raw=str(od.rate_percent)).id]  # fmt: skip
+        lines.append(wt("steps.credit_offer", offer=od.title, limit=money(od.limit, od.currency), rate=str(od.rate_percent).replace(".", ","), conditions=od.conditions))
+    credits = sorted([o for o in offers if o.kind == "credit"], key=lambda o: o.min_amount or 0)
+    fit = next((o for o in credits if amount is not None and (o.min_amount or 0) <= amount <= o.limit), credits[0] if credits else None)
+    if fit is not None:
+        lines.append(_tier_facts(ctx, result, fit, ev))
+    if amount is not None:
+        result.fact_ids.append(ctx.facts.money(wlabel("credit_amount"), amount, "BYN", step=step, event=None, source="user").id)
+    lines.append(wt("briefs.credit_two_ways_how"))
+    result.summary_lines, result.brief = lines, lines[0]
+    return result
 
 
 NEG_RE = re.compile(r"минус\s*\d|(?<![\w\d])-\s*\d")
@@ -336,7 +383,7 @@ def _ask_amount(ctx: OpContext, same: list, ev: str | None, key: str, amount: De
 def _focus(said: str, same: list, named: object, amount: Decimal | None) -> tuple[str, list, dict[str, str]] | None:
     """О чём именно вопрос: (ключ заголовка, какие кредиты показать, значения). None — показать все строки как раньше."""
     ranked = sorted(same, key=lambda o: o.min_amount or 0)
-    mentioned = [o for o in ranked if _short(o.title) and re.search(r"(?<![а-яё])" + _short(o.title)[:5], said)]
+    mentioned = [o for o in ranked if o is named or _mentions(said, o, lowered=True)]
     if re.search(r"доллар|usd|евро|eur|валют|российск\w*\s+рубл", said):
         return "briefs.credit_byn_only", ranked, {}
     if re.search(r"ипотек", said):
