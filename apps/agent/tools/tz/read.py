@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import calendar
+import re
 from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
@@ -521,6 +522,9 @@ def _track_head(docs: list[Any]) -> str:
     return T("track.found_done" if done else "track.found", count=str(working), groups=", ".join(parts))
 
 
+PURPOSE_ASKED_RE = re.compile(r"(?<![а-яё])(?:назначени\w*|за\s+что|основани\w*)(?![а-яё])")
+
+
 async def _track(ctx: OpContext, args: PaymentsInput) -> OpResult:
     """«Где мой платёж?», «дошли ли деньги?», «почему платёж не прошёл?»: этап документа, что он значит и что делать.
     Приём банком — не исполнение, исполнение у плательщика — не зачисление у получателя; отказ с кодом причины — деньги
@@ -582,6 +586,9 @@ async def _track(ctx: OpContext, args: PaymentsInput) -> OpResult:
         lines.append(T(f"track.{key}", received=moved.get("ACCEPTED", format_date(when)),
                        executed=moved.get("EXECUTED", format_date(when)), note=note,
                        acc=tail(d.payer.iban) if d.payer else "", reference=str(d.details.get("reference") or "—")))  # fmt: skip
+        if len(picked) == 1 and d.fields is not None and d.fields.purpose and PURPOSE_ASKED_RE.search(work.low(ctx.session.message or "")):
+            # «за что был этот платёж? покажи назначение» — назначение сразу под номером, а не только этап (№ 106)
+            lines.insert(len(lines) - 1, T("payments.purpose", purpose=d.fields.purpose))
         twin = work.closed_twin(d, every)
         if twin is not None:
             # платёж идёт на счёт, который банк получателя уже отклонил как закрытый (С9): сказать до того, как отклонят снова
@@ -725,6 +732,7 @@ async def tz_payments(ctx: OpContext, args: PaymentsInput) -> OpResult:
         result.brief = result.summary_lines[0]
         result.keep_lines = len(result.summary_lines)
         result.view = ResponseView(headline_fact_id=amount.id, headline_label=T("label.last_amount", counterparty=cp.name))
+        result.shown = [shown_of(last)]  # «за что был этот платёж?» — о нём (№ 106)
         return result
     ids: list[str] = []
     total = Z

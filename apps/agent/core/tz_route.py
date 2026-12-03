@@ -148,12 +148,19 @@ AGAIN_SIMPLER_RE = re.compile(A + r"(?:прощ\w*|попроще|простой
                               r"(?:повтори|перескажи|изложи)\w*\s+(?:\S+\s+){0,2}?причин\w*)" + Z)
 
 
+# «за что был этот платёж?», «покажи назначение этого платежа», «какой у него статус?»: об одной строке прошлого ответа
+THIS_ONE_RE = re.compile(A + r"(?:(?:этот|этого|этом|тот|того)\s+(?:плат[её]ж\w*|документ\w*|перевод\w*)|у\s+него|по\s+нему)" + Z)
+ABOUT_ONE_RE = re.compile(A + r"(?:назначени\w*|за\s+что|основани\w*|статус\w*|этап\w*|причин\w*|отказ\w*|отклон\w*)" + Z)
+
+
 def shown_document(run: Run, low: str) -> str | None:
-    """Номер документа, о котором был прошлый ответ, если человек просит пересказать его проще."""
-    if not AGAIN_SIMPLER_RE.search(low) or not re.search(A + r"(?:причин|отказ|отклон|статус|этап)\w*", low):
+    """Номер документа, о котором был прошлый ответ: «повтори причину отказа проще» (№ 116), «за что был этот платёж?
+    Покажи назначение» (№ 106). Только когда в прошлом ответе он один."""
+    simpler = AGAIN_SIMPLER_RE.search(low) and re.search(A + r"(?:причин|отказ|отклон|статус|этап)\w*", low)
+    if not simpler and not (THIS_ONE_RE.search(low) and ABOUT_ONE_RE.search(low)):
         return None
-    docs = [s for s in run.session.shown if s.kind == "document" and s.number]
-    return docs[0].number if len(docs) == 1 else None
+    rows = [s for s in run.session.shown if s.kind in ("document", "transaction") and s.number]
+    return rows[0].number if len(rows) == 1 else None
 
 
 def shown_by_date(run: Run, low: str) -> str | None:
@@ -353,6 +360,13 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] 
     if (run.ident.bank or "") != BANK or run.view.attachment is not None:
         return None
     raw = later_tail_cut(low_of(run.raw_message or run.message))
+    if (number := shown_document(run, raw)) is not None:
+        # об одной строке прошлого ответа: «за что был этот платёж?», «повтори причину отказа проще» (№ 106, 116)
+        run.log.emit("verification", "system", tool="tz_route", result_brief=f"о документе прошлого ответа: № {number}")
+        return call(run, "tz_payments", mode="track", document_id=number)
+    if (number := shown_by_date(run, raw)) is not None:
+        run.log.emit("verification", "system", tool="tz_route", result_brief=f"строка прошлого списка по дате: № {number}")
+        return call(run, "tz_payments", mode="track", document_id=number)
     if orch.settings.tz_route and intent.TAX_HISTORY_RE.search(raw) and re.search(r"\bимнс\b", raw):
         span = tz_talk.since(raw, run.clock_today)
         dates = {"date_from": span[0].isoformat(), "date_to": span[1].isoformat()} if span else {"period": period_words(raw)}
@@ -402,12 +416,6 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | list[ToolCall | str] 
         return True
     if not orch.settings.tz_route:
         return None  # круг на другой модели: операции выбирает она
-    if (number := shown_document(run, low)) is not None:
-        run.log.emit("verification", "system", tool="tz_route", result_brief=f"пересказ о документе прошлого ответа: № {number}")
-        return call(run, "tz_payments", mode="track", document_id=number)
-    if (number := shown_by_date(run, low)) is not None:
-        run.log.emit("verification", "system", tool="tz_route", result_brief=f"строка прошлого списка по дате: № {number}")
-        return call(run, "tz_payments", mode="track", document_id=number)
     if (bad := tz_talk.bad_period(low_of(run.raw_message or run.message), run.clock_today)) is not None and not (PAY_RE.search(low) or CREATE_RE.search(low)):
         # «с 30.11.2026 по 01.11.2026», «за 31 ноября»: даты местами не меняем и месяц целиком не берём — говорим прямо (q096)
         tz_talk.simple(run, T(f"parse.period_{bad[0]}", said=bad[1]), offer=False)

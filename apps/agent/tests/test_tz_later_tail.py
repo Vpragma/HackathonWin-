@@ -92,3 +92,12 @@ def test_row_of_shown_list_by_date(site: TzSite, said: str, number: str) -> None
         r = site.chat("Покажи ноябрьские оплаты Альфе, нужны ID.")
         r = site.chat(said, session_id=r["session_id"])
     assert f"№ {number}" in text(r) and "общие вопросы" not in text(r), text(r)
+
+
+def test_purpose_of_this_payment(site: TzSite) -> None:
+    # № 106: «За что был этот платёж? Покажи назначение.» — о платеже прошлого ответа, с назначением
+    with site.http:
+        r = site.chat("Покажи последний исполненный платёж Бете, укажи ID.")
+        r = site.chat("За что был этот платёж? Покажи назначение.", session_id=r["session_id"])
+    assert "№ 20095195" in text(r) and "Аванс по договору № 45" in text(r), text(r)
+    assert "Ваши платежи" not in text(r), text(r)
