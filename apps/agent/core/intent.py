@@ -1548,6 +1548,15 @@ ABOUT_RE = re.compile(
 )
 
 
+# «Ничего не создавай, просто объясни, как оформляют платёжку» (q076 и пересказы): как устроено, а не просьба
+HOW_PAYMENT_RE = re.compile(
+    r"(?<![а-я])(?:как|порядок)\s+(?:\S+\s+){0,3}?(?:оформ|сдела|составл|заполн)\w*(?:\s+\S+){0,3}?\s+плат[её]ж(?:к\w*|н\w*\s+поручени\w*|\w*)"
+    r"|(?<![а-я])плат[её]жк\w*\s+(?:\S+\s+){0,2}?(?:оформля|заполня|составля)\w*"
+)
+
+HOW_EXPLAIN_RE = re.compile(r"(?<![а-я])(?:объясн|растолку|поясн|расскаж|подскаж|порядок|в\s+принципе|вообще|оформляют|заполняют|составляют|делают)")
+
+
 def capability_question(text: str) -> str | None:
     """«Ты можешь сам платить?», «умеешь переводить деньги?», «что ты умеешь?» — вопрос о возможностях, а не
     просьба: ключ ответа в texts (`capability.*`) или None. С суммой или получателем («можешь заплатить Ковалёву
@@ -1555,6 +1564,8 @@ def capability_question(text: str) -> str | None:
     low = spoken(text)
     if ABOUT_RE.search(low.strip()):
         return "about"
+    if HOW_PAYMENT_RE.search(low) and HOW_EXPLAIN_RE.search(low) and not user_amounts(text) and not find_amounts_words(text):
+        return "how_payment"  # «как сделать платёж Гамме» без «объясни», «в принципе» — просьба, а не вопрос
     m = SELF_PAY_RE.search(low)
     if m is None or user_amounts(text) or find_amounts_words(text):
         return None

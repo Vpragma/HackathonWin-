@@ -388,6 +388,12 @@ async def by_understanding(run: Run, picked: ToolCall | bool | None) -> ToolCall
             picked.arguments["only"] = "; ".join(conds)[:120]
         return None
     one = items[0] if len(items) == 1 and isinstance(items[0], ToolCall) else None
+    if lost_payee(run, picked):
+        # «платежи омеги»: маршрут услышал получателя, а разбор (GigaChat, 03.12) его потерял и показал бы платежи всем —
+        # отвечает маршрут: про незнакомое имя он переспросит, а не подменит вопрос
+        run.log.emit("verification", "system", tool="tz_route", status="warning", error_code="PARSE_LOST_PAYEE",
+                     result_brief=f"разбор потерял получателя, маршрут его назвал: {picked.name}")  # fmt: skip
+        return picked
     if isinstance(picked, ToolCall) and one is not None and await understand.same(run, picked, one):
         run.log.emit("verification", "system", tool="tz_route", result_brief=f"маршрут кода понял то же, что разбор: {picked.name}")
         return picked
@@ -399,6 +405,27 @@ async def by_understanding(run: Run, picked: ToolCall | bool | None) -> ToolCall
     run.log.emit("verification", "system", tool="tz_route", status="warning", error_code="ROUTE_YIELDS",
                  result_brief=f"маршрут кода ({route}) уступил разбору модели: {calls}")  # fmt: skip
     return one if one is not None else items
+
+
+EVERYONE_RE = re.compile(A + r"(?:вс[еёя]\w*|мои|свои|каждо\w*|любо\w*)(?![а-яё])")
+MONTH_HEAD_RE = re.compile(r"^(?:янв|фев|мар|апр|ма[йя]|июн|июл|авг|сен|окт|ноя|дек|меж|пер|посл|кажд)")
+
+
+def lost_payee(run: Run, picked: Any) -> bool:
+    """Разбор (GigaChat, 03.12) потерял получателя, которого назвал человек: «платежи омеги» → «payments» без payee, и
+    по разбору вышли бы платежи всем. Верим маршруту, только если он и правда услышал имя: вопрос о платежах кому-то,
+    без «все/мои», слово — не месяц и не служебное, и сам разбор пересказывает это слово в тексте части."""
+    if not isinstance(picked, ToolCall) or run.understood is None or not run.understood.parts:
+        return False
+    parts = run.understood.parts
+    if any(p.payee or p.payee_id or p.payees for p in parts) or not all(p.ask in ("payments", "total") for p in parts):
+        return False
+    if picked.arguments.get("counterparty_id"):
+        return True
+    word = low_of(str(picked.arguments.get("query") or ""))
+    if len(word) < 3 or MONTH_HEAD_RE.match(word) or EVERYONE_RE.search(low_of(run.raw_message or run.message)):
+        return False
+    return any(word[:4] in low_of(p.text) for p in parts)
 
 
 # что спросили (разбор) → какая операция маршрута это исполняет; только чтения и прогноз: поручения ведёт защита записи
