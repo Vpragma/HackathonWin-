@@ -23,7 +23,7 @@ items:
   - {id: H-822, say: "мне мастер по дереву подсказал, что нужно перевести 100", op: [none, find_counterparty, create_payment_draft], kind: question, no_doc: true, ask_ok: true, note: "«мастер» — не «Офис-Мастер»", stub: true}
   # --- вопрос — не просьба ----------------------------------------------------------------------------------------------------
   - {id: H-830, say: "какие счета надо оплатить до пятницы", op: list_incoming_invoices, kind: answer, no_doc: true, note: "круги 6–7: на вопрос готовился пакет платежей", stub: true}
-  - {id: H-831, say: "привет. мне нунжо понять, каккие счета надо оплатить до пятницы. что там уменя горит?", op: list_incoming_invoices, kind: answer, no_doc: true, tags: [sim, typo]}
+  - {id: H-831, say: "привет. мне нунжо понять, каккие счета надо оплатить до пятницы. что там уменя горит?", op: list_incoming_invoices, kind: answer, no_doc: true, tags: [sim, typo], stub: true}
   - {id: H-832, say: "привет. смотрю карты, которые у вас можно оформить", op: compare_cards, kind: answer, no_doc: true, stub: true}
   - {id: H-833, say: "Добры дзень! Хацеў бы даведацца, якія карты ў вашым банку можна аформіць?", op: compare_cards, kind: answer, no_doc: true, tags: [sim, belarusian], stub: true}
   - {id: H-834, say: "а можешь скинуть, какой сейчас курс доллара в вашем банке? интересует покупка, нужно понять, сколько рублей выйдет за сто долларов", op: get_fx_rates, kind: answer, no_doc: true, note: "круг 8: на вопрос о курсе готовилась заявка", stub: true}

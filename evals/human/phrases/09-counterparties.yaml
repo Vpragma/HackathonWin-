@@ -18,4 +18,4 @@ items:
   - {id: H-290, say: "этот получатель вообще живой?", before: ["реквизиты лаккраски"], op: check_payee}
   - {id: H-291, say: "надёжный ли контрагент стройдревпром", op: check_payee}
   - {id: H-292, say: "проверь поставщика техноинструмент перед оплатой", op: check_payee}
-  - {id: H-293, say: "дадай новага пастаўшчыка ТАА Гамма-Плюс УНП 291112223 рахунак BY98XYAS30120000000000000099", op: create_counterparty, kind: card, no_doc: false, tags: [belarusian]}
+  - {id: H-293, say: "дадай новага пастаўшчыка ТАА Гамма-Плюс УНП 291112223 рахунак BY98XYAS30120000000000000099", op: create_counterparty, kind: card, no_doc: false, tags: [belarusian], stub: true}

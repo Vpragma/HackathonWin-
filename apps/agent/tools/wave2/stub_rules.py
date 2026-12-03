@@ -303,5 +303,29 @@ def match(text: str, today: date | None = None) -> tuple[str, dict[str, Any]] | 
         return "get_tariffs_and_limits", {"topic": raw}
     if _has(low, "добавь поставщика", "заведи нового", "дадай новага", "новый контрагент", "нового поставщика",
             "новага паставщыка", "пастаушчык", "добавь контрагента"):  # fmt: skip
-        return "create_counterparty", {}
+        return "create_counterparty", _new_payee_details(raw)
     return None
+
+
+# H-293 (03.12): «дадай новага пастаўшчыка ТАА Гамма-Плюс УНП 291112223 рахунак BY98…» — реквизиты в самой реплике;
+# без них карточка спрашивала «Пришлите реквизиты нового контрагента». Берём только то, что человек написал сам.
+# до модели (и до правил) имена, УНП и счета заменены метками: «[УНП_1]», «[СЧЁТ_1]» — операция вернёт их сама
+_CP_IBAN_RE = re.compile(r"(?<![A-Za-z0-9])BY\s?\d{2}(?:\s?[A-Za-z0-9]){24}(?![A-Za-z0-9])|\[СЧЁТ_\d+\]", re.IGNORECASE)
+_CP_UNP_RE = re.compile(r"(?<!\d)\d{9}(?!\d)|\[УНП_\d+\]")
+_CP_NAME_RE = re.compile(
+    r"(\[(?:КОНТРАГЕНТ|ЛИЦО)_\d+\]"
+    r"|(?<![А-Яа-яЁё])(?:ООО|ОАО|ЗАО|ОДО|ЧУП|ЧТУП|УП|РУП|КУП|ИП|ТАА|ААТ|ЗАТ|ПУП)\s+(?:«[^»\n]{2,80}»|[^,;\n\[]{2,60}?))"
+    r"(?=\s*(?:[,;.\n]|(?:унп|упн|сч[её]т|р/с|рахун\w*|iban)(?![а-яё])|BY\s?\d{2}|\[|$))",
+    re.IGNORECASE,
+)
+
+
+def _new_payee_details(raw: str) -> dict[str, str]:
+    details: dict[str, str] = {}
+    if m := _CP_NAME_RE.search(raw):
+        details["name"] = m.group(1).strip()
+    if m := _CP_UNP_RE.search(raw):
+        details["unp"] = m.group(0)
+    if m := _CP_IBAN_RE.search(raw):
+        details["iban"] = m.group(0) if m.group(0).startswith("[") else m.group(0).replace(" ", "").upper()
+    return details
