@@ -538,3 +538,19 @@ def test_how_a_payment_order_is_made_is_explained_without_documents(site, said):
 def test_how_to_pay_a_named_payee_is_still_a_request(site):
     """«как сделать платёж Гамме» — без «объясни», «в принципе»: это просьба, объяснения не будет."""
     assert "Платёжное поручение оформляют так" not in text(site.chat("как сделать платёж Гамме"))
+
+
+@pytest.mark.parametrize(("said", "acc"), [("сделай выписку за ноябрь по второму счёту", "…0020"),
+                                           ("дай реквизиты моего второго счёта", "…0020"),
+                                           ("выписка по первому счёту за ноябрь", "…0010")])
+def test_account_by_its_place_in_the_list(site, said, acc):
+    """03.12, Qwen и встроенные правила: «выписка по второму счёту» — выписка по первому (…0010). У Claude это делал
+    разбор просьбы. Теперь «первый», «второй» — счёт по порядку в списке банка и без модели."""
+    r = text(site.chat(said))
+    assert acc in r.split("\n")[0], r
+
+
+def test_account_by_place_beyond_the_list_is_named_not_swapped(site):
+    """«по третьему счёту» при двух счетах: не показываем молча первый (К2) — говорим, какие счета есть."""
+    r = text(site.chat("выписка по третьему счёту"))
+    assert "Счетов у вас меньше: 2" in r and "…0010" in r and "…0020" in r and "Выписка по счёту" not in r, r

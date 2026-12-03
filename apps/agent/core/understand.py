@@ -30,7 +30,7 @@ import re
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -267,6 +267,13 @@ DIRECTIONS = {
 }
 ACCOUNT_RE = re.compile(r"(\d{4})(?!\d)")
 LABEL_RE = re.compile(r"\[(?:КОНТРАГЕНТ|ЛИЦО|КЛИЕНТ)_\d+\]")
+# метка, которую модель переписала по-своему: «|КОНТРАГЕНТ_1|,», «КОНТРАГЕНТ_1», «(КОНТРАГЕНТ 1)» (GigaChat, 03.12)
+LOOSE_LABEL_RE = re.compile(r"[\[|«\"(]?\s*(КОНТРАГЕНТ|ЛИЦО|КЛИЕНТ|УНП|СЧ[ЁЕ]Т)[_ ](\d+)\s*[\]|»\")]?[,.;:]?", re.IGNORECASE)
+
+
+def _label(text: str) -> str:
+    """Метки — в каноническом виде «[КОНТРАГЕНТ_1]», как их пишет таблица меток."""
+    return LOOSE_LABEL_RE.sub(lambda m: f"[{m.group(1).upper().replace('Е', 'Ё') if m.group(1).upper().startswith('СЧ') else m.group(1).upper()}_{m.group(2)}]", text or "")
 
 
 def _day(text: str | None) -> tuple[date | None, bool]:
@@ -321,6 +328,46 @@ def _amount(text: str | None) -> Decimal | None:
 TRAILING_COMMA_RE = re.compile(r",\s*([}\]])")
 
 
+def _brackets(text: str) -> str:
+    """Скобки JSON, которые GigaChat путает (03.12: «"periods":[{…},{…},"direction":"out"}]}]}» — список не закрыт перед
+    следующим ключом): ключ внутри списка закрывает список, лишние закрывающие скобки убираются, незакрытые — дописываются."""
+    out: list[str] = []
+    stack: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            j, esc = i + 1, False
+            while j < n and (esc or text[j] != '"'):
+                esc = not esc and text[j] == "\\"
+                j += 1
+            k = j + 1
+            while k < n and text[k] in " \t\r\n":
+                k += 1
+            if k < n and text[k] == ":" and stack and stack[-1] == "[":
+                while out and out[-1] in " \t\r\n":
+                    out.pop()
+                if out and out[-1] == ",":
+                    out.pop()
+                out.append("],")
+                stack.pop()
+            out.append(text[i : j + 1])
+            i = j + 1
+            continue
+        if c in "[{":
+            stack.append(c)
+            out.append(c)
+        elif c in "]}":
+            if stack and stack[-1] == ("[" if c == "]" else "{"):
+                stack.pop()
+                out.append(c)
+        else:
+            out.append(c)
+        i += 1
+    out.extend("]" if b == "[" else "}" for b in reversed(stack))
+    return "".join(out)
+
+
 def _loads(text: str) -> Any | None:
     """JSON из ответа модели. GigaChat иногда ставит запятую перед `}` или `]` и вставляет в строки неразрывные
     пробелы и «умные» кавычки вокруг ключей — это чиним; остальное не угадываем: не по форме — None."""
@@ -329,10 +376,12 @@ def _loads(text: str) -> Any | None:
     except ValueError:
         pass
     fixed = TRAILING_COMMA_RE.sub(r"\1", text.replace("“", '"').replace("”", '"').replace("\xa0", " "))
-    try:
-        return json.loads(fixed)
-    except ValueError:
-        return None
+    for attempt in (fixed, TRAILING_COMMA_RE.sub(r"\1", _brackets(fixed))):
+        try:
+            return json.loads(attempt)
+        except ValueError:
+            continue
+    return None
 
 
 def from_json(data: str | dict[str, Any], *, tails: list[str] | None = None, unmask: Any = None,
@@ -382,15 +431,17 @@ def from_json(data: str | dict[str, Any], *, tails: list[str] | None = None, unm
         statuses = tuple(dict.fromkeys(s for s in (STATUS_WORDS.get(x.strip().lower()) for x in rp.statuses) if s))
         if statuses == ("executed",):
             statuses = ()  # «исполненные», «проведённые», «отклонённые не считай» — это и есть платежи по умолчанию
-        label = (rp.payee or "").strip()
+        label = _label((rp.payee or "").strip()).strip()
         payee = back(label).strip() if label else None
         payee_id = ids.get(label) if label else None
-        payees = tuple(back(x).strip() for x in rp.payees if x and x.strip())
+        if payee and re.search(r"КОНТРАГЕНТ|ЛИЦО_|КЛИЕНТ_", payee, re.IGNORECASE):
+            payee = None  # метка не узналась — имени нет; служебное слово человеку не показываем
+        payees = tuple(x for x in (back(_label(x)).strip() for x in rp.payees if x and x.strip()) if not re.search(r"КОНТРАГЕНТ", x, re.IGNORECASE))
         document = re.sub(r"\D", "", rp.document or "") or None
         parts.append(
             Part(
                 ask=ask,
-                text=back(rp.text)[:300],
+                text=back(_label(rp.text))[:300],
                 period=period,
                 accounts=tuple(accounts),
                 each_account=rp.each_account,
@@ -400,7 +451,7 @@ def from_json(data: str | dict[str, Any], *, tails: list[str] | None = None, unm
                 payees=payees,
                 amount=_amount(rp.amount),
                 document=document if document and 5 <= len(document) <= 12 else None,
-                conditions=tuple(back(c).strip()[:80] for c in rp.conditions if c.strip())[:6],
+                conditions=tuple(back(_label(c)).strip()[:80] for c in rp.conditions if c.strip())[:6],
                 periods=tuple(periods),
                 period_error=error,
                 period_said=back(rp.period_said)[:80],
@@ -434,6 +485,17 @@ HYPO_SAID_RE = re.compile(
 REPEAT_SAID_RE = re.compile(
     r"^\W*(?:пожалуйста\W+)?(?:повтори\w*|продублируй\w*)\s+(?:\S+\s+){0,2}?(?:плат[её]ж\w*|платёжк\w*|платежк\w*|оплат\w*|перевод\w*)"
 )
+SINCE_MONTH_RE = re.compile(r"(?<![а-яё])(?:с|со|начиная\s+с)\s+(?:начала\s+)?(?:январ|феврал|март|апрел|ма[яй]|июн|июл|август|сентябр|октябр|ноябр|декабр)\w*(?![^.?!]*(?:по|до)\s)")
+
+
+def _to_today(p: Part, today: date) -> Part:
+    """Период «с месяца» без конца: если разбор дал ровно этот месяц целиком, конец — сегодня."""
+    q = p.period
+    if q is None or q.start.day != 1 or q.end >= today or q.start.month != q.end.month or (q.end + timedelta(days=1)).day != 1:
+        return p
+    return replace(p, period=Period(q.start, today, q.label))
+
+
 REFINE_RE = re.compile(r"(?<![а-яёa-z])(?:id|ид|номер\w*|подробн\w*|списком|строками|документ\w*)(?![а-яёa-z])")
 
 
@@ -466,6 +528,9 @@ def repair(u: Understanding, said: str, today: date) -> Understanding | None:
     if len(parts) > 1:
         kept = [p for p in parts if not (p.ask == "other" and REFINE_RE.search(p.text.lower()))]
         parts = kept or parts
+    if SINCE_MONTH_RE.search(low):
+        # «есть дубли с сентября?» — с первого числа месяца до сегодня; GigaChat ставил конец того же месяца (03.12)
+        parts = [_to_today(p, today) for p in parts]
     return replace(u, parts=tuple(parts), flags=frozenset(flags), kind=kind)
 
 
