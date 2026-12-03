@@ -76,7 +76,7 @@ async def _credit_request(ctx: OpContext, args: CreditRequestInput) -> OpResult:
         got = last.strip()  # голая сумма в ответ на вопрос: большие суммы ход не кладёт в «решённое» (больше остатка)
     amount = args.amount or (parse_amount(str(got)) or _amount_in(str(got).lower()) if got else None) or _amount_in(said)
     if amount is None and not got and FOLLOW_UP_RE.search(said):
-        amount = _prev_amount(ctx)  # «а сколько в месяц?», «оформи второй» после «кредит на 20 000» — та же сумма
+        amount = await _prev_amount(ctx)  # «а сколько в месяц?», «оформи второй» после «кредит на 20 000» — та же сумма
     if named is None and (ordinal := ORDINAL_RE.search(said)) is not None and len(same) > 1:
         ranked = sorted(same, key=lambda o: o.min_amount or 0)  # «оформи второй» — второй строкой списка
         idx = {"перв": 0, "втор": 1, "трет": 2}[ordinal.group(1)]
@@ -95,7 +95,7 @@ async def _credit_request(ctx: OpContext, args: CreditRequestInput) -> OpResult:
     explicit = words == "order" or bool(got)  # «оформи», «подай заявку» или ответ на «на какую сумму?»
     wants = explicit or words == "want"  # «хочу кредит», «нужен займ», «дай в долг»
     ordered = explicit
-    if kind == "credit" and amount is not None and not explicit and MONTHLY_RE.search(said) and (named is None or named in fits):
+    if kind == "credit" and amount is not None and words != "order" and MONTHLY_RE.search(said) and (named is None or named in fits):
         # названный кредит на эту сумму не дают — платёж по нему не считаем: ниже рамки и что подходит
         return _monthly(ctx, result, named or offer if fits or named else None, amount, same, ev)
     if kind == "credit" and amount is None and re.search(r"доллар|usd|евро|eur|валют|российск\w*\s+рубл|ипотек", said):
@@ -142,6 +142,10 @@ async def _credit_request(ctx: OpContext, args: CreditRequestInput) -> OpResult:
         result.brief = wt("briefs.credit_overdraft_over", limit=money(offer.limit, offer.currency), amount=money(amount, offer.currency))
         result.summary_lines = [result.brief]
         return result
+    if not ordered and re.search(r"(?<![а-яё])где\s+(?:\S+\s+)?заявк|статус\w*\s+(?:\S+\s+){0,2}?заявк|мои\s+заявк|покажи\s+(?:\S+\s+)?заявк", said):
+        return await _requests(ctx, result)
+    if kind == "credit" and not ordered and re.search(r"рассматрива|рассмотр|сколько\s+(?:\S+\s+)?ждать|как\s+быстро|одобр|решени", said):
+        return _focused(ctx, result, ("briefs.credit_decision", sorted(same, key=lambda o: o.min_amount or 0), {}), ev, None, offer)
     if kind == "credit" and not ordered and (picked := _focus(said, same, named, amount if fits else None)) is not None:
         return _focused(ctx, result, picked, ev, amount if fits else None, offer)
     if kind == "credit" and len(same) > 1 and not (ordered and fits):
@@ -215,6 +219,8 @@ def _intent(said: str) -> str:
     """Что человек просит о кредите: «no» — отказался, «order» — оформить, «want» — хочет кредит, «ask» — спрашивает."""
     if re.search(r"(?<![а-я])не\s+(?:оформля\w*|оформ\w*|подава\w*|подавай|готов\w*|надо|нужно)|ничего\s+не\s+оформ|просто\s+расскажи", said):
         return "no"
+    if STATUS_RE.search(said) and not re.search(r"оформ\w*|пода[йть]\w*|подготовь|возьми", said):
+        return "ask"  # «где моя заявка на кредит?», «сколько дней рассматривают заявку?» — вопрос, а не заявка
     if re.search(r"оформ\w*|пода[йть]\w*\s+заявк|заявк\w*|возьми|подготовь", said):
         return "order"
     question = "?" in said or re.search(r"(?<![а-я])(?:можно|ли|какой|какая|какие|сколько|сравни\w*|срок\w*|услови\w*|выгодн\w*)(?![а-я])", said)
@@ -241,6 +247,7 @@ def _monthly(ctx: OpContext, result: OpResult, offer: object, amount: Decimal, s
     o = offer
     n = int(o.term_months or 12)  # type: ignore[attr-defined]
     asked = _term_in(ctx.session.message.lower())
+    capped = asked is not None and asked > n  # «Оборот на 5 лет» — его дают на 36 мес.: считаем на 36 и говорим об этом
     if asked is not None and 0 < asked < n:
         n = asked  # «на 6 месяцев», «на 2 года» — в пределах срока кредита
     r = Decimal(str(o.rate_percent)) / Decimal(1200)  # type: ignore[attr-defined]
@@ -256,6 +263,8 @@ def _monthly(ctx: OpContext, result: OpResult, offer: object, amount: Decimal, s
     line = wt("briefs.credit_monthly", amount=money(amount, "BYN"), offer=o.title, rate=str(o.rate_percent).replace(".", ","),  # type: ignore[attr-defined]
               term=str(n), pay=money(pay, "BYN"), over=money(over, "BYN"))  # fmt: skip
     result.summary_lines, result.brief = [line, wt("steps.credit_monthly_note")], line
+    if capped:
+        result.summary_lines.insert(1, wt("briefs.credit_term_cap", offer=o.title, term=str(n)))  # type: ignore[attr-defined]
     return result
 
 
@@ -305,6 +314,29 @@ def _amount_in(low: str) -> Decimal | None:
     return None
 
 
+STATUS_RE = re.compile(r"(?<![а-яё])(?:где|когда|статус\w*|рассматрива\w*|рассмотр\w*|одобр\w*|сколько\s+(?:\S+\s+)?(?:дней|ждать|времени))")
+
+
+async def _requests(ctx: OpContext, result: OpResult) -> OpResult:
+    """«Где моя заявка на кредит?» — последние заявки и их статус из банка."""
+    try:
+        by_type = getattr(ctx.gw, "list_documents_by_type", None)
+        docs = await by_type("request", limit=50) if by_type is not None else await ctx.gw.list_documents(limit=200)
+    except BankError as err:
+        return bank_error_result(err)
+    mine = sorted([d for d in docs if d.type == "request" and (d.details or {}).get("kind") in ("credit", "overdraft")],
+                  key=lambda d: d.created_at, reverse=True)[:3]  # fmt: skip
+    if not mine:
+        result.summary_lines = [wt("briefs.credit_requests_none")]
+    else:
+        result.summary_lines = [wt("briefs.credit_requests_head")]
+        for d in mine:
+            status = texts.t_or(f"doc_status.{d.status.value}.label", d.status.value)
+            result.summary_lines.append(wt("briefs.credit_request_line", number=d.number, title=d.title or "", status=status))
+    result.brief = result.summary_lines[0]
+    return result
+
+
 LACK_RE = re.compile(r"не\s+хват\w*|нехватк\w*|кассов\w*\s+разрыв")
 
 
@@ -346,12 +378,21 @@ def _term_in(low: str) -> int | None:
     return 6 if m.group(3) == "полгода" else 12
 
 
-def _prev_amount(ctx: OpContext) -> Decimal | None:
-    """Сумма из прошлых реплик разговора о кредите: «кредит на 20 000» → «а сколько в месяц?»."""
+async def _prev_amount(ctx: OpContext) -> Decimal | None:
+    """Сумма из прошлых реплик разговора о кредите: «кредит на 20 000» → «а сколько в месяц?». Ответ на вопрос о сумме
+    («20 тысяч») в репликах не остаётся — тогда сумма из заявки, подготовленной прошлым ходом."""
     said = list(getattr(ctx.session, "human_messages", None) or [])[:-1]
     for text in reversed(said[-3:]):
         if (found := _amount_in(text.lower())) is not None:
             return found
+    for doc_id in reversed(list(getattr(ctx.session, "prepared", None) or [])):
+        try:
+            doc = await ctx.gw.get_document(doc_id)
+        except BankError:
+            continue
+        comment = str((doc.details or {}).get("comment") or "")
+        if doc.type == "request" and (m := re.search(r"Сумма кредита:\s*([\d\s\u00a0\u202f]+[.,]\d{2})", comment)):
+            return parse_amount(m.group(1))
     return None
 
 

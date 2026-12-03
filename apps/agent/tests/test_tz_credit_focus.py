@@ -115,3 +115,17 @@ def test_names_are_credits_only_when_named(site) -> None:
     assert "Кредит «Старт»" in text(talk(site, "расскажи про Старт"))
     r = talk(site, "что лучше: овердрафт или кредит на 4000?")
     assert "Овердрафт" in text(r) and "Кредит «Старт»" in text(r), text(r)
+
+
+def test_requests_status_decision_and_term(site) -> None:
+    r = talk(site, "оформи кредит на 10000", "где моя заявка на кредит?")
+    assert "Ваши заявки" in text(r) and "Ждёт подписи" in text(r), text(r)
+    r = talk(site, "сколько дней рассматривают заявку на кредит?")
+    assert r["kind"] == "answer" and "Решение по заявке принимает банк" in text(r), text(r)
+    assert "Кредит «Развитие»" in text(talk(site, "оформи Развитие"))
+    r = talk(site, "Кредит Оборот на 5 лет 40000 сколько в месяц")
+    assert "не дольше чем на 36 мес." in text(r), text(r)
+    r = talk(site, "хочу кредит", "20 тысяч", "а сколько в месяц?")
+    assert "на 20 000,00 BYN" in text(r) and "в месяц" in text(r), text(r)
+    r = talk(site, "оформи кредит на 10000", "отмени заявку на кредит")
+    assert "отменён" in text(r), text(r)
